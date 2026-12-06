@@ -504,6 +504,7 @@ A payload is typed data, never an ECharts option. `ChartDefinition` validators r
 - `limits.py`: The most rows a chart's statistics result may have before it must be narrowed, and the most panels a facet may draw.
 - `lint.py`: What a payload draws, one helper per data kind, for the sources' `lint` hooks.
 - `notes.py`: Carrier references in chart notes: raw ids the client labels with its own names.
+- `osm.py`: The OpenStreetMap context under a chart map: water, land cover, rivers, roads, rail, the coast, borders and towns.
 - `presets.py`: Named chart presets the assistant's knowledge topics cite by id.
 - `profile.py`: The record profile: what a record holds, composed from `recordstats` reads.
 - `quantity.py`: Chart quantities as text, the Python mirror of `charts/format.ts`.

@@ -79,6 +79,7 @@ access already implies that content. Object names are content hashes the hub ver
 under a name unnoticed. Anyone with bucket access can still read every project's content and delete
 objects, which makes the bucket as sensitive as the database.
 
+<<<<<<< HEAD
 ## Availability
 
 In server mode, project write access trusts content but not capacity. Every path whose work scales
@@ -86,3 +87,12 @@ with project data or caller input (editor uploads, records, run tokens, chart an
 linear or has a bound that is checked before it allocates, and a request over a bound gets a 422.
 A viewer's own browser tab gets linear algorithms and a depth cap but no budget. Local mode is
 single-user and accepted as is.
+||||||| parent of 54663578d (feat(charts): chart maps stand on OpenStreetMap context)
+=======
+## Server egress for chart maps
+
+The api process fetches vector tiles from `osm_tiles_url` (OpenFreeMap by default) to draw the context
+under a chart map. A request names only a tile's zoom and coordinates, so the tile server learns which
+areas the maps show, nothing else. Tiles are kept on disk and fetched once. A deployment without egress
+sets the URL to `none`.
+>>>>>>> 54663578d (feat(charts): chart maps stand on OpenStreetMap context)

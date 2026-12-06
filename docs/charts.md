@@ -22,7 +22,9 @@ files are drawn from the files in its workdir (see [runs.md](runs.md#input-chart
 - **Dispatch**: storage charge, discharge and state of charge, or generator output, of one carrier
   in one network. It needs a time axis.
 - **Sankey**: the energy flows of one network, carriers supplying and drawing from each bus
-  carrier.
+  carrier, laid out sector by sector. Flows under 2 % of their bus carrier's throughput pool into
+  one "other" node per side, and a one-to-one chain (a supply and its bus, a bus and its only load)
+  is drawn as one node; its hover names what it took in.
 - **Cost treemap**: the system cost of one network, bus carriers outside and carriers inside, sized
   by cost.
 - **Capacity map**: the capacity of one network as a pie per bus on a map, sliced by carrier.

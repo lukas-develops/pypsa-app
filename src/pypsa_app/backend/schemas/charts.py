@@ -113,7 +113,9 @@ class DispatchQuery(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     carrier: str | None = Field(
-        default=None, description="The carrier to draw; the source picks one if unset."
+        default=None,
+        description="The carrier to draw. Unset, storage picks the one that cycles "
+        "most and generator draws every technology that feeds the power buses.",
     )
     window: SnapshotWindow | None = Field(
         default=None,
@@ -464,7 +466,11 @@ class DispatchChart(Presentation):
             layout=True,
         ),
         "generator": FormRule(
-            lines=True, description="Generator output per snapshot.", needs_time=True
+            lines=True,
+            description="What feeds the power buses by technology, as stacked "
+            "bands over time; with `carrier`, that generator's output against "
+            "its capacity.",
+            needs_time=True,
         ),
     }
 

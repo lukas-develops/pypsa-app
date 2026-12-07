@@ -362,7 +362,7 @@ ENTRIES: tuple[Entry, ...] = (
     Entry(
         "generator-dispatch",
         "Generator dispatch",
-        "How one generator runs against its capacity over time.",
+        "Which technologies generate the electricity, and when.",
         _generator_dispatch,
     ),
     Entry(

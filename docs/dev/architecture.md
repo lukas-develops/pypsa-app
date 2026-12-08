@@ -264,6 +264,7 @@ The worker is trusted like the api, and the agent's own Python tools are trusted
 - `cookies.py`: The session and OIDC state cookies, the HTTP face of identity.
 - `deps.py`: FastAPI dependencies
 - `error_handlers.py`: The exception handlers every deployment answers errors through.
+- `local_host.py`: Local mode answers only requests addressed to a local host name.
 - `no_store.py`: API responses are never stored by a shared cache unless a route says otherwise.
 - `openapi_merge.py`: Fold `-Input`/`-Output` component pairs that recursive types split from one shape.
 - `ratelimit.py`: Per route rate limiting, dependency-injected on top of the limits library.

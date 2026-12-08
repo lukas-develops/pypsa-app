@@ -13,8 +13,9 @@ execution:
 - kind: invocation
   note: 'no target changes. clustering.cluster_network.n_clusters stays an integer and
     is ignored in this mode. A country can still hold an AC and a DC bus where HVDC
-    ends inside it, and GB keeps two AC buses (Great Britain and Northern Ireland are
-    separate synchronous zones). The network is rebuilt from clustering on, so the
+    ends inside it, and GB keeps two AC buses: London (NUTS1 GBI) stays a region of
+    its own in every administrative mode but bz (scripts/base_network.py, "due to
+    converging issues"; no config key undoes it). The network is rebuilt from clustering on, so the
     build takes about as long as the reference''s (nwe-power-50: 36 jobs, 12 AC buses).'
 invalidates:
 - cluster_network
@@ -28,7 +29,7 @@ success_metric:
   needs: prepared
   check: '(lambda s: s.drop(''GB'', errors=''ignore'').max() == 1 and s.get(''GB'',
     1) <= 2)(n.buses[n.buses.carrier == ''AC''].groupby(''country'').size())'
-  expect: every country has one AC bus, GB two (Great Britain and Northern Ireland)
+  expect: every country has one AC bus, GB two (London and the rest of Great Britain)
 ---
 
 ## What

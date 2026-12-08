@@ -3,6 +3,9 @@ methods:
 - id: co2-budget
   role: how the emissions target enters the model and what the shipped default already
     caps — the consultant settles emissions_target against this card, never a share
+- id: market-resolution
+  role: the plain market run — one region per country (administrative level 0), so
+    each country clears at one price; the zonal benchmark without flow-based coupling
 - id: investment-geography
   role: where auctioned capacity lands WITHOUT locational signals — eta-blended sub-market
     siting of fixed country targets (cost-optimal vs even spread, Thomassen §3.2);

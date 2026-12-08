@@ -124,7 +124,7 @@ CMD ["pypsa-app"]
 # kept off this PATH so a dry-run's or a run's own pixi.lock resolution never
 # sees it (`runner.vm.mounts.tool_env` is what puts it on PATH, for tool-class
 # jobs only).
-FROM debian:trixie-slim@sha256:a99cfc517144bc59b1978475ec53b46ecabec7e43635402ee5b77cc54cd1b20a AS guest
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS guest
 
 ARG PIXI_VERSION
 

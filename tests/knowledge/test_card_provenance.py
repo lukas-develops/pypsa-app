@@ -17,7 +17,6 @@ FORK_ROOT = REPO_ROOT / "workflows" / "pypsa-eur"
 # Resolver details, not regressions: a comma list, a `def get(...)` signature and
 # a symbol the fork spells differently.
 KNOWN_UNRESOLVED = {
-    ("carriers/demand/land-transport-demand", "where[1].provenance"),
     ("carriers/demand/demand-scenarios-and-growth", "out_of_box.provenance"),
     ("carriers/generation_conversion/beccs", "levers[9].provenance"),
 }

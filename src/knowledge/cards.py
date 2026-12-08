@@ -284,31 +284,47 @@ class BoundaryRung(_Card):
     The entry's content is data where it can be: `config` is the change of a
     config rung (dotted key to value; `<name>` marks a value the user sets, a
     `<year>` key segment the run's horizon), `edit` the file and place of an
-    edit rung, and `nearest` the route that does run for a variant out of reach.
+    edit rung (one place or several), and `nearest` the route that does run for
+    a variant out of reach. An edit entry may carry the config that goes with
+    its edits; a bundle cites those keys at a config rung of the same card.
     """
 
     variant: str
     rung: Rung
     note: str = ""
     config: dict[str, Any] | None = None
-    edit: EditPlace | None = None
+    edit: EditPlace | list[EditPlace] | None = None
     nearest: str = ""
+
+    @property
+    def edits(self) -> list[EditPlace]:
+        """The entry's edit places as a list (empty when it has none)."""
+        if self.edit is None:
+            return []
+        return self.edit if isinstance(self.edit, list) else [self.edit]
 
     @model_validator(mode="after")
     def _content_fits_the_rung(self) -> Self:
-        if self.config is not None and self.rung not in CONFIG_RUNGS:
-            msg = f"'{self.variant}': config only on {'/'.join(CONFIG_RUNGS)}"
+        if self.config is not None and self.rung not in CONFIG_RUNGS and not self.edits:
+            msg = (
+                f"'{self.variant}': config only on {'/'.join(CONFIG_RUNGS)}, "
+                "or beside an edit"
+            )
             raise ValueError(msg)
         if self.edit is not None:
             if self.rung not in EDIT_RUNGS:
                 msg = f"'{self.variant}': edit only on {'/'.join(EDIT_RUNGS)}"
                 raise ValueError(msg)
-            if not self.edit.file.startswith(EDIT_ROOTS):
-                msg = (
-                    f"'{self.variant}': edit file '{self.edit.file}' is not "
-                    f"under {' or '.join(EDIT_ROOTS)}"
-                )
+            if not self.edits:
+                msg = f"'{self.variant}': edit names no place"
                 raise ValueError(msg)
+            for place in self.edits:
+                if not place.file.startswith(EDIT_ROOTS):
+                    msg = (
+                        f"'{self.variant}': edit file '{place.file}' is not "
+                        f"under {' or '.join(EDIT_ROOTS)}"
+                    )
+                    raise ValueError(msg)
         if self.nearest and self.rung not in OUT_OF_REACH_RUNGS:
             msg = f"'{self.variant}': nearest only on {'/'.join(OUT_OF_REACH_RUNGS)}"
             raise ValueError(msg)

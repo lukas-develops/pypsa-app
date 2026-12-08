@@ -140,16 +140,14 @@ def _entry_data_problems(handle, fork_root: Path) -> list[str]:
                 )
                 if not known:
                     problems.append(f"{card} boundary[{i}].config: {key}")
-            if rung.edit is not None:
-                path = fork_root / rung.edit.file
+            for place in rung.edits:
+                path = fork_root / place.file
                 if not path.is_file():
-                    problems.append(f"{card} boundary[{i}].edit: no {rung.edit.file}")
-                elif rung.edit.place and rung.edit.file.endswith(".py"):
-                    entry = Entry(
-                        card, f"boundary[{i}].edit", rung.edit.file, rung.edit.place
-                    )
+                    problems.append(f"{card} boundary[{i}].edit: no {place.file}")
+                elif place.place and place.file.endswith(".py"):
+                    entry = Entry(card, f"boundary[{i}].edit", place.file, place.place)
                     if unresolved([entry], fork_root):
-                        problems.append(f"{card} boundary[{i}].edit: {rung.edit.place}")
+                        problems.append(f"{card} boundary[{i}].edit: {place.place}")
     return problems
 
 
@@ -173,7 +171,9 @@ def test_entry_data_problems_names_an_unknown_key_and_a_missing_place(
             "- {variant: b, rung: L1, config: {sector.nope.<year>: 1}}\n"
             "- {variant: c, rung: L2, edit: {file: scripts/mod.py, place: add_thing}}\n"
             "- {variant: d, rung: L2, edit: {file: scripts/mod.py, place: gone}}\n"
-            "- {variant: e, rung: L2, edit: {file: scripts/none.py}}",
+            "- {variant: e, rung: L2, edit: {file: scripts/none.py}}\n"
+            "- {variant: f, rung: L3, config: {sector.allam_cycle_gas: false},"
+            " edit: [{file: scripts/mod.py, place: add_thing}, {file: data/none.csv}]}",
         )
     )
 
@@ -184,6 +184,7 @@ def test_entry_data_problems_names_an_unknown_key_and_a_missing_place(
         f"{hydro} boundary[1].config: sector.nope.<year>",
         f"{hydro} boundary[3].edit: gone",
         f"{hydro} boundary[4].edit: no scripts/none.py",
+        f"{hydro} boundary[5].edit: no data/none.csv",
     ]
 
 

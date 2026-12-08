@@ -700,6 +700,12 @@ def test_a_pointer_with_a_body_raises(tree: Path):
         {"variant": "v", "rung": "L1", "config": {"a.b": 1, "a.c.<year>": "<share>"}},
         {"variant": "v", "rung": "L2", "edit": {"file": "scripts/x.py", "place": "f"}},
         {"variant": "v", "rung": "L3", "edit": {"file": "data/x.csv"}},
+        {
+            "variant": "v",
+            "rung": "L2",
+            "edit": [{"file": "scripts/x.py", "place": "f"}, {"file": "data/x.csv"}],
+            "config": {"a.b": True},
+        },
         {"variant": "v", "rung": "L5", "nearest": "the share entry"},
     ],
 )
@@ -709,10 +715,31 @@ def test_a_ladder_entry_carries_the_content_its_rung_allows(entry: dict):
     assert rung.rung == entry["rung"]
 
 
+def test_a_ladder_entry_lists_its_edit_places():
+    one = knowledge.cards.BoundaryRung.model_validate(
+        {"variant": "v", "rung": "L3", "edit": {"file": "data/x.csv"}}
+    )
+    two = knowledge.cards.BoundaryRung.model_validate(
+        {
+            "variant": "v",
+            "rung": "L2",
+            "edit": [{"file": "scripts/x.py", "place": "f"}, {"file": "data/x.csv"}],
+        }
+    )
+
+    assert [p.file for p in one.edits] == ["data/x.csv"]
+    assert [p.file for p in two.edits] == ["scripts/x.py", "data/x.csv"]
+
+
 @pytest.mark.parametrize(
     ("entry", "match"),
     [
         ({"variant": "v", "rung": "L2", "config": {"a": 1}}, "config only on L0/L1"),
+        ({"variant": "v", "rung": "L2", "edit": []}, "edit names no place"),
+        (
+            {"variant": "v", "rung": "L3", "edit": [{"file": "rules/x.smk"}]},
+            "not under scripts/ or data/",
+        ),
         ({"variant": "v", "rung": "L1", "edit": {"file": "scripts/x.py"}}, "edit only"),
         (
             {"variant": "v", "rung": "L2", "edit": {"file": "rules/x.smk"}},

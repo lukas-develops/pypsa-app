@@ -410,10 +410,10 @@ The decision tree, in order, loading only what the next step needs:
    study's sectors. Fetch a method with `get_method` once the conversation
    reaches what it does.
 5. A carrier's ladder entry routes the change. L0 and L1 are config: the
-   entry's config block is the change, keys and values as they stand (fill
-   a <...> value, a <year> key is each horizon). L2 edits a script and L3 a
-   data file at the place its edit block names; both need code execution
-   and a registered run as reference. L4 and L5 cannot run here. For a
+   entry's config block is the change, keys as they stand (fill a <...>
+   value, a <year> key is each horizon). L2 edits a script and L3 a data file
+   at every place its edit block names, plus its config block cited at L1;
+   both need code execution and a registered run. L4 and L5 cannot run. For a
    specific change, find its entry before the first scoping question and
    say which route it takes, or that it cannot run; never attempt that one.
    A `justified_by.book` is the carrier's book and its card the carrier id,

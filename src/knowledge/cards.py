@@ -265,12 +265,54 @@ class Lever(_Card):
     provenance: str = ""
 
 
+CONFIG_RUNGS: tuple[Rung, ...] = ("L0", "L1")
+EDIT_RUNGS: tuple[Rung, ...] = ("L2", "L3")
+OUT_OF_REACH_RUNGS: tuple[Rung, ...] = ("L4", "L5")
+EDIT_ROOTS = ("scripts/", "data/")
+
+
+class EditPlace(_Card):
+    """The workflow file an edit entry changes, and the place in it."""
+
+    file: str
+    place: str = ""
+
+
 class BoundaryRung(_Card):
-    """A variant of a carrier and the rung of the ladder it sits on."""
+    """A variant of a carrier and the rung of the ladder it sits on.
+
+    The entry's content is data where it can be: `config` is the change of a
+    config rung (dotted key to value; `<name>` marks a value the user sets, a
+    `<year>` key segment the run's horizon), `edit` the file and place of an
+    edit rung, and `nearest` the route that does run for a variant out of reach.
+    """
 
     variant: str
     rung: Rung
     note: str = ""
+    config: dict[str, Any] | None = None
+    edit: EditPlace | None = None
+    nearest: str = ""
+
+    @model_validator(mode="after")
+    def _content_fits_the_rung(self) -> Self:
+        if self.config is not None and self.rung not in CONFIG_RUNGS:
+            msg = f"'{self.variant}': config only on {'/'.join(CONFIG_RUNGS)}"
+            raise ValueError(msg)
+        if self.edit is not None:
+            if self.rung not in EDIT_RUNGS:
+                msg = f"'{self.variant}': edit only on {'/'.join(EDIT_RUNGS)}"
+                raise ValueError(msg)
+            if not self.edit.file.startswith(EDIT_ROOTS):
+                msg = (
+                    f"'{self.variant}': edit file '{self.edit.file}' is not "
+                    f"under {' or '.join(EDIT_ROOTS)}"
+                )
+                raise ValueError(msg)
+        if self.nearest and self.rung not in OUT_OF_REACH_RUNGS:
+            msg = f"'{self.variant}': nearest only on {'/'.join(OUT_OF_REACH_RUNGS)}"
+            raise ValueError(msg)
+        return self
 
 
 class OutOfBox(_Card):
@@ -308,8 +350,14 @@ class CarrierFrontmatter(_Card):
 
 
 class CarrierSection(_Card):
-    """A carrier as it applies to one model: the frontmatter of a model card."""
+    """A carrier as it applies to one model: the frontmatter of a model card.
 
+    `part_of` makes the model card a pointer: the model covers this carrier in
+    another carrier's card, whose section and text the composed card carries.
+    A pointer has no other field and no body.
+    """
+
+    part_of: str | None = None
     out_of_box: OutOfBox = OutOfBox()
     levers: list[Lever] = []
     boundary: list[BoundaryRung] = []
@@ -317,6 +365,14 @@ class CarrierSection(_Card):
     data_dependencies: list[Any] = []
     demand_dimensions: dict[str, Any] | None = None
     asserts: list[CarrierAssert] = []
+
+    @model_validator(mode="after")
+    def _a_pointer_is_only_a_pointer(self) -> Self:
+        if self.part_of is not None and self.model_fields_set - {"part_of"}:
+            others = ", ".join(sorted(self.model_fields_set - {"part_of"}))
+            msg = f"a card with part_of has no other field, and this one has {others}"
+            raise ValueError(msg)
+        return self
 
 
 class MethodFrontmatter(_Card):
@@ -368,6 +424,8 @@ class Carrier(CarrierFrontmatter):
     text: str
     general_text: str
     model_text: str | None
+    # The carrier whose card covers this one for the model, when it is a pointer.
+    part_of: str | None = None
 
 
 class Method(MethodFrontmatter):
@@ -788,6 +846,15 @@ class Knowledge:
         if twin is not None and twin.is_file():
             model_label = f"models/{self.model}/{cls.kind}/{rel.as_posix()}"
             model_text = _text(twin, model_label)
+            target = _pointer(cls, model_text, model_label)
+            if target is not None:
+                extra["part_of"] = target
+                model_label, model_text = self._pointed_card(target, model_label)
+                line = (
+                    f"{self.model} covers this in carriers/{target}: "
+                    "read and cite that card.\n"
+                )
+                text = _join(text, line)
             section, prose = _model_card(cls, model_text, model_label)
             text = _join(text, model_text)
         return _parse(
@@ -805,6 +872,37 @@ class Knowledge:
             },
             label,
         )
+
+    def _pointed_card(self, target: str, label: str) -> tuple[str, str]:
+        """The label and text of the model card a pointer at `label` names."""
+        for book in CARRIER_BOOKS:
+            path = self._model_dir(Carrier.kind, book, f"{target}.md")
+            if path is not None and path.is_file():
+                target_label = f"models/{self.model}/{Carrier.kind}/{book}/{target}.md"
+                target_text = _text(path, target_label)
+                if _pointer(Carrier, target_text, target_label) is not None:
+                    msg = (
+                        f"The knowledge card '{label}' is part of "
+                        f"'{target}', which is itself part of another card"
+                    )
+                    raise KnowledgeError(msg)
+                return target_label, target_text
+        msg = f"The knowledge card '{label}' is part of '{target}', which has no card"
+        raise KnowledgeError(msg)
+
+
+def _pointer(cls: type[Any], text: str, label: str) -> str | None:
+    """The carrier a model carrier card points at with `part_of`, else None."""
+    if cls is not Carrier:
+        return None
+    head, lines = _split(text, label, frontmatter=False)
+    if "part_of" not in head:
+        return None
+    section = _parse(CarrierSection, head, label)
+    if any(line.strip() for line in lines):
+        msg = f"The knowledge card '{label}' is part of another card and has a body"
+        raise KnowledgeError(msg)
+    return section.part_of
 
 
 def _rel(card: Any) -> Path:

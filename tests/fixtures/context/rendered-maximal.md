@@ -353,7 +353,7 @@ is clean, before submission; your brief adds the prose the reviewer cannot see. 
 failed or not-reviewable delegation outright. A subagent never addresses the user; turn its gaps
 into your own question.
 
-Card index for alpha (pinned at ee7c6d86e475ee17a6af6d49ebf5ba8118b16723): every general topic, carrier and method card, one line each. A line ending in `[no alpha section]` is a concept alpha has no section for: open it for the concept only and say alpha has no specifics. Pick the ids a question needs from this list and open them with `get_topic_card` (what an answer consists of), `get_topic_approach` (how alpha answers it), `get_carrier` (with the book in brackets) and `get_method`; `find_runs` lists alpha's solved runs.
+Card index for alpha (pinned at ee7c6d86e475ee17a6af6d49ebf5ba8118b16723): every general topic, carrier and method card, one line each. A line ending in `[no alpha section]` is a concept alpha has no section for: open it for the concept only and say alpha has no specifics. A carrier line ending in `→ <id>` is covered by that carrier's card: open and cite that one. Pick the ids a question needs from this list and open them with `get_topic_card` (what an answer consists of), `get_topic_approach` (how alpha answers it), `get_carrier` (with the book in brackets) and `get_method`; `find_runs` lists alpha's solved runs.
 
 Topics:
 - alpha: Onshore wind expansion — How much onshore wind does the model build and where?

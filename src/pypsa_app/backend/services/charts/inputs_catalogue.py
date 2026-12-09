@@ -12,16 +12,13 @@ import re
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any
 
-from pypsa_app.backend.errors import NotFoundError
 from pypsa_app.backend.schemas.catalogue import CatalogueEntry
 from pypsa_app.backend.services.charts.definition import parse_definition
-from pypsa_app.backend.services.projects import files
 
 if TYPE_CHECKING:
-    from sqlalchemy.orm import Session
+    from collections.abc import Callable
 
     from knowledge import BoardSlot, InputFile, Knowledge
-    from pypsa_app.backend.models import Project
 
 __all__ = ["input_paths", "inputs_catalogue"]
 
@@ -57,20 +54,13 @@ def input_paths(file: InputFile) -> list[str]:
 class _Folders:
     """The file names of project folders, each folder listed once."""
 
-    def __init__(self, db: Session, project: Project) -> None:
-        self._db = db
-        self._project = project
+    def __init__(self, list_files: Callable[[str], list[str]]) -> None:
+        self._list_files = list_files
         self._names: dict[str, list[str]] = {}
 
     def names(self, folder: str) -> list[str]:
         if folder not in self._names:
-            try:
-                listing = files.index(self._db, self._project, folder)
-            except NotFoundError:
-                found = []
-            else:
-                found = sorted(e.name for e in listing.entries if e.kind == "file")
-            self._names[folder] = found
+            self._names[folder] = sorted(self._list_files(folder))
         return self._names[folder]
 
     def has(self, path: str) -> bool:
@@ -125,10 +115,13 @@ def _entry(
 
 
 def inputs_catalogue(
-    db: Session, project: Project, knowledge: Knowledge, run: str
+    knowledge: Knowledge, run: str, list_files: Callable[[str], list[str]]
 ) -> list[CatalogueEntry]:
-    """One entry per board slot of the model's input rows, for the run folder `run`."""
-    folders = _Folders(db, project)
+    """One entry per board slot of the model's input rows, for the run folder `run`.
+
+    `list_files` gives the file names of a project folder, none for a missing one.
+    """
+    folders = _Folders(list_files)
     return [
         _entry(folders, file, slot, run)
         for file in knowledge.input_files()

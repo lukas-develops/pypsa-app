@@ -57,10 +57,7 @@ export const INPUTS_KIND = {
     order: 1.5,
     empty: "A run's input figures show here once its networks are in the project.",
     useList: (projectId) => {
-      const { data } = useProjectNetworks(projectId ?? "", {
-        enabled: !!projectId,
-        throwOnError: false,
-      })
+      const { data } = useProjectNetworks(projectId)
       const key = (data?.data ?? []).flatMap((n) => n.run_folder ?? []).join("\n")
       // A stable array while the run folders stay the same.
       const items = useMemo(

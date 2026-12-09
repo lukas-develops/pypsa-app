@@ -146,8 +146,16 @@ def _resolve_inputs(db: Session, project: Project, run: str) -> _Resolved:
     """
     posix = PurePosixPath(run)
     safe = posix.parts and not posix.is_absolute() and ".." not in posix.parts
+
+    def list_files(folder: str) -> list[str]:
+        try:
+            listing = files.index(db, project, folder)
+        except NotFoundError:
+            return []
+        return [e.name for e in listing.entries if e.kind == "file"]
+
     entries = (
-        inputs_catalogue(db, project, knowledge_for(project.model_id), posix.as_posix())
+        inputs_catalogue(knowledge_for(project.model_id), posix.as_posix(), list_files)
         if safe
         else []
     )

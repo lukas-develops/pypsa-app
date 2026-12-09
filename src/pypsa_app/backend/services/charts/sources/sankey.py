@@ -258,13 +258,23 @@ def _energy_basis(unit: str) -> tuple[float, str]:
 
 def _balance_rows(
     definition: SankeyChart, bound: Bound
-) -> tuple[list[tuple[str, str, str, float]], str | None, dict[str, str], set[str]]:
+) -> tuple[
+    list[tuple[str, str, str, float]],
+    str | None,
+    dict[str, str],
+    set[str],
+    dict[str, set[str]],
+]:
+    """The balance rows, their common unit, the mass carriers left out, every
+    energy bus carrier and the bus carriers each link carrier touches, the
+    last two taken before the focus filter."""
     records = list(bound.locals.values())
     buses = _bus_metadata(records[0])
     mass = {carrier: unit for carrier, unit in buses.values() if is_mass_unit(unit)}
     focus = definition.query.bus_carrier
     units: set[str] = set()
     bus_carriers: set[str] = set()
+    link_buses: dict[str, set[str]] = {}
     rows: list[tuple[str, str, str, float]] = []
     for kind, components in (
         ("storage", _STORAGE),
@@ -289,6 +299,8 @@ def _balance_rows(
             if is_mass_unit(bus_unit):
                 continue
             bus_carriers.add(bus_carrier)
+            if kind == "link":
+                link_buses.setdefault(carrier, set()).add(bus_carrier)
             if focus is not None and bus_carrier != focus:
                 continue
             factor, unit = _energy_basis(bus_unit)
@@ -298,7 +310,7 @@ def _balance_rows(
         require_within_row_limit(len(rows) + len(totals))
         rows.extend((kind, *key, value) for key, value in totals.items())
     common_unit = next(iter(units)) if len(units) == 1 else None
-    return rows, common_unit, mass, bus_carriers
+    return rows, common_unit, mass, bus_carriers, link_buses
 
 
 def _sort_rows(rows: list[tuple[str, str, str, float]]) -> None:
@@ -337,6 +349,7 @@ def _own_flows(rows: list[tuple[str, str, str, float]]) -> int:
 def _edges(
     rows: list[tuple[str, str, str, float]],
     bus_carriers: set[str] | None = None,
+    link_buses: dict[str, set[str]] | None = None,
 ) -> tuple[list[Edge], dict[str, str], int, tuple[int, float]]:
     """Edges from `(kind, carrier, bus_carrier, value)` rows, the raw carrier
     behind each renamed node, the count of bus-own link ports, and the count
@@ -351,6 +364,8 @@ def _edges(
     a conversion: it gets a `<X> conversion` node, so the bus keeps its
     balance and the plant shows its loss. A link whose ports all sit on its
     namesake bus carrier is the bus itself (DC links on DC buses), not drawn.
+    `link_buses` (default: from `rows`) names each link carrier's bus
+    carriers, so a focused chart still tells a conversion from the bus.
     """
     edges: list[Edge] = []
     raw: dict[str, str] = {}
@@ -358,10 +373,11 @@ def _edges(
     noise_count, noise_total = 0, 0.0
     floor = _NOISE * sum(abs(v) for *_, v in rows)
     buses = bus_carriers if bus_carriers is not None else {b for _, _, b, _ in rows}
-    link_buses: dict[str, set[str]] = {}
-    for kind, carrier, bus_carrier, _value in rows:
-        if kind == "link":
-            link_buses.setdefault(carrier, set()).add(bus_carrier)
+    if link_buses is None:
+        link_buses = {}
+        for kind, carrier, bus_carrier, _value in rows:
+            if kind == "link":
+                link_buses.setdefault(carrier, set()).add(bus_carrier)
     converters = {
         carrier
         for kind, carrier, bus_carrier, value in rows
@@ -428,8 +444,10 @@ def _pool_small(
     is left out rather than drawn as a sliver. The share is the bus carrier's
     own, not the network's: on a sector network one per cent of everything is
     more than most of a bus carrier's suppliers. A flow between two major bus
-    carriers is kept: it belongs to both balances. `raw` learns the bus behind
-    each pooled node.
+    carriers is kept: it belongs to both balances, also through a converter
+    node between them. A converter port on a major bus carrier pools when
+    the converter otherwise reaches only minor ones. `raw` learns the bus
+    behind each pooled node.
     """
     if threshold <= 0:
         return Pooling(edges, 0, 0.0, 0, 0.0, ())
@@ -446,6 +464,12 @@ def _pool_small(
     }
     largest = max(throughput.values(), default=0.0)
     minor = {b for b, t in throughput.items() if t < threshold * largest}
+    # the bus carriers each non-bus node touches, to see across a converter
+    reach: dict[str, set[str]] = {}
+    for e in edges:
+        for node, other in ((e.source, e.target), (e.target, e.source)):
+            if node not in throughput and other in throughput:
+                reach.setdefault(node, set()).add(other)
 
     def verdict(e: Edge) -> tuple[str, bool] | None:
         """None to keep; `(bus, supplies)` to pool on that side; `_DROP`."""
@@ -458,8 +482,12 @@ def _pool_small(
         if len(majors) > 1:
             return None
         bus = majors[0]
-        if len(ends) == 1 and e.value >= threshold * throughput[bus]:
-            return None
+        if len(ends) == 1:
+            beyond = reach[e.target if e.source == bus else e.source] - {bus}
+            if beyond - minor:
+                return None
+            if not beyond and e.value >= threshold * throughput[bus]:
+                return None
         return (bus, e.target == bus)
 
     pools: dict[tuple[str, bool], float] = {}
@@ -694,7 +722,7 @@ class SankeySource:
     def render(self, definition: SankeyChart, bound: Bound) -> ChartPayload:
         """Compute the balance, build the edges and return them as the sankey."""
         params = definition.query
-        rows, unit, mass, bus_carriers = _balance_rows(definition, bound)
+        rows, unit, mass, bus_carriers, link_buses = _balance_rows(definition, bound)
         if not rows:
             if params.bus_carrier is not None:
                 msg = f"bus_carrier: no flow touches {params.bus_carrier!r}"
@@ -703,7 +731,7 @@ class SankeySource:
             raise UnprocessableError(msg)
         own_flows = _own_flows(rows)
         _sort_rows(rows)
-        edges, raw, own_ports, _noise = _edges(rows, bus_carriers)
+        edges, raw, own_ports, _noise = _edges(rows, bus_carriers, link_buses)
         notes: list[str] = []
         if mass:
             listed = ", ".join(

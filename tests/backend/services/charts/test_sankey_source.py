@@ -393,6 +393,46 @@ def test_flow_between_two_major_bus_carriers_is_never_pooled() -> None:
     assert (pooling.pooled, pooling.left_out, pooling.minor, raw) == (0, 0, (), {})
 
 
+def test_converter_between_two_major_bus_carriers_is_never_pooled() -> None:
+    # 3 through a converter is under a tenth of either bus, as a direct edge
+    # it would be kept, so through the converter it is too
+    edges = [
+        Edge("wind", "AC", 200.0, "wind"),
+        Edge("AC", "demand", 197.0, "demand"),
+        Edge("AC", "heat pump", 3.0, "heat pump"),
+        Edge("heat pump", "heat", 3.0, "heat pump"),
+        Edge("boiler", "heat", 197.0, "boiler"),
+        Edge("heat", "heat demand", 200.0, "heat demand"),
+    ]
+    pooling = sankey_source._pool_small(edges, {"AC", "heat"}, 0.1, {})
+    assert pooling.edges == edges
+
+
+def test_converter_into_a_minor_bus_carrier_pools_on_the_major_side() -> None:
+    # the battery's 100 is minor next to the 10000 gas bus, so the 100 AC
+    # sends its charger pools as AC other use, not a dead-end charger node
+    edges = [
+        Edge("wind", "AC", 300.0, "wind"),
+        Edge("AC", "demand", 200.0, "demand"),
+        Edge("AC", "charger", 100.0, "charger"),
+        Edge("charger", "battery", 90.0, "charger"),
+        Edge("battery", "battery load", 90.0, "battery"),
+        Edge("gas supply", "gas", 10000.0, "gas"),
+        Edge("gas", "industry", 10000.0, "industry"),
+    ]
+    raw: dict[str, str] = {}
+    pooling = sankey_source._pool_small(edges, {"AC", "battery", "gas"}, 0.02, raw)
+    drawn = {(e.source, e.target): e.value for e in pooling.edges}
+    assert drawn == {
+        ("wind", "AC"): 300.0,
+        ("AC", "demand"): 200.0,
+        ("AC", "AC other use"): 100.0,
+        ("gas supply", "gas"): 10000.0,
+        ("gas", "industry"): 10000.0,
+    }
+    assert pooling.minor == ("battery",)
+
+
 def test_bus_carrier_out_of_focus_is_not_folded() -> None:
     edges = [Edge("wind", "AC", 100.0, "wind"), Edge("AC", "demand", 100.0, "demand")]
     pooling = sankey_source._pool_small(edges, {"AC", "H2"}, 0.02, {})
@@ -427,6 +467,20 @@ def test_minor_bus_carrier_folds_into_its_neighbours_other() -> None:
     assert (pooling.pooled, pooling.pooled_total) == (2, 25.0)
     assert (pooling.left_out, pooling.left_out_total) == (3, 39.0)
     assert raw == {"AC other use": "AC"}
+
+
+def test_focused_namesake_converter_keeps_its_port() -> None:
+    # focused on biomass the heat row is gone, the link's buses still say
+    # the biomass plant converts rather than being the bus itself
+    rows = [
+        ("rest", "biomass", "biomass", 100.0),
+        ("link", "biomass", "biomass", -100.0),
+    ]
+    edges, _raw, own_ports, _noise = sankey_source._edges(
+        rows, {"biomass", "heat"}, {"biomass": {"biomass", "heat"}}
+    )
+    assert ("biomass", "biomass conversion") in {(e.source, e.target) for e in edges}
+    assert own_ports == 0
 
 
 def test_self_named_flows_stay_drawn_under_their_own_nodes() -> None:

@@ -20,7 +20,6 @@ from pypsa_app.backend.workdir.paths import WorkflowNotReadyError, project_dir
 from pypsa_app.backend.workdir.record import convert_to_record
 from tests.support.git import mark_checkout
 from tests.support.networks import write_nc
-from tests.support.settings import settings_override
 from tests.support.users import add_project, editor_access
 from tests.support.workdir import add_live_run
 
@@ -43,8 +42,14 @@ def db(engine_db: Session) -> Session:
 
 
 @pytest.fixture
+def settings_overrides() -> dict[str, object]:
+    """Local mode, which has no postgres leg: the instance's folder of
+    registered runs exists only there."""
+    return {"mode": "local"}
+
+
+@pytest.fixture
 def project(db: Session) -> Project:
-    settings_override(mode="local")
     system = db.scalar(select(User).where(User.username == "system"))
     project = add_project(db, system)
     project.workflow_sha = "0" * 40

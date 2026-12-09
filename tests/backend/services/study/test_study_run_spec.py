@@ -249,6 +249,31 @@ def test_build_run_spec_folds_a_change_onto_the_base_config(tmp_path: Path) -> N
     assert config["solving"] == profile.run.base_config["solving"]
 
 
+def test_build_run_spec_folds_the_reference_between_the_base_and_the_changes(
+    tmp_path: Path,
+) -> None:
+    profile = _eur()
+    bundle = make_bundle(
+        make_change("run.name", "mine", rung="L0", book="specs", card="scenarios"),
+        reference="some-run",
+    )
+    reference = {
+        "run": {"name": "some-run"},
+        "foresight": "myopic",
+        "solving": {"solver": {"name": "gurobi"}},
+    }
+
+    spec = build_run_spec(_workdir(tmp_path), profile, bundle, reference)
+
+    config = yaml.safe_load(spec.config_text)
+    # The reference wins over the base config, a change over the reference.
+    assert config["solving"]["solver"] == {"name": "gurobi", "options": "highs-default"}
+    assert config["foresight"] == "myopic"
+    assert config["run"]["name"] == "mine"
+    assert spec.targets[0] == "resources/mine/networks/composed_2030.nc"
+    assert reference["run"]["name"] == "some-run"
+
+
 def test_build_run_spec_leaves_the_profiles_base_config_untouched(
     tmp_path: Path,
 ) -> None:

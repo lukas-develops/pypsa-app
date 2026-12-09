@@ -33,6 +33,7 @@ inside code fences are text. Every model card has a general twin at the same
 relative path. Cards are re-read on every call, with no cache.
 """
 
+import copy
 from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path
@@ -610,6 +611,26 @@ class Knowledge:
             )
             raise KnowledgeError(msg)
         return entry.resolved(parent)
+
+    def config_mapping(self, slug: str) -> dict[str, Any]:
+        """The config file content of one config: its root's mapping with a
+        variation's changes set on top."""
+        from knowledge.runs import ConfigEntry  # noqa: PLC0415
+
+        entry = self._entry(ConfigEntry, "configs", self._entry_path("configs", slug))
+        if entry.based_on is None:
+            return copy.deepcopy(entry.config)
+        mapping = self.config_mapping(entry.based_on)
+        for change in entry.changes:
+            node = mapping
+            *parents, leaf = change.key.split(".")
+            for part in parents:
+                child = node.get(part)
+                if not isinstance(child, dict):
+                    child = node[part] = {}
+                node = child
+            node[leaf] = copy.deepcopy(change.value)
+        return mapping
 
     def runs(self) -> "list[RunEntry]":
         """Every run entry of the model, sorted by name."""

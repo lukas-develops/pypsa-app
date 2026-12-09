@@ -16,5 +16,7 @@ export function scopeTab(
       return { desc: { kind: "map", projectId }, section: "layers" }
     case "compare":
       return { desc: { kind: "run", projectId, runId: scopeId }, section: "compare" }
+    case "inputs":
+      return { desc: { kind: "inputs", projectId, run: scopeId }, section: "board" }
   }
 }

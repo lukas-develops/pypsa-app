@@ -707,10 +707,15 @@ def context_for(
             return None
         # decoding and clipping release the GIL in GEOS and protobuf: read in parallel
         present = [(c, blobs[c]) for c in coords if blobs[c]]
-        for found in pool.map(
-            lambda cb: collector.read(cb[0][0], cb[0][1], cb[1]), present
-        ):
-            collector.add(found)
+        try:
+            for found in pool.map(
+                lambda cb: collector.read(cb[0][0], cb[0][1], cb[1]), present
+            ):
+                collector.add(found)
+        # a malformed tile leaves the map bare, never fails the chart
+        except Exception:
+            log.warning("tile does not read", extra={"zoom": zoom}, exc_info=True)
+            return None
     finally:
         # on failure, drop queued fetches and leave in-flight ones to their timeout
         pool.shutdown(wait=False, cancel_futures=True)

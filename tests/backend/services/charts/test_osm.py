@@ -122,6 +122,18 @@ def test_a_missing_tile_is_sea_and_an_unreachable_one_is_no_context() -> None:
     assert (bare.areas, bare.lines, bare.places) == ({}, {}, [])
 
 
+def test_a_tile_with_a_truncated_geometry_leaves_the_map_bare() -> None:
+    tile = vector_tile_pb2.tile()
+    tile.ParseFromString(synthetic_tile())
+    for layer in tile.layers:
+        for feature in layer.features:
+            del feature.geometry[:]
+            feature.geometry.append(9)  # a MoveTo with no coordinates
+    broken = tile.SerializeToString()
+    store = MemoryTileStore({(9, x, y): broken for x, y in tiles_for(SH, 9)})
+    assert context_for(SH, store) is None
+
+
 def test_one_unreachable_tile_ends_the_map_without_waiting_for_the_rest() -> None:
     coords = tiles_for(SH, 9)
     release = threading.Event()

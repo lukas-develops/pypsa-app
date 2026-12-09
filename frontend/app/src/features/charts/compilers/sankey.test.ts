@@ -105,6 +105,20 @@ describe("compileSankey", () => {
       "AC load",
       "battery net charge",
     ])
+    // AC faces right into the last gap and the sinks face left into it, so each gets half
+    const widths = Object.fromEntries(
+      (series.data ?? []).map((node) => {
+        const { name, label } = node as { name: string; label?: { width?: number } }
+        return [name, label?.width]
+      }),
+    )
+    const half = Math.floor((room - 6) / 2)
+    expect(widths).toEqual({
+      wind: undefined,
+      AC: half,
+      "AC load": half,
+      "battery net charge": half,
+    })
   })
 
   it("wraps a long name over its room, the last line cut with an ellipsis", () => {

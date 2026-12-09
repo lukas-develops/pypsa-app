@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import time
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -378,15 +379,25 @@ def test_float_noise_is_neither_drawn_nor_noted(
 
 
 def test_flow_between_two_major_bus_carriers_is_never_pooled() -> None:
+    # the 5 sent from AC to gas for industry is under a tenth of either bus
     edges = [
         Edge("wind", "AC", 100.0, "wind"),
-        Edge("AC", "gas for industry", 30.0, "gas for industry"),
-        Edge("gas for industry", "industry", 30.0, "industry"),
+        Edge("AC", "demand", 95.0, "demand"),
+        Edge("AC", "gas for industry", 5.0, "gas for industry"),
+        Edge("gas", "gas for industry", 95.0, "gas"),
+        Edge("gas for industry", "industry", 100.0, "industry"),
     ]
     raw: dict[str, str] = {}
     pooling = sankey_source._pool_small(edges, {"AC", "gas for industry"}, 0.1, raw)
     assert pooling.edges == edges
     assert (pooling.pooled, pooling.left_out, pooling.minor, raw) == (0, 0, (), {})
+
+
+def test_bus_carrier_out_of_focus_is_not_folded() -> None:
+    edges = [Edge("wind", "AC", 100.0, "wind"), Edge("AC", "demand", 100.0, "demand")]
+    pooling = sankey_source._pool_small(edges, {"AC", "H2"}, 0.02, {})
+    assert pooling.minor == ()
+    assert pooling.edges == edges
 
 
 def test_minor_bus_carrier_folds_into_its_neighbours_other() -> None:
@@ -500,6 +511,21 @@ def _merge(
     for e in merged:
         drawn[e.source, e.target] = drawn.get((e.source, e.target), 0.0) + e.value
     return drawn, members
+
+
+def test_a_loop_is_not_merged_away() -> None:
+    # A sends only into the loop and B is fed only by it: every step but the
+    # one back into A joins, and merging them would drop the loop
+    edges = [
+        Edge("wind", "A", 10.0, "wind"),
+        Edge("A", "to B", 10.0, "to B"),
+        Edge("to B", "B", 9.0, "to B"),
+        Edge("B", "to A", 9.0, "to A"),
+        Edge("to A", "A", 8.0, "to A"),
+    ]
+    drawn, members = _merge(edges, {"A", "B"})
+    assert drawn == {(e.source, e.target): e.value for e in edges}
+    assert members == {}
 
 
 def test_merge_draws_a_one_to_one_chain_as_its_bus() -> None:
@@ -727,3 +753,48 @@ def test_merged_sankey_lists_what_each_node_took_in(
     assert not names & set(taken)
     assert names < set(nodes(every))
     assert all(n["members"] == [] for n in nodes(every).values())
+
+
+def test_a_long_chain_closed_into_one_cycle_breaks_without_recursion() -> None:
+    size = 900
+    edges = [Edge(f"n{i}", f"n{(i + 1) % size}", 10.0 + i, "x") for i in range(size)]
+    assert find_cycle(edges) is not None
+    kept, returns, notes = break_cycles(edges)
+    assert find_cycle(kept) is None
+    assert returns == [edges[0]]
+    assert len(kept) == size - 1
+    assert len(notes) == 1
+
+
+def test_many_independent_two_cycles_break_quickly() -> None:
+    pairs = 500
+    edges = [
+        edge
+        for i in range(pairs)
+        for edge in (Edge(f"a{i}", f"b{i}", 5.0, "x"), Edge(f"b{i}", f"a{i}", 1.0, "x"))
+    ]
+    start = time.perf_counter()
+    kept, returns, notes = break_cycles(edges)
+    assert time.perf_counter() - start < 2.0
+    assert find_cycle(kept) is None
+    assert len(returns) == len(notes) == pairs
+
+
+def test_a_graph_over_the_edge_cap_is_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    record = sankey_unit_record(tmp_path / "n.record", "MWh", with_load=True)
+    monkeypatch.setattr(sankey_source, "MAX_SANKEY_EDGES", 1)
+    with pytest.raises(UnprocessableError, match=r"edges.*limit|limit.*edges") as err:
+        render_payload("sankey", {"threshold": 0}, [record], ["n"])
+    assert "1" in str(err.value)
+    assert "threshold" in str(err.value)
+
+
+def test_a_graph_over_the_node_cap_is_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    record = sankey_unit_record(tmp_path / "n.record", "MWh")
+    monkeypatch.setattr(sankey_source, "MAX_SANKEY_NODES", 1)
+    with pytest.raises(UnprocessableError, match="nodes"):
+        render_payload("sankey", {}, [record], ["n"])

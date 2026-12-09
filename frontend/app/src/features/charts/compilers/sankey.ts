@@ -40,15 +40,16 @@ export const clipName = (name: string): string =>
 type Link = { source: string; target: string }
 
 /**
- * The columns a sankey lays its nodes on: one more than the longest path through `links`, which
- * is where ECharts puts each node (sinks on the last column under `nodeAlign: "justify"`); 0 when
- * the links are not a DAG.
+ * Each node's column before `nodeAlign: "justify"` moves the sinks to the last: the longest path
+ * reaching it through `links`, which is where ECharts puts it. null when the links are not a DAG.
  */
-export function sankeyColumns(links: Link[]): number {
+function sankeyDepths(links: Link[]): Map<string, number> | null {
   const next = new Map<string, string[]>()
   const pending = new Map<string, number>()
   for (const { source, target } of links) {
-    next.set(source, [...(next.get(source) ?? []), target])
+    const out = next.get(source)
+    if (out) out.push(target)
+    else next.set(source, [target])
     pending.set(target, (pending.get(target) ?? 0) + 1)
     if (!pending.has(source)) pending.set(source, 0)
   }
@@ -63,8 +64,13 @@ export function sankeyColumns(links: Link[]): number {
       if (waiting === 0) order.push(target)
     }
   }
-  if (order.length !== pending.size) return 0
-  return Math.max(0, ...depth.values()) + 1
+  return order.length === pending.size ? depth : null
+}
+
+/** The columns a sankey lays its nodes on: one more than the longest path, 0 when not a DAG. */
+export function sankeyColumns(links: Link[]): number {
+  const depth = sankeyDepths(links)
+  return depth ? Math.max(0, ...depth.values()) + 1 : 0
 }
 
 /** Display names, with the nodes that would letter alike given their own raw names back. */
@@ -110,14 +116,21 @@ export function compileSankey(payload: PayloadOf<"sankey">, options: CompileOpti
   // A sink's label goes left of its node, so no label needs room past the last column.
   const sinks = new Set(data.nodes.map((node) => node.name))
   for (const link of data.links) sinks.delete(link.source)
-  const columns = sankeyColumns(data.links)
+  const depth = sankeyDepths(data.links)
+  const columns = depth ? Math.max(0, ...depth.values()) + 1 : 0
   const pitch =
     columns > 1 ? (options.width - 2 * SIDE - NODE_WIDTH) / (columns - 1) : Number.POSITIVE_INFINITY
   const room = Math.floor(pitch - NODE_WIDTH - LABEL_GAP)
   const fitted = Number.isFinite(room) && room >= LABEL_MIN
-  const shape = fitted
-    ? (name: string) => wrapLabel(name, room, room < THREE_LINES ? 3 : 2, FONT.text)
-    : clipName
+  const shapeTo = (width: number) =>
+    width >= LABEL_MIN
+      ? (name: string) => wrapLabel(name, width, width < THREE_LINES ? 3 : 2, FONT.text)
+      : clipName
+  const shape = fitted ? shapeTo(room) : clipName
+  // The last gap holds the sinks' labels facing left and the column before's facing right, so each gets half.
+  const half = Math.floor((room - LABEL_GAP) / 2)
+  const halved = (name: string) =>
+    fitted && (sinks.has(name) || depth?.get(name) === columns - 2)
   const returns = data.returns ?? []
   // A node's value counts the returns too, so a pipe fits in the free band of its face.
   const through = new Map<string, { into: number; out: number }>()
@@ -140,7 +153,13 @@ export function compileSankey(payload: PayloadOf<"sankey">, options: CompileOpti
     draggable: false,
     data: data.nodes.map((node) => ({
       name: node.name,
-      ...(sinks.has(node.name) && { label: { position: "left" as const } }),
+      label: {
+        ...(sinks.has(node.name) && { position: "left" as const }),
+        ...(halved(node.name) && {
+          width: Math.max(half, 1),
+          formatter: stackedAmountLabel(nameOf, unit, shapeTo(half)),
+        }),
+      },
       ...(returns.length > 0 && through.has(node.name)
         ? {
             value: Math.max(through.get(node.name)!.into, through.get(node.name)!.out),

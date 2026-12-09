@@ -4915,6 +4915,11 @@ export interface components {
         };
         /** NumberPreset */
         NumberPreset: {
+            /**
+             * Default
+             * @default false
+             */
+            default: boolean;
             /** Tag */
             tag?: string | null;
             /** Value */
@@ -6095,7 +6100,7 @@ export interface components {
             merge_chains: boolean;
             /**
              * Threshold
-             * @description Flows under this share of their bus carrier's throughput are pooled into one `other supply` / `other use` node per bus carrier; bus carriers under this share of the largest fold into their neighbours. 0 draws every flow.
+             * @description Flows under this share of their bus carrier's throughput are pooled into one `other supply` / `other use` node per bus carrier, and a pool still under it is left out with a note; bus carriers under this share of the largest fold into their neighbours. 0 draws every flow.
              * @default 0.02
              */
             threshold: number;

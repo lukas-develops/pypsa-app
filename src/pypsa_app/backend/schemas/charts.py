@@ -26,7 +26,7 @@ from pypsa_app.backend.schemas.chart_inputs import (
 )
 from pypsa_app.backend.schemas.chart_style import Presentation, refuse_off_form
 from pypsa_app.backend.schemas.compare_rules import check_compare_rules
-from recordstats import Metric, SnapshotWindow, StatisticsParams
+from recordstats import MAX_PATTERN_LENGTH, Metric, SnapshotWindow, StatisticsParams
 
 MAX_NETWORKS = 8
 MAX_MEMBERS = 12
@@ -140,6 +140,7 @@ class CapacityMapQuery(BaseModel):
     )
     bus_carrier: str | None = Field(
         default=None,
+        max_length=MAX_PATTERN_LENGTH,
         description=(
             "The bus carrier whose buses get pies; unset picks AC, else the "
             "first bus carrier."
@@ -166,6 +167,7 @@ class SankeyQuery(BaseModel):
 
     bus_carrier: str | None = Field(
         default=None,
+        max_length=MAX_PATTERN_LENGTH,
         description="Focus: keep only the flows into or out of this bus carrier.",
     )
     threshold: float = Field(
@@ -173,9 +175,9 @@ class SankeyQuery(BaseModel):
         ge=0,
         lt=1,
         description="Flows under this share of their bus carrier's throughput are "
-        "pooled into one `other supply` / `other use` node per bus carrier; bus "
-        "carriers under this share of the largest fold into their neighbours. "
-        "0 draws every flow.",
+        "pooled into one `other supply` / `other use` node per bus carrier, and a "
+        "pool still under it is left out with a note; bus carriers under this share "
+        "of the largest fold into their neighbours. 0 draws every flow.",
     )
     merge_chains: bool = Field(
         default=True,
@@ -318,9 +320,11 @@ class CompareQuery(BaseModel):
         description="What the measure splits into; `cost_type` only with "
         "`system_cost`.",
     )
-    bus_carrier: str | list[str] | None = Field(
-        default=None, description="Keep only these bus carriers."
-    )
+    bus_carrier: (
+        Annotated[str, Field(max_length=MAX_PATTERN_LENGTH)]
+        | list[Annotated[str, Field(max_length=MAX_PATTERN_LENGTH)]]
+        | None
+    ) = Field(default=None, description="Keep only these bus carriers.")
     carrier: str | list[str] | None = Field(
         default=None, description="Keep only these carriers."
     )
@@ -514,12 +518,12 @@ class CostTreemapChart(Presentation):
     model_config = ConfigDict(extra="forbid")
 
     DESCRIPTION: ClassVar[str] = (
-        "System cost of one network as a treemap: bus carriers outside, "
+        "System cost of one network as a treemap: sectors outside, "
         "carriers inside, sized by cost. Revenues get a panel of their own."
     )
     FORMS: ClassVar[dict[str, FormRule]] = {
         "cost_treemap": FormRule(
-            description="System cost of one network: bus carriers outside, "
+            description="System cost of one network: sectors outside, "
             "carriers inside, sized by cost."
         )
     }

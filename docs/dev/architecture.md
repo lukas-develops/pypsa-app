@@ -176,7 +176,6 @@ Each line is the first paragraph of a `tests/structure` module's docstring.
 - `tests/structure/test_check_compose.py`: The compose shape check over rendered-compose JSON fixtures.
 - `tests/structure/test_checks_workflow.py`: Checks gates the merge queue through a fixed set of check names.
 - `tests/structure/test_conftests.py`: The root conftest stays import-light, so suites without the app never load it.
-- `tests/structure/test_docs_drift.py`: Prose docs name only what exists; operator docs name no source path.
 - `tests/structure/test_fetch_pins.py`: `scripts/fetch_pins.py` against local bare repos standing in for the remotes.
 - `tests/structure/test_layering.py`: Structural layering rules the `[tool.importlinter]` contract syntax cannot express, pinned so they cannot drift back.
 - `tests/structure/test_microvm_import_isolation.py`: The app and the worker never import the microVM stack.
@@ -265,7 +264,9 @@ The worker is trusted like the api, and the agent's own Python tools are trusted
 - `cookies.py`: The session and OIDC state cookies, the HTTP face of identity.
 - `deps.py`: FastAPI dependencies
 - `error_handlers.py`: The exception handlers every deployment answers errors through.
+- `local_host.py`: Local mode answers only requests addressed to a local host name.
 - `no_store.py`: API responses are never stored by a shared cache unless a route says otherwise.
+- `nul_text.py`: Refuse a NUL character in client text before it reaches the database.
 - `openapi_merge.py`: Fold `-Input`/`-Output` component pairs that recursive types split from one shape.
 - `ratelimit.py`: Per route rate limiting, dependency-injected on top of the limits library.
 - `sse.py`: Response class for server-sent event streams.
@@ -536,7 +537,7 @@ Sources: one module per record-bound chart source, each exposing a `SOURCE` inst
 - `compare_measure.py`: Measuring one member of a comparison as rows of carrier, bus carrier and sector.
 - `compare_scorecard.py`: The scorecard of a comparison: eight fixed indicators down, the members across.
 - `conversion_graph.py`: The `conversion_graph` source: what converts into what, by carrier.
-- `cost_treemap.py`: The `cost_treemap` source: system cost by bus carrier, then carrier.
+- `cost_treemap.py`: The `cost_treemap` source: system cost by sector, then carrier.
 - `dispatch.py`: The `dispatch` source: one carrier's storage or generator power over time.
 - `sankey.py`: The `sankey` source: a network's energy balance as flows between carriers.
 - `sector_layout.py`: The two-pass layout of a conversion graph that spans several sectors.
@@ -930,6 +931,7 @@ Import from `recordstats`, not from its submodules. Names load on first use, so 
 - `engine.py`: The statistics engine: one query in, one tidy frame out.
 - `errors.py`: The exceptions `recordstats` raises, plain exceptions with no HTTP status.
 - `groupers.py`: The groupers a statistic can group by, as SQL over the asset-port rows.
+- `limits.py`: Bounds on the size of a read, checked before the read allocates.
 - `market.py`: Market metrics: revenue, market value and bus prices.
 - `operation.py`: Energy and operation metrics: balance, supply, withdrawal, transmission, curtailment and capacity factor.
 - `query.py`: The one query model every statistics consumer passes, and its validation.
@@ -948,7 +950,7 @@ Import from `recordstats`, not from its submodules. Names load on first use, so 
 - `charts`: The chart feature: `ChartView` posts a definition to the stateless render route and compiles the typed payload into an ECharts option; `ChartPill` and `ChartFrame` wrap it for a report node or chat part.
 - `feedback`: The feedback domain's public surface: the turn thumbs, embedded in ChatMessage's action row, and the admin Feedback tab, embedded in AdminPage like every other resource tab. The Send-feedback dialog is reached only through the shell's own dynamic import() instead, so that lazy chunk keeps splitting.
 - `instance-settings`: The instance settings page, one component mounted by the admin page and the settings dialog.
-- `map`: The map feature: the project Map tab's explorer kind, the stage, the "Open on map" dialog and the input-layer scene converter. This barrel exports the kind, `AddToMap`, `OpenOnMap` and `MapActions`. The stage, the dialog and the scene stay out of it so maplibre stays out of the eager chunks.
+- `map`: The map feature: the project Map tab's explorer kind, the stage, the "Open on map" dialog and the input-layer scene converter. This barrel exports the kind, `AddToMap`, `OpenOnMap` and `MapActions`, and the engine pieces the network tab's preview composes. The stage, the dialog and the scene stay out of it so maplibre stays out of the eager chunks.
 - `projects`: The projects domain's public surface is the routed list page, the workdir tree, and the new-project hook. The project dialogs and the shell's project confirm stay off this barrel, reached only through the shell's own dynamic import() (shell/AppDialogs.tsx), so that lazy chunk keeps splitting.
 - `reports`: The reports domain's public surface is the tab. The shell's report confirms stay off this barrel, reached only through shell/AppDialogs.tsx's own dynamic import(), so that lazy chunk keeps splitting.
 - `runs`: The runs domain's public surface is the chip other domains embed and run-completion notices. RunPage and the shell's run confirms stay off this barrel, reached only through their own dynamic import() so those lazy chunks keep splitting (RunPage is the run tab's content).

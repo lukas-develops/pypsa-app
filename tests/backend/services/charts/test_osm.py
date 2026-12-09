@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import threading
+import time
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -118,6 +120,28 @@ def test_a_missing_tile_is_sea_and_an_unreachable_one_is_no_context() -> None:
     bare = context_for(SH, MemoryTileStore({}))
     assert bare is not None
     assert (bare.areas, bare.lines, bare.places) == ({}, {}, [])
+
+
+def test_one_unreachable_tile_ends_the_map_without_waiting_for_the_rest() -> None:
+    coords = tiles_for(SH, 9)
+    release = threading.Event()
+    asked: list[tuple[int, int]] = []
+
+    class Hanging:
+        def tile(self, z: int, x: int, y: int) -> bytes | None:
+            asked.append((x, y))
+            if (x, y) == coords[0]:
+                return None
+            release.wait(5)
+            return synthetic_tile()
+
+    start = time.monotonic()
+    try:
+        assert context_for(SH, Hanging()) is None
+        assert time.monotonic() - start < 2
+        assert len(asked) < len(coords)  # queued fetches were dropped
+    finally:
+        release.set()
 
 
 def test_the_disk_store_keeps_tiles_and_misses_and_reports_a_dead_server(

@@ -17,7 +17,7 @@ import math
 import re
 import tempfile
 from collections import defaultdict
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -68,6 +68,8 @@ OFFLINE_NOTE = "drawn without map context: the tile server was not reachable"
 # and OpenFreeMap ask all three credited on the map.
 CREDIT = "OpenFreeMap © OpenMapTiles © OpenStreetMap contributors"
 _TIMEOUT = 10.0
+# every tile of one map, fetched in parallel, or the map stays bare
+_DEADLINE = 20.0
 # a dense z14 OpenMapTiles tile is under 2 MB
 _MAX_TILE_BYTES = 8 * 1024 * 1024
 _WORKERS = 8
@@ -690,16 +692,28 @@ def context_for(
     coords = tiles_for(window, zoom)
     workers = max(1, min(_WORKERS, len(coords)))
     collector = _Collector(window, zoom, pixels)
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        blobs = list(pool.map(lambda c: store.tile(zoom, c[0], c[1]), coords))
-        if any(blob is None for blob in blobs):
+    pool = ThreadPoolExecutor(max_workers=workers)
+    try:
+        futures = {pool.submit(store.tile, zoom, x, y): (x, y) for x, y in coords}
+        blobs: dict[tuple[int, int], bytes] = {}
+        try:
+            for done in as_completed(futures, timeout=_DEADLINE):
+                blob = done.result()
+                if blob is None:
+                    return None
+                blobs[futures[done]] = blob
+        except TimeoutError:
+            log.warning("tile fetch over the deadline", extra={"zoom": zoom})
             return None
         # decoding and clipping release the GIL in GEOS and protobuf: read in parallel
-        present = [(c, b) for c, b in zip(coords, blobs, strict=True) if b]
+        present = [(c, blobs[c]) for c in coords if blobs[c]]
         for found in pool.map(
             lambda cb: collector.read(cb[0][0], cb[0][1], cb[1]), present
         ):
             collector.add(found)
+    finally:
+        # on failure, drop queued fetches and leave in-flight ones to their timeout
+        pool.shutdown(wait=False, cancel_futures=True)
     return collector.context()
 
 

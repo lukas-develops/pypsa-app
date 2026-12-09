@@ -433,6 +433,24 @@ def test_converter_into_a_minor_bus_carrier_pools_on_the_major_side() -> None:
     assert pooling.minor == ("battery",)
 
 
+def test_a_load_on_a_minor_bus_carrier_too_is_no_converter() -> None:
+    # commercial draws from AC and from the minor heat bus: both flows end in
+    # it, nothing crosses, so AC's 100 stays a named load
+    edges = [
+        Edge("wind", "AC", 300.0, "wind"),
+        Edge("AC", "demand", 200.0, "demand"),
+        Edge("AC", "commercial", 100.0, "commercial"),
+        Edge("boiler", "heat", 90.0, "boiler"),
+        Edge("heat", "commercial", 90.0, "commercial"),
+        Edge("gas supply", "gas", 10000.0, "gas"),
+        Edge("gas", "industry", 10000.0, "industry"),
+    ]
+    pooling = sankey_source._pool_small(edges, {"AC", "heat", "gas"}, 0.02, {})
+    drawn = {(e.source, e.target) for e in pooling.edges}
+    assert ("AC", "commercial") in drawn
+    assert pooling.minor == ("heat",)
+
+
 def test_bus_carrier_out_of_focus_is_not_folded() -> None:
     edges = [Edge("wind", "AC", 100.0, "wind"), Edge("AC", "demand", 100.0, "demand")]
     pooling = sankey_source._pool_small(edges, {"AC", "H2"}, 0.02, {})

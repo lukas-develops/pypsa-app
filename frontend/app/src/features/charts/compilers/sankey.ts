@@ -129,8 +129,7 @@ export function compileSankey(payload: PayloadOf<"sankey">, options: CompileOpti
   const shape = fitted ? shapeTo(room) : clipName
   // The last gap holds the sinks' labels facing left and the column before's facing right, so each gets half.
   const half = Math.floor((room - LABEL_GAP) / 2)
-  const halved = (name: string) =>
-    fitted && (sinks.has(name) || depth?.get(name) === columns - 2)
+  const halved = (name: string) => fitted && (sinks.has(name) || depth?.get(name) === columns - 2)
   const returns = data.returns ?? []
   // A node's value counts the returns too, so a pipe fits in the free band of its face.
   const through = new Map<string, { into: number; out: number }>()

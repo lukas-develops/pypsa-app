@@ -430,6 +430,21 @@ class Pooling:
 _DROP = ("", False)
 
 
+def _across(
+    edges: list[Edge], buses: dict[str, float], minor: set[str]
+) -> tuple[dict[tuple[str, bool], set[str]], dict[tuple[str, bool], int]]:
+    """Per non-bus node and side (`True` for what it sends to), the bus
+    carriers on that side and how many of them are major, so `_pool_small`
+    sees across a converter in its flow direction."""
+    across: dict[tuple[str, bool], set[str]] = {}
+    for e in edges:
+        if e.source in buses and e.target not in buses:
+            across.setdefault((e.target, False), set()).add(e.source)
+        elif e.target in buses and e.source not in buses:
+            across.setdefault((e.source, True), set()).add(e.target)
+    return across, {k: len(v - minor) for k, v in across.items()}
+
+
 def _pool_small(
     edges: list[Edge], bus_carriers: set[str], threshold: float, raw: dict[str, str]
 ) -> Pooling:
@@ -464,12 +479,7 @@ def _pool_small(
     }
     largest = max(throughput.values(), default=0.0)
     minor = {b for b, t in throughput.items() if t < threshold * largest}
-    # the bus carriers each non-bus node touches, to see across a converter
-    reach: dict[str, set[str]] = {}
-    for e in edges:
-        for node, other in ((e.source, e.target), (e.target, e.source)):
-            if node not in throughput and other in throughput:
-                reach.setdefault(node, set()).add(other)
+    across, majors_across = _across(edges, throughput, minor)
 
     def verdict(e: Edge) -> tuple[str, bool] | None:
         """None to keep; `(bus, supplies)` to pool on that side; `_DROP`."""
@@ -483,10 +493,15 @@ def _pool_small(
             return None
         bus = majors[0]
         if len(ends) == 1:
-            beyond = reach[e.target if e.source == bus else e.source] - {bus}
-            if beyond - minor:
+            # the other side of the node: where a converter fed by the bus
+            # sends, or where one feeding the bus takes from
+            supplies = e.target == bus
+            other = (e.source if supplies else e.target, not supplies)
+            beyond = across.get(other, set())
+            loop = int(bus in beyond)
+            if majors_across.get(other, 0) - loop:
                 return None
-            if not beyond and e.value >= threshold * throughput[bus]:
+            if len(beyond) == loop and e.value >= threshold * throughput[bus]:
                 return None
         return (bus, e.target == bus)
 

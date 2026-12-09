@@ -731,6 +731,19 @@ def test_by_sector_nets_within_a_sector_in_sector_order() -> None:
     kept = statistics_source.by_sector(sector_result("MWh_el"), "energy_balance")
     assert kept.unit == "MWh_el"
     assert kept.notes == ()
+    unfiltered = statistics_source.by_sector(
+        sector_result(), "energy_balance", filtered=False
+    )
+    assert (unfiltered.unit, unfiltered.notes) == (None, ())
+
+
+def test_by_sector_keeps_a_netted_zero_without_drop_zero() -> None:
+    result = sector_result()
+    result.frame.loc[2, "value"] = 10.0  # AC -10 and low voltage +10 net to 0
+    kept = statistics_source.by_sector(result, "energy_balance", drop_zero=False)
+    assert "Power" in set(kept.frame["sector"])
+    dropped = statistics_source.by_sector(result, "energy_balance")
+    assert "Power" not in set(dropped.frame["sector"])
 
 
 def test_by_sector_needs_bus_carrier_and_an_additive_metric() -> None:
@@ -777,7 +790,7 @@ def test_an_area_over_too_many_snapshots_is_refused() -> None:
     statistics_source.check_area_points("area", frame.iloc[:1000], enc)
 
 
-def test_sector_facet_renders_own_axes_in_power(stats_fixtures: FixtureStore) -> None:
+def test_sector_facet_renders_own_axes(stats_fixtures: FixtureStore) -> None:
     f = stats_fixtures.get("model_energy")
     payload = render_payload(
         "statistics",
@@ -799,5 +812,6 @@ def test_sector_facet_renders_own_axes_in_power(stats_fixtures: FixtureStore) ->
         "own",
         "carrier",
     )
-    assert payload["unit"] == "MW"
+    # unfiltered, the buses' unit is unknown, so none is guessed
+    assert payload["unit"] is None
     assert set(column(payload, "sector")) == {"Power", "Hydrogen"}

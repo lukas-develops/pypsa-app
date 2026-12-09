@@ -37,6 +37,8 @@ FOLD = 12
 SECTOR_FOLD = MAX_SERIES - 1
 # Rows a dispatch chart may return, pinned to `limits.MAX_ROWS` by a test.
 MAX_ROWS = 100_000
+# Snapshots an area may draw, pinned to the statistics source's limit by a test.
+MAX_AREA_POINTS = 1000
 _WEEK = timedelta(days=7)
 _DAY_HOURS = 24
 _WEEKLY_FROM = timedelta(days=28)
@@ -208,13 +210,15 @@ def _balance_week(profile: RecordProfile, network: str) -> ChartDefinition | Ski
         )
         if window is None:
             return "NO_WEEK"
-    return _balance(
-        profile,
-        network,
-        "area",
-        groupby_time="none",
-        window=window,
+    step = profile.snapshot_step
+    # ponytail: a week too fine to draw raw reads as daily means, an hourly
+    # step in recordstats would keep its shape
+    time: dict[str, Any] = (
+        {"groupby_time": "mean", "step": "D"}
+        if step and _WEEK / step > MAX_AREA_POINTS
+        else {"groupby_time": "none"}
     )
+    return _balance(profile, network, "area", window=window, **time)
 
 
 def _balance_horizon(
@@ -222,7 +226,8 @@ def _balance_horizon(
 ) -> ChartDefinition | SkipReason:
     if not profile.solved:
         return "UNSOLVED"
-    if profile.snapshot_start is None:
+    fits = profile.snapshot_count <= MAX_AREA_POINTS
+    if profile.snapshot_start is None or (not _daily_or_finer(profile) and not fits):
         return _balance(profile, network, "bar", groupby_time="sum")
     if not _daily_or_finer(profile):
         # each snapshot stands for its own stretch of the year: drawn as it is
@@ -234,7 +239,7 @@ def _balance_horizon(
     elif horizon >= _DAILY_FROM:
         step = "D"
     else:
-        step = "snapshot"
+        step = "snapshot" if fits else "D"
     return _balance(profile, network, "area", groupby_time="mean", step=step)
 
 

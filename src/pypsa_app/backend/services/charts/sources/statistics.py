@@ -94,7 +94,12 @@ def compute_encoded(
         snapped = snapped[snapped[VALUE] != 0].reset_index(drop=True)
     result = dataclasses.replace(result, frame=snapped)
     if facet == SECTOR:
-        result = by_sector(result, query.metric)
+        result = by_sector(
+            result,
+            query.metric,
+            drop_zero=query.drop_zero,
+            filtered=query.filters.bus_carrier is not None,
+        )
     require_within_row_limit(len(result.frame))
     if require_time and not set(TIME_COLUMNS) & set(result.frame.columns):
         raise UnprocessableError(NO_TIME_AXIS)
@@ -102,13 +107,20 @@ def compute_encoded(
     return result, frame, enc, notes
 
 
-def by_sector(result: StatisticsFrame, metric: str) -> StatisticsFrame:
+def by_sector(
+    result: StatisticsFrame,
+    metric: str,
+    *,
+    drop_zero: bool = True,
+    filtered: bool = True,
+) -> StatisticsFrame:
     """`result` with its `bus_carrier` column read as each bus carrier's sector
     and the values summed within a sector, sectors in `SECTORS` order.
 
     What a sector passes between its own bus carriers (a distribution grid, a
-    store's charge and discharge) nets to its losses. Buses of several energy
-    units read as MWh, with a note; a bus carrier no rule places is `Other`.
+    store's charge and discharge) nets to its losses, dropped at 0 under
+    `drop_zero`. Filtered bus carriers of several energy units read as MWh,
+    with a note. A bus carrier no rule places is `Other`.
     """
     data = result.frame
     if "bus_carrier" not in data.columns:
@@ -129,9 +141,12 @@ def by_sector(result: StatisticsFrame, metric: str) -> StatisticsFrame:
     data = data.groupby(keys, sort=False, as_index=False, observed=True)[VALUE].sum(
         min_count=1
     )
-    data = data[data[VALUE] != 0].reset_index(drop=True)
+    if drop_zero:
+        data = data[data[VALUE] != 0]
+    data = data.reset_index(drop=True)
     unit, notes = result.unit, result.notes
-    if unit is None:
+    # unfiltered, recordstats names no unit whether or not the units mix
+    if unit is None and filtered:
         unit, notes = ENERGY_UNIT, (*notes, MIXED_NOTE)
     dimensions = tuple(SECTOR if d == "bus_carrier" else d for d in result.dimensions)
     return StatisticsFrame(frame=data, unit=unit, dimensions=dimensions, notes=notes)

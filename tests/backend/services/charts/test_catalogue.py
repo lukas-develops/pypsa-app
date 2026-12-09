@@ -18,6 +18,7 @@ from pypsa_app.backend.services.charts.catalogue import (
 from pypsa_app.backend.services.charts.definition import parse_definition
 from pypsa_app.backend.services.charts.profile import record_profile
 from pypsa_app.backend.services.charts.registry import render_definition
+from pypsa_app.backend.services.charts.sources import statistics as statistics_source
 from tests.backend.services.charts.helpers import bound_over
 from tests.recordstats.fixtures import group_of
 from tests.support.catalogue import MONDAY, bus, make
@@ -333,3 +334,16 @@ def test_skip_order_puts_time_axis_before_not_flat() -> None:
 
 def test_max_rows_matches_the_render_limit() -> None:
     assert catalogue_module.MAX_ROWS == limits.MAX_ROWS
+
+
+def test_max_area_points_matches_the_render_limit() -> None:
+    assert catalogue_module.MAX_AREA_POINTS == statistics_source.MAX_AREA_POINTS
+
+
+def test_balances_stay_within_the_area_limit() -> None:
+    fine = make(snapshot_step=timedelta(minutes=10), snapshot_count=52_560)
+    week = by_slug(catalogue(fine, "n"))["balance-week"].definition
+    assert (week.query.groupby_time, week.query.step) == ("mean", "D")
+    coarse = make(snapshot_count=1001, weighted_hours=1001 * 48.0)
+    horizon = by_slug(catalogue(coarse, "n"))["balance-horizon"].definition
+    assert (horizon.form, horizon.query.groupby_time) == ("bar", "sum")

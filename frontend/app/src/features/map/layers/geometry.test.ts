@@ -93,11 +93,12 @@ describe("geometry layer", () => {
     const hover = layer.hover({ kind: "shape", id: "0" })
     expect(hover).toMatchObject({
       kind: "feature",
-      name: "Alder",
-      category: { color: palette.colorFor("wind", "kind"), label: palette.nameFor("wind", "kind") },
+      // Points come largest first, so the largest is drawn under the small ones.
+      name: "Elm",
+      category: { color: palette.colorFor("gas", "kind"), label: palette.nameFor("gas", "kind") },
     })
     expect(hover && hover.kind === "feature" && hover.value).toMatchObject({
-      number: expect.stringContaining("120"),
+      number: expect.stringContaining("300"),
     })
     const bare = geometry("geometry.points", (d) => ({ ...d, value: null, category: null }))
     expect(bare.layer.hover({ kind: "shape", id: "0" })).toMatchObject({

@@ -1,7 +1,7 @@
 /** What the ECharts compilers and the map scene share for geo figures, with no renderer import. */
 import { colorRamp, radiusFor } from "@/components/map"
 import type { ChartRenderResponse } from "@/lib/api/types"
-import type { ChartTheme } from "@/lib/registry/chart-tokens"
+import type { ChartTheme, RampName } from "@/lib/registry/chart-tokens"
 import { mix } from "@/lib/registry/colour"
 import { formatQuantity } from "./format"
 
@@ -38,8 +38,11 @@ const PAD_SHARE = 0.15
 export interface GeoScaleSpec {
   values: number[]
   unit: string | null | undefined
+  /** A list gives the edges; a count asks for that many bands, even over a set `range`, else at round edges fitted to the values. */
   bands?: number | number[] | null
   range?: [number, number] | null
+  /** Colour stops, light to strong, in place of viridis or red-blue. */
+  ramp?: readonly string[] | null
 }
 
 export type BandPiece = {
@@ -74,44 +77,148 @@ export function visibleUnit(unit: string | null | undefined): string | undefined
   return trimmed && trimmed !== "1" ? trimmed : undefined
 }
 
+/** `n` colours spread evenly along `stops`. */
+function spread(stops: readonly string[], n: number): string[] {
+  if (stops.length < 2 || n === 1) return Array.from({ length: n }, () => stops[0] ?? "")
+  return Array.from({ length: n }, (_, i) => {
+    const at = (i / (n - 1)) * (stops.length - 1)
+    const j = Math.min(stops.length - 2, Math.floor(at))
+    return mix(stops[j]!, stops[j + 1]!, at - j)
+  })
+}
+
+const BAND_SPREAD: [number, number] = [2, 98]
+// The round steps a band takes (times a power of ten), and how far a step may stray from
+// an n-th of the spread: narrower puts the bands where most values are, never so narrow
+// that the open end bands swallow the tails.
+const BAND_UNITS = [1, 2, 2.5, 5]
+const BAND_STEP: [number, number] = [0.6, 1.5]
+const NICE_UNITS = [1, 2, 3, 4, 5, 6, 8, 10]
+
+const round6 = (value: number) => Math.round(value * 1e6) / 1e6
+
+/** The `p`-th percentile of sorted values, linear between neighbours. */
+function percentile(sorted: number[], p: number): number {
+  const at = ((sorted.length - 1) * p) / 100
+  const i = Math.floor(at)
+  return sorted[i]! + (sorted[Math.min(i + 1, sorted.length - 1)]! - sorted[i]!) * (at - i)
+}
+
+/** The round steps near `raw` that print with at most one decimal, else the next nice one up. */
+function bandSteps(raw: number): number[] {
+  const [lo, hi] = [raw * BAND_STEP[0], raw * BAND_STEP[1]]
+  const power = Math.floor(Math.log10(raw))
+  const steps = [power - 1, power, power + 1].flatMap((e) =>
+    BAND_UNITS.map((unit) => unit * 10 ** e).filter((step) => step >= lo && step <= hi),
+  )
+  const printable = steps.filter((step) => Math.abs(step * 10 - Math.round(step * 10)) < 1e-9)
+  if (printable.length) return printable
+  if (steps.length) return steps
+  const scale = 10 ** power
+  return [NICE_UNITS.find((unit) => unit * scale >= raw)! * scale]
+}
+
+/**
+ * The `n - 1` inner edges of `n` bands at a round step, the two end bands open: among the
+ * round steps near an n-th of the values' spread (2nd to 98th percentile) and the places
+ * the bands may sit on each, the one that spreads the values most evenly over the bands.
+ * A skewed field so gets its bands where its values are, not one colour over most of it.
+ */
+export function roundBandEdges(values: number[], n: number): number[] {
+  if (n < 2) return []
+  if (!values.length) return Array.from({ length: n - 1 }, (_, i) => i + 1)
+  const sorted = [...values].sort((a, b) => a - b)
+  const low = percentile(sorted, BAND_SPREAD[0])
+  const high = percentile(sorted, BAND_SPREAD[1])
+  const raw = (high - low) / n
+  if (!(raw > 0))
+    return Array.from({ length: n - 1 }, (_, i) => round6(low + i - (n - 1) / 2 + 0.5))
+  let best: { evenness: number; step: number; edges: number[] } | null = null
+  for (const step of bandSteps(raw)) {
+    for (let k = Math.floor(low / step) - 1; k <= Math.ceil(high / step); k++) {
+      const edges = Array.from({ length: n - 1 }, (_, i) => round6((k + i) * step))
+      const held = new Array<number>(n).fill(0)
+      for (const value of sorted) {
+        const band = edges.findIndex((edge) => value < edge)
+        held[band === -1 ? n - 1 : band]! += 1
+      }
+      const evenness =
+        Math.round(
+          -held.reduce((sum, count) => {
+            const share = count / sorted.length
+            return share > 0 ? sum + share * Math.log(share) : sum
+          }, 0) * 100,
+        ) / 100
+      // A tie takes the wider step.
+      if (!best || evenness > best.evenness || (evenness === best.evenness && step > best.step))
+        best = { evenness, step, edges }
+    }
+  }
+  return best!.edges
+}
+
 export function geoScale(spec: GeoScaleSpec): GeoScale {
-  const { values, bands, range } = spec
+  const { values, bands, range, ramp } = spec
   const unit = visibleUnit(spec.unit)
   let low = range ? range[0] : values.length ? values.reduce((a, b) => Math.min(a, b)) : 0
   let high = range ? range[1] : values.length ? values.reduce((a, b) => Math.max(a, b)) : 0
   const diverging = low < 0 && high > 0
-  if (diverging && !range) {
+  if (diverging && !range && !ramp) {
     const bound = Math.max(-low, high)
     low = -bound
     high = bound
   }
   const name = diverging ? "rdbu" : "viridis"
+  const colorsOf = (n: number) => (ramp?.length ? spread(ramp, n) : colorRamp(name, n))
   if (bands !== undefined && bands !== null) {
-    const edges = Array.isArray(bands)
+    const label = (value: number) => formatQuantity(value, unit)
+    let pieces: BandPiece[]
+    let colors: string[]
+    // A count over a set range splits the range evenly; without one its edges are round and fitted.
+    const listed = Array.isArray(bands)
       ? bands
-      : Array.from({ length: bands + 1 }, (_, i) =>
-          i === bands ? high : low + ((high - low) * i) / bands,
-        )
-    const colors = colorRamp(name, edges.length - 1)
-    const banded = colors.map((color, i) => ({
-      min: edges[i]!,
-      max: edges[i + 1]!,
-      color,
-      label: `${formatQuantity(edges[i]!, unit)} – ${formatQuantity(edges[i + 1]!, unit)}`,
-    }))
-    // Open-ended end pieces keep values beyond the edges on the end colours, not a renderer's out-of-range grey.
-    const pieces: BandPiece[] =
-      banded.length > 0
-        ? [
-            { lt: edges[0]!, color: colors[0]!, label: `< ${formatQuantity(edges[0]!, unit)}` },
-            ...banded,
-            {
-              gt: edges[edges.length - 1]!,
-              color: colors[colors.length - 1]!,
-              label: `> ${formatQuantity(edges[edges.length - 1]!, unit)}`,
-            },
-          ]
-        : banded
+      : range
+        ? Array.from({ length: bands + 1 }, (_, i) => low + ((high - low) * i) / bands)
+        : null
+    if (listed) {
+      colors = colorsOf(listed.length - 1)
+      const banded = colors.map((color, i) => ({
+        min: listed[i]!,
+        max: listed[i + 1]!,
+        color,
+        label: `${label(listed[i]!)} – ${label(listed[i + 1]!)}`,
+      }))
+      // Open-ended end pieces keep values beyond the edges on the end colours, not a renderer's out-of-range grey.
+      pieces =
+        banded.length > 0
+          ? [
+              { lt: listed[0]!, color: colors[0]!, label: `< ${label(listed[0]!)}` },
+              ...banded,
+              {
+                gt: listed[listed.length - 1]!,
+                color: colors[colors.length - 1]!,
+                label: `> ${label(listed[listed.length - 1]!)}`,
+              },
+            ]
+          : banded
+    } else {
+      const edges = roundBandEdges(values, bands as number)
+      colors = colorsOf(edges.length + 1)
+      pieces = [
+        { lt: edges[0]!, color: colors[0]!, label: `< ${label(edges[0]!)}` },
+        ...edges.slice(1).map((edge, i) => ({
+          min: edges[i]!,
+          max: edge,
+          color: colors[i + 1]!,
+          label: `${label(edges[i]!)} – ${label(edge)}`,
+        })),
+        {
+          gt: edges[edges.length - 1]!,
+          color: colors[colors.length - 1]!,
+          label: `> ${label(edges[edges.length - 1]!)}`,
+        },
+      ]
+    }
     return {
       kind: "bands",
       low,
@@ -135,7 +242,7 @@ export function geoScale(spec: GeoScaleSpec): GeoScale {
       },
     }
   }
-  const colors = colorRamp(name, 16)
+  const colors = colorsOf(16)
   return {
     kind: "ramp",
     low,
@@ -157,6 +264,28 @@ export function geoScale(spec: GeoScaleSpec): GeoScale {
       high,
     },
   }
+}
+
+/** A named ramp's stops in `theme`, or null for the default scale. */
+export function rampStops(
+  name: RampName | null | undefined,
+  theme: Pick<ChartTheme, "ramps">,
+): string[] | null {
+  return name ? theme.ramps[name] : null
+}
+
+// ECharts' geo `aspectScale`: a degree of longitude is drawn 0.75 as wide as one of latitude.
+const GEO_ASPECT = 0.75
+const FRAME_MIN_PX = 320
+const FRAME_MAX_PX = 640
+
+/** The height in px that shows `bbox` at `width` without letterboxing, within bounds. */
+export function frameHeight(bbox: Bbox, width: number): number {
+  const [west, south, east, north] = bbox
+  const lon = east - west
+  const lat = north - south
+  const px = lon > 0 && lat > 0 ? (width * lat) / (lon * GEO_ASPECT) : FRAME_MIN_PX
+  return Math.round(Math.min(FRAME_MAX_PX, Math.max(FRAME_MIN_PX, px)))
 }
 
 /** Each class's colour: its own, else the theme's categorical palette by class index. */

@@ -173,7 +173,7 @@ class TableSource:
             data=table_data(grouped, enc),
             unit=query.unit,
             title=query.title or value,
-            notes=notes,
+            notes=[*notes, *query.notes],
         )
 
     def title(self, definition: TableChart) -> str:

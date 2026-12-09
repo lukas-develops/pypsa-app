@@ -321,6 +321,23 @@ GALLERY_CASES: tuple[GalleryCase, ...] = (
         files=("points.geojson",),
     ),
     GalleryCase(
+        "geometry.points.fleet",
+        "geometry",
+        "points",
+        None,
+        {
+            "category": "Fueltype",
+            "value": "Capacity",
+            "carriers": True,
+            "bin": 1.0,
+            "bin_below": 100.0,
+            "floor": 0.5,
+            "unit": "MW",
+            "title": "Power plants",
+        },
+        files=("fleet.csv",),
+    ),
+    GalleryCase(
         "geometry.lines",
         "geometry",
         "lines",

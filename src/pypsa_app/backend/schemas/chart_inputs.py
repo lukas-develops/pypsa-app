@@ -29,6 +29,7 @@ __all__ = [
     "NetcdfDescription",
     "NetcdfVariable",
     "ProjectPath",
+    "Ramp",
     "RasterDescription",
     "RasterValue",
     "Reduction",
@@ -45,6 +46,17 @@ Reduction = Literal["mean", "sum", "first"] | int | str  # noqa: PYI051
 Aggregate = Literal["sum", "mean", "first"]
 Filters = dict[str, str | float | list[str | float]]
 Bands = Annotated[int, Field(ge=2, le=12)] | list[float]
+# The named colour ramps of the chart tokens (`ramps` in chart-tokens.json).
+Ramp = Literal[
+    "onwind",
+    "offwind",
+    "solar",
+    "solarHsat",
+    "price",
+    "population",
+    "heatDensity",
+    "temperature",
+]
 
 
 def normalized_path(path: str) -> str:
@@ -125,6 +137,12 @@ class InputChrome(BaseModel):
     title: str | None = Field(default=None, description="Replaces the default title.")
     unit: str | None = Field(default=None, description="Replaces the file's unit.")
     credit: str | None = Field(default=None, description="The data's attribution.")
+    notes: list[str] = Field(
+        default_factory=list,
+        max_length=8,
+        exclude_if=lambda v: not v,
+        description="Sentences shown under the figure, after the computed ones.",
+    )
 
 
 class GridClass(BaseModel):
@@ -187,13 +205,23 @@ class GridQuery(InputChrome):
     range: tuple[float, float] | None = Field(
         default=None, description="Pin the colour scale to [min, max]."
     )
+    ramp: Ramp | None = Field(
+        default=None,
+        exclude_if=lambda v: v is None,
+        description="A named colour ramp. Defaults to viridis, or red-blue across 0.",
+    )
+    scale: float | None = Field(
+        default=None,
+        exclude_if=lambda v: v is None,
+        description="Multiply every value, e.g. 100 to draw a share in percent.",
+    )
 
     @model_validator(mode="after")
     def _classes_are_unambiguous(self) -> Self:
         if self.classes is None:
             return self
-        if self.bands is not None or self.range is not None:
-            msg = "`classes` cannot be combined with `bands` or `range`"
+        if any(v is not None for v in (self.bands, self.range, self.ramp, self.scale)):
+            msg = "`classes` cannot go with `bands`, `range`, `ramp` or `scale`"
             raise ValueError(msg)
         seen: set[int] = set()
         for cls in self.classes:
@@ -228,6 +256,44 @@ class GeometryQuery(InputChrome):
     range: tuple[float, float] | None = Field(
         default=None, description="Pin the colour scale to [min, max]."
     )
+    ramp: Ramp | None = Field(
+        default=None,
+        exclude_if=lambda v: v is None,
+        description="A named colour ramp. Defaults to viridis, or red-blue across 0.",
+    )
+    carriers: bool | None = Field(
+        default=None,
+        exclude_if=lambda v: v is None,
+        description="Colour and name the categories as energy carriers.",
+    )
+    bin: float | None = Field(
+        default=None,
+        gt=0,
+        exclude_if=lambda v: v is None,
+        description="Sum points per cell of this many degrees, per category.",
+    )
+    bin_below: float | None = Field(
+        default=None,
+        exclude_if=lambda v: v is None,
+        description="With bin, sum only points whose value is below this; "
+        "the others stay single.",
+    )
+    floor: float | None = Field(
+        default=None,
+        exclude_if=lambda v: v is None,
+        description="Leave out points whose value (summed, with bin) is below this.",
+    )
+
+    @model_validator(mode="after")
+    def _point_options_need_a_value(self) -> Self:
+        for name in ("bin", "bin_below", "floor"):
+            if getattr(self, name) is not None and self.value is None:
+                msg = f"`{name}` needs `value`"
+                raise ValueError(msg)
+        if self.bin_below is not None and self.bin is None:
+            msg = "`bin_below` needs `bin`"
+            raise ValueError(msg)
+        return self
 
 
 class TableQuery(InputChrome):

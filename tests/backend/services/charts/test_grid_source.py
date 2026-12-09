@@ -591,3 +591,44 @@ def test_classed_coarsening_keeps_a_mostly_nodata_block_null(
     assert data.factor == 2
     # Rows run south to north.
     assert data.values == [[None, 0.0], [None, None]]
+
+
+def test_scale_multiplies_the_values_and_notes_come_last(tmp_path: Path) -> None:
+    payload = _grid(
+        write_grid(tmp_path / "w.nc"),
+        {"scale": 0.5, "unit": "%", "notes": ["From the run."]},
+    )
+    assert _data(payload).values[0] == [25.0, 25.5, 26.0, 26.5]
+    assert payload.unit == "%"
+    assert payload.notes[-1] == "From the run."
+
+
+def test_classes_refuse_a_scale_or_a_ramp(tmp_path: Path) -> None:
+    classes = [{"label": "a", "codes": [0]}]
+    for extra in ({"scale": 2}, {"ramp": "solar"}):
+        with pytest.raises(UnprocessableError, match="`classes` cannot go with"):
+            parse_definition(
+                {
+                    "source": "grid",
+                    "files": ["a.tif"],
+                    "query": {"classes": classes, **extra},
+                }
+            )
+
+
+def test_classes_note_their_share_of_the_area_in_view(tmp_path: Path) -> None:
+    codes = np.zeros((1, 2, 4), dtype="uint8")
+    codes[0, :, :1] = 1
+    path = _tif(tmp_path / "c.tif", codes, origin=(0.0, 2.0))
+
+    payload = _raster(
+        path,
+        {
+            "classes": [
+                {"label": "open", "codes": [1]},
+                {"label": "closed", "codes": [0]},
+            ]
+        },
+    )
+
+    assert "share of the area in view: open 25%, closed 75%" in payload.notes

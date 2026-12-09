@@ -830,7 +830,9 @@
  "directive": "::chart{source=\"grid\" form=\"cells\" files='[\"cells.tif\"]' query='{\"credit\":\"Synthetic data\",\"classes\":[{\"label\":\"Urban\",\"codes\":[12],\"color\":\"#d62728\"},{\"label\":\"Cropland\",\"codes\":[21,31]},{\"label\":\"Forest\",\"codes\":[41],\"color\":\"#2ca02c\"}]}'}",
  "lint": {
   "facet": null,
-  "notes": [],
+  "notes": [
+   "share of the area in view: Urban 24%, Cropland 51%, Forest 25%"
+  ],
   "panels": 1,
   "points": 564,
   "series": null,
@@ -839,7 +841,9 @@
   "x": null
  },
  "networks": [],
- "notes": [],
+ "notes": [
+  "share of the area in view: Urban 24%, Cropland 51%, Forest 25%"
+ ],
  "ordinal": false,
  "reference": null,
  "title": "cells",

@@ -278,6 +278,48 @@ def _class_indices(grid: np.ndarray, classes: Sequence[GridClass]) -> np.ndarray
     return out
 
 
+def _named(da: xr.DataArray, variable: str, path: Path) -> str:
+    """The variable's long name, else its name; the file's stem for a name
+    xarray made up for an unnamed array.
+    """
+    long_name = da.attrs.get("long_name")
+    if long_name:
+        return str(long_name)
+    return path.stem if variable.startswith("__xarray") else variable
+
+
+def _class_shares(
+    grid: np.ndarray, ys: np.ndarray, classes: Sequence[GridClass]
+) -> str:
+    """Each class's share of the classified area in view, cells weighted by
+    the cosine of their latitude so a degree cell counts by its area.
+    """
+    weight = np.broadcast_to(np.cos(np.radians(ys))[:, None], grid.shape)
+    present = ~np.isnan(grid)
+    total = float(weight[present].sum())
+    if total <= 0:
+        return "no classified cell in view"
+    parts = [
+        f"{cls.label} {float(weight[present & (grid == i)].sum()) / total:.0%}"
+        for i, cls in enumerate(classes)
+    ]
+    return "share of the area in view: " + ", ".join(parts)
+
+
+def _raster_notes(
+    grid: np.ndarray, ys: np.ndarray, query: GridQuery, factor: int, cap: int
+) -> tuple[np.ndarray, list[str]]:
+    """The raster's values scaled as the query says, and its notes."""
+    notes: list[str] = []
+    if query.classes is not None:
+        notes.append(_class_shares(grid, ys, query.classes))
+    elif query.scale is not None:
+        grid = grid * query.scale
+    if factor > 1:
+        notes.append(f"coarsened \u00d7{factor} to {cap} cells")
+    return grid, [*notes, *query.notes]
+
+
 class GridSource:
     """A NetCDF variable as a coloured cell grid."""
 
@@ -326,8 +368,11 @@ class GridSource:
             grid = _block_mean(grid, factor)
             xs, ys = _blocks(xs, factor), _blocks(ys, factor)
             notes.append(f"coarsened \u00d7{factor} to {self.max_cells} cells")
-        title = query.title or str(da.attrs.get("long_name") or variable)
+        if query.scale is not None:
+            grid = grid * query.scale
+        title = query.title or _named(da, variable, path)
         unit = query.unit or da.attrs.get("units")
+        notes += query.notes
         return ChartPayload(
             data=GridData(
                 x=xs.tolist(),
@@ -419,9 +464,7 @@ class GridSource:
             categories = [
                 GridCategory(label=c.label, color=c.color) for c in query.classes
             ]
-        notes: list[str] = []
-        if factor > 1:
-            notes.append(f"coarsened \u00d7{factor} to {self.max_cells} cells")
+        grid, notes = _raster_notes(grid, ys, query, factor, self.max_cells)
         return ChartPayload(
             data=GridData(
                 x=xs.tolist(),

@@ -28,7 +28,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
-    from pypsa_app.backend.schemas.chart_inputs import Bbox, Join
+    from pypsa_app.backend.schemas.chart_inputs import Bbox, GeometryQuery, Join
     from pypsa_app.backend.services.charts.bind import Bound
 
 MAX_VERTICES = 100_000
@@ -177,6 +177,122 @@ def _cap_points(
     return features.iloc[:MAX_VERTICES]
 
 
+def _amount(value: float, unit: str | None) -> str:
+    text = f"{value:,.0f}" if abs(value) >= 10 else f"{value:,.3g}"  # noqa: PLR2004
+    return f"{text} {unit}" if unit else text
+
+
+def _binned(
+    features: gpd.GeoDataFrame, query: GeometryQuery, value: str, notes: list[str]
+) -> gpd.GeoDataFrame:
+    """Points under `bin_below` summed per `bin` cell and category, at their
+    value-weighted centre; the others kept as they are.
+    """
+    size = query.bin
+    assert size is not None  # noqa: S101
+    values = features[value].fillna(0.0).astype(float)
+    small = (
+        values < query.bin_below
+        if query.bin_below is not None
+        else pd.Series(data=True, index=features.index)
+    )
+    part = features[small]
+    if part.empty:
+        return features
+    # Points have no area, so a centre in degrees is exact.
+    centres = shapely.centroid(part.geometry.to_numpy())
+    lon, lat = shapely.get_x(centres), shapely.get_y(centres)
+    weight = values[small].abs().to_numpy()
+    frame = pd.DataFrame(
+        {
+            "_i": np.floor(lon / size),
+            "_j": np.floor(lat / size),
+            "_cat": part[query.category] if query.category else "",
+            "_v": values[small].to_numpy(),
+            "_wx": lon * weight,
+            "_wy": lat * weight,
+            "_w": weight,
+            "_x": lon,
+            "_y": lat,
+        }
+    )
+    groups = frame.groupby(["_i", "_j", "_cat"], sort=False)
+    summed = groups.agg(
+        _v=("_v", "sum"),
+        _wx=("_wx", "sum"),
+        _wy=("_wy", "sum"),
+        _w=("_w", "sum"),
+        _x=("_x", "mean"),
+        _y=("_y", "mean"),
+        _n=("_v", "size"),
+    ).reset_index()
+    weighted = summed["_w"] > 0
+    divisor = summed["_w"].where(weighted, 1)
+    xs = np.where(weighted, summed["_wx"] / divisor, summed["_x"])
+    ys = np.where(weighted, summed["_wy"] / divisor, summed["_y"])
+    cells = gpd.GeoDataFrame(
+        {
+            value: summed["_v"].to_numpy(),
+            "name": [f"{n} units summed" for n in summed["_n"]],
+            **({query.category: summed["_cat"].to_numpy()} if query.category else {}),
+        },
+        geometry=gpd.points_from_xy(xs, ys),
+        crs=features.crs,
+    )
+    below = (
+        ""
+        if query.bin_below is None
+        else f" under {_amount(query.bin_below, query.unit)}"
+    )
+    notes.append(
+        f"{len(part):,} points{below} summed into {len(cells):,} cells of {size:g}°"
+    )
+    kept = features[~small]
+    return gpd.GeoDataFrame(
+        pd.concat([kept, cells], ignore_index=True), crs=features.crs
+    )
+
+
+def _floored(
+    features: gpd.GeoDataFrame, query: GeometryQuery, value: str, notes: list[str]
+) -> gpd.GeoDataFrame:
+    floor = query.floor
+    assert floor is not None  # noqa: S101
+    values = features[value].fillna(0.0).astype(float)
+    low = values < floor
+    if low.any():
+        notes.append(
+            f"left out {int(low.sum()):,} points under {_amount(floor, query.unit)}, "
+            f"{_amount(float(values[low].sum()), query.unit)} in all"
+        )
+    return features[~low]
+
+
+def _in_view(features: gpd.GeoDataFrame, value: str | None, unit: str | None) -> str:
+    count = f"{len(features):,} points in view"
+    if value is None:
+        return count
+    total = float(features[value].fillna(0.0).astype(float).sum())
+    return f"{count}, {_amount(total, unit)} in all"
+
+
+def _point_pass(
+    features: gpd.GeoDataFrame, query: GeometryQuery, value: str, notes: list[str]
+) -> gpd.GeoDataFrame:
+    """Points summed per cell and floored as the query says, largest first so
+    the small ones are drawn on top, with their count and total as the first note.
+    """
+    if query.bin is not None:
+        features = _binned(features, query, value, notes)
+    if query.floor is not None:
+        features = _floored(features, query, value, notes)
+    if features.empty:
+        msg = "no point is left above the floor"
+        raise UnprocessableError(msg)
+    notes.insert(0, _in_view(features, value, query.unit))
+    return features.sort_values(value, ascending=False, na_position="last")
+
+
 def _scalar(value: Any) -> Any:
     if value is None or (isinstance(value, float) and np.isnan(value)):
         return None
@@ -257,6 +373,8 @@ class GeometrySource:
             msg = "the window holds no features"
             raise UnprocessableError(msg)
 
+        if kind == "point" and value is not None:
+            features = _point_pass(features, query, value, notes)
         features = _cap_points(features, kind, value, notes)
         features, tolerance = _simplify(features, pixel)
         if tolerance is not None:
@@ -280,7 +398,7 @@ class GeometrySource:
             ),
             unit=query.unit,
             title=title,
-            notes=notes,
+            notes=[*notes, *query.notes],
         )
 
     def title(self, definition: GeometryChart) -> str:

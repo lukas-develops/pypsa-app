@@ -79,6 +79,8 @@ export const CARRIER_ALIASES: Record<string, string> = {
   "brown coal": "lignite",
   "pumped hydro": "PHS",
   "storage hydro": "hydro",
+  // powerplantmatching's fuel type
+  bioenergy: "biomass",
 }
 
 const TOKENS_LOWER = new Map(

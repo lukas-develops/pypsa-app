@@ -4541,6 +4541,43 @@
       "description": "A band count (2-12) or explicit edges.",
       "title": "Bands"
      },
+     "bin": {
+      "anyOf": [
+       {
+        "exclusiveMinimum": 0.0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Sum points per cell of this many degrees, per category.",
+      "title": "Bin"
+     },
+     "bin_below": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "With bin, sum only points whose value is below this; the others stay single.",
+      "title": "Bin Below"
+     },
+     "carriers": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Colour and name the categories as energy carriers.",
+      "title": "Carriers"
+     },
      "category": {
       "anyOf": [
        {
@@ -4593,6 +4630,18 @@
       "title": "Filters",
       "type": "object"
      },
+     "floor": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Leave out points whose value (summed, with bin) is below this.",
+      "title": "Floor"
+     },
      "join": {
       "anyOf": [
        {
@@ -4627,6 +4676,37 @@
       ],
       "description": "The CSV longitude column.",
       "title": "Lon"
+     },
+     "notes": {
+      "description": "Sentences shown under the figure, after the computed ones.",
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 8,
+      "title": "Notes",
+      "type": "array"
+     },
+     "ramp": {
+      "anyOf": [
+       {
+        "enum": [
+         "onwind",
+         "offwind",
+         "solar",
+         "solarHsat",
+         "price",
+         "population",
+         "heatDensity",
+         "temperature"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "A named colour ramp. Defaults to viridis, or red-blue across 0.",
+      "title": "Ramp"
      },
      "range": {
       "anyOf": [
@@ -5192,6 +5272,37 @@
       "description": "The data's attribution.",
       "title": "Credit"
      },
+     "notes": {
+      "description": "Sentences shown under the figure, after the computed ones.",
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 8,
+      "title": "Notes",
+      "type": "array"
+     },
+     "ramp": {
+      "anyOf": [
+       {
+        "enum": [
+         "onwind",
+         "offwind",
+         "solar",
+         "solarHsat",
+         "price",
+         "population",
+         "heatDensity",
+         "temperature"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "A named colour ramp. Defaults to viridis, or red-blue across 0.",
+      "title": "Ramp"
+     },
      "range": {
       "anyOf": [
        {
@@ -5236,6 +5347,18 @@
       "description": "Per remaining dimension: mean, sum, first, a position or a label.",
       "title": "Reduce",
       "type": "object"
+     },
+     "scale": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Multiply every value, e.g. 100 to draw a share in percent.",
+      "title": "Scale"
      },
      "title": {
       "anyOf": [
@@ -11670,6 +11793,15 @@
       "description": "Keep the rows whose column equals a value.",
       "title": "Filters",
       "type": "object"
+     },
+     "notes": {
+      "description": "Sentences shown under the figure, after the computed ones.",
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 8,
+      "title": "Notes",
+      "type": "array"
      },
      "reduce": {
       "additionalProperties": {

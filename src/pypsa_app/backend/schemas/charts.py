@@ -651,6 +651,15 @@ class GeometryChart(Presentation):
         if self.query.category is not None and self.form != "points":
             msg = f"category works on the 'points' form, not {self.form!r}"
             raise ValueError(msg)
+        query = self.query
+        points_only = {"bin": query.bin, "floor": query.floor}
+        for name, value in points_only.items():
+            if value is not None and self.form != "points":
+                msg = f"{name} works on the 'points' form, not {self.form!r}"
+                raise ValueError(msg)
+        if query.carriers and query.category is None:
+            msg = "carriers names how to colour the categories; it needs category"
+            raise ValueError(msg)
         return self
 
 

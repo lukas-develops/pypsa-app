@@ -233,11 +233,20 @@ class OIDCClient:
         if not subject:
             raise OIDCError(_MSG_BAD_IDENTITY)
 
+        # Some IdPs (Cognito) send the strings "true" and "false".
+        email_verified = claims.get("email_verified")
+        if isinstance(email_verified, str):
+            email_verified = {"true": True, "false": False}.get(email_verified.lower())
+            if email_verified is None:
+                raise OIDCError(_MSG_BAD_IDENTITY)
+        elif email_verified is not None and not isinstance(email_verified, bool):
+            raise OIDCError(_MSG_BAD_IDENTITY)
+
         return OIDCIdentity(
             issuer=self._issuer,
             subject=subject,
             email=claims.get("email"),
-            email_verified=claims.get("email_verified"),
+            email_verified=email_verified,
             preferred_username=claims.get("preferred_username"),
             name=claims.get("name"),
         )

@@ -365,11 +365,13 @@ def test_email_conflict_redirects_error_email_conflict_and_creates_no_user(
 
 
 @respx.mock
+@pytest.mark.parametrize("claim", [False, "false", "FALSE"])
 def test_unverified_idp_email_redirects_email_unverified_and_creates_no_user(
     build_app: Callable[..., FastAPI],
     fake_session_store: FakeSessionStore,
     rsa_key: Any,
     jwks: dict[str, Any],
+    claim: object,
 ) -> None:
     _mock_discovery()
     _mock_jwks(jwks)
@@ -379,7 +381,7 @@ def test_unverified_idp_email_redirects_email_unverified_and_creates_no_user(
     client = TestClient(app)
     state = _login_and_get_state(client)
     res = _complete_callback(
-        client, fake_session_store, state, rsa_key, email_verified=False
+        client, fake_session_store, state, rsa_key, email_verified=claim
     )
 
     assert res.status_code == 307

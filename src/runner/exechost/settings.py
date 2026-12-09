@@ -287,6 +287,16 @@ class ExecHostSettings(BaseSettings):
         ),
         json_schema_extra={"category": _CATEGORY},
     )
+    prune_workdirs: bool = Field(
+        default=False,
+        description=(
+            "Let the exec host's sweep remove workdirs under its projects root "
+            "that hold run control dirs, have no live run or undelivered proposal "
+            "and are idle for `EXEC_HOST_IDLE_DAYS`. Only for a projects root the "
+            "exec host does not share with the hub."
+        ),
+        json_schema_extra={"category": _CATEGORY},
+    )
     host: str = Field(
         default="0.0.0.0",  # noqa: S104 the exec host listens on the private network
         description="Interface the exec host binds.",

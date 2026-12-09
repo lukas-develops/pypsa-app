@@ -85,14 +85,15 @@ first. An index object without a row is adopted (the index is written before the
 Objects of unknown projects, unreadable ones and ones naming a blob the bucket no longer holds
 are reported and skipped. Run it before the worker has been up for `STORE_GC_GRACE_SECONDS`.
 The collector deletes nothing while the store tables are empty, but after a restore from an
-older backup every newer blob counts as unreachable. It takes the collector's lock and refuses to
-start during a collector pass. A version retention dropped is not adopted, since retention deletes its index
-object. Re-running it changes nothing.
+older backup every newer blob counts as unreachable. It takes the collector's lock and refuses
+to start during a collector pass. A version retention dropped is not adopted, since retention
+deletes its index object. Re-running it changes nothing.
 
 ## Eviction and retention
 
-The tier and the bucket stay bounded by four separate jobs, all paced worker tick phases under
-their own sweep lock.
+The tier and the bucket stay bounded by two paced worker tick phases, each under its own sweep
+lock. The hub site sweep is one. Retention, the cache cap and the collector run in that order as
+the other, under `STORE_GC_INTERVAL_SECONDS`.
 
 **Hub site sweep** (`STORE_SWEEP_INTERVAL_SECONDS`). Deletes tier objects idle for
 `STORE_SITE_IDLE_DAYS`, then the least recently used until the tier fits `STORE_SITE_CAP_BYTES`.
@@ -121,7 +122,8 @@ request for a blob restarts its grace, which covers a publish without a run. The
 the blob the collector deletes.
 
 **Run log.** At settle the worker stores the console log as a blob and records its hash on the
-run. The run routes read the log from disk and fall back to the blob.
+run. This is best effort: a failed upload is logged and the run settles without a stored log.
+The run routes read the log from disk and fall back to the blob.
 
 ## App-owned state
 

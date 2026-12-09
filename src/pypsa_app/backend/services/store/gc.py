@@ -376,8 +376,8 @@ def _delete_due(
     deletes it before it reports a blob present. The row is locked here until the
     blob is gone, so a request either lands first and the blob is skipped, or waits
     and finds the blob missing. A part goes with its chunk list only when it is a
-    candidate itself and no other chunk list in the bucket, listed once at the
-    start, names it.
+    candidate past the grace itself and no other chunk list in the bucket, listed
+    once at the start, names it.
     """
     if not due:
         return 0
@@ -387,12 +387,12 @@ def _delete_due(
     for digest in sorted(due):
         chunks = bucket.chunk_list(digest) if digest in chunk_lists else None
         parts = [p.hash for p in chunks.parts] if chunks is not None else []
-        held = set(
-            db.scalars(
-                select(StoreGcCandidate.digest)
+        held: dict[str, datetime] = dict(
+            db.execute(
+                select(StoreGcCandidate.digest, StoreGcCandidate.first_unreachable_at)
                 .where(StoreGcCandidate.digest.in_([digest, *parts]))
                 .with_for_update()
-            )
+            ).all()  # type: ignore[arg-type]
         )
         if digest not in held:
             db.rollback()  # an upload request took the blob back
@@ -405,7 +405,7 @@ def _delete_due(
             doomed_parts = [
                 p
                 for p in parts
-                if p in held
+                if held.get(p, horizon) < horizon
                 and not parts_named.named_by_others(digest, p)
                 and not _named(db, p, now)
                 and objects.get(p, horizon) < horizon

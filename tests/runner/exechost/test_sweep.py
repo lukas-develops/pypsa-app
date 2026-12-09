@@ -27,7 +27,10 @@ def _setup(tmp_path: Path, **kw: object) -> tuple[ExecHostSettings, RunnerConfig
     root = tmp_path / "projects"
     root.mkdir()
     settings = ExecHostSettings(
-        secret="s" * 16, projects_root=str(root), idle_days=1, **kw
+        secret="s" * 16,
+        projects_root=str(root),
+        idle_days=1,
+        **{"prune_workdirs": True, **kw},
     )
     config = RunnerConfig(
         local_runtime="unsafe-process",
@@ -69,6 +72,29 @@ def test_an_idle_workdir_is_dropped_and_a_live_one_kept(tmp_path: Path) -> None:
     assert not idle.exists()
     assert live.exists()
     assert result.workdirs_removed == 1
+
+
+def test_workdirs_are_only_pruned_when_opted_in(tmp_path: Path) -> None:
+    settings, config = _setup(tmp_path, prune_workdirs=False)
+    idle = _workdir(tmp_path / "projects", "idle", exit_code="0")
+
+    result = sweep_host(settings, config, LATER)
+
+    assert idle.exists()
+    assert result.workdirs_removed == 0
+
+
+def test_app_state_without_run_controls_is_not_a_workdir(tmp_path: Path) -> None:
+    settings, config = _setup(tmp_path)
+    project = tmp_path / "projects" / "hub-project"
+    (project / ".pypsa-app").mkdir(parents=True)
+    (project / ".pypsa-app/project.json").write_text("{}")
+    _age(project)
+
+    result = sweep_host(settings, config, LATER)
+
+    assert project.exists()
+    assert result.workdirs_removed == 0
 
 
 def test_dot_directories_are_never_workdirs(tmp_path: Path) -> None:

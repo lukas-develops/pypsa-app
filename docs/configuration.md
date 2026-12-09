@@ -209,5 +209,6 @@ The Mode column reads `both`, `server` or `local` for the app's own settings, th
 | `EXEC_HOST_LAUNCH_TIMEOUT` | Seconds a launched run counts as queued while its pid file may still appear. | `10.0` | exec-host | - |
 | `EXEC_HOST_CACHE_QUOTA_MIB` | Cap in MiB on the exec host's output cache, which its sweep trims least recently used first. Unset keeps the cache unbounded. | - | exec-host | - |
 | `EXEC_HOST_IDLE_DAYS` | Days an unused output-cache object or environment survives the exec host's sweep. A projects root or store dir shared with the hub carries a `.hub-owned` marker and is left to the hub sweep. | `14` | exec-host | - |
+| `EXEC_HOST_PRUNE_WORKDIRS` | Let the exec host's sweep remove workdirs under its projects root that hold run control dirs, have no live run or undelivered proposal and are idle for `EXEC_HOST_IDLE_DAYS`. Only for a projects root the exec host does not share with the hub. | `false` | exec-host | - |
 | `EXEC_HOST_HOST` | Interface the exec host binds. | `0.0.0.0` | exec-host | - |
 | `EXEC_HOST_PORT` | Port the exec host binds. | `8000` | exec-host | - |

@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from runner.control import APP_DIR, RUNS_DIR
 from runner.errors import EnvInstallError
 from runner.pixi import lock_hash
 from runner.sitesweep import (
@@ -47,7 +48,7 @@ class HostSweepResult:
 def _app_workdirs(child: Path, depth: int = _NEST) -> list[Path]:
     """`child` and the directories below it, to `depth`, that hold run control dirs."""
     found: list[Path] = []
-    if (child / ".pypsa-app").is_dir():
+    if (child / APP_DIR / RUNS_DIR).is_dir():
         found.append(child)
     if depth:
         try:
@@ -62,7 +63,8 @@ def _app_workdirs(child: Path, depth: int = _NEST) -> list[Path]:
 def sweep_host(
     settings: ExecHostSettings, config: RunnerConfig, now: float | None = None
 ) -> HostSweepResult:
-    """One pass: drop idle workdirs, trim the tier, prune unreferenced envs.
+    """One pass: drop idle workdirs when `prune_workdirs` is set, trim the tier, prune
+    unreferenced envs.
 
     Only a child holding run control dirs counts as a workdir. One with a live run
     or an undelivered proposal, and that proposal's blobs, are kept. A projects root
@@ -84,10 +86,11 @@ def sweep_host(
         or not workdirs[c]
         or any(has_live_run(w) or has_undelivered_proposal(w) for w in workdirs[c])
     ]
+    # Opt-in, so a root shared with the hub is safe before the hub has marked it.
     removed = (
-        []
-        if hub_owned(root)
-        else prune_workdirs(root, live, settings.idle_days, None, now)
+        prune_workdirs(root, live, settings.idle_days, None, now)
+        if settings.prune_workdirs and not hub_owned(root)
+        else []
     )
     survivors = [w for c, ws in workdirs.items() if c.name not in removed for w in ws]
 

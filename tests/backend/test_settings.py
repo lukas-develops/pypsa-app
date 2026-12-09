@@ -40,6 +40,11 @@ def test_auth_enabled_with_full_stack_is_accepted() -> None:
     assert s.auth_enabled is True
 
 
+def test_base_url_drops_trailing_slash() -> None:
+    s = Settings(**_auth_kwargs(base_url="https://app.example.com/"))
+    assert s.base_url == "https://app.example.com"
+
+
 def test_server_mode_with_sqlite_constructs() -> None:
     s = Settings(**_auth_kwargs(database_url="sqlite:////tmp/x.db"))
     assert s.auth_enabled is True

@@ -23,6 +23,7 @@ from pydantic import (
     PrivateAttr,
     SecretStr,
     ValidationError,
+    field_validator,
     model_validator,
 )
 from pydantic.fields import FieldInfo
@@ -1521,6 +1522,12 @@ class Settings(BaseSettings):
                     "with a host, or http:// for a loopback host"
                 )
                 raise ValueError(msg)
+
+    @field_validator("base_url")
+    @classmethod
+    def strip_base_url_slash(cls, v: str) -> str:
+        """Drop a trailing slash so path joins never yield a double slash."""
+        return v.rstrip("/")
 
     @model_validator(mode="after")
     def refuse_retired_names(self) -> Self:

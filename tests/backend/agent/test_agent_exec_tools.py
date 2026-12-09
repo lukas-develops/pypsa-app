@@ -31,6 +31,7 @@ from pypsa_app.backend.services.agent import turn_actions
 from pypsa_app.backend.services.execution.local import build_local_exec
 from pypsa_app.backend.services.metering.llm import UsageContext, usage_context
 from pypsa_app.backend.services.projects import files
+from pypsa_app.backend.settings import settings
 from pypsa_app.backend.workdir import tree
 from runner.calls.call import ExecResult
 from runner.errors import EnvInstallError, RuntimeUnavailableError, TransportError
@@ -50,6 +51,7 @@ from tests.support.agent_services import (
 from tests.support.fakes.compute import FakeComputeBackend, install_fake_backend
 from tests.support.fakes.envs import MANIFEST, FakeEnvs
 from tests.support.fakes.executor import BusyExecutor, RecordingExecutor
+from tests.support.knowledge import fixture_knowledge
 from tests.support.pixi import write_fake_pixi
 from tests.support.settings import settings_override
 from tests.support.study import add_backend
@@ -1009,3 +1011,84 @@ async def test_a_call_outside_a_usage_context_writes_no_row(
     await exec_tools.run_python(run_context(deps), "print(1)")
 
     assert _exec_rows(engine_db) == []
+
+
+# --- attach_run -----------------------------------------------------------------
+
+ALPHA_SOLVED = "results/alpha-base/networks/solved_2030.nc"
+
+
+def _with_registered_run(deps: TurnDeps) -> Path:
+    """Bind `deps` to the fixture tree and put its solved run into the instance."""
+    deps.knowledge = fixture_knowledge("alpha")
+    settings_override(mode="local")
+    runs = settings.registered_runs_path
+    assert runs is not None
+    root = runs / "alpha"
+    (root / ALPHA_SOLVED).parent.mkdir(parents=True)
+    (root / ALPHA_SOLVED).write_bytes(b"abc")
+    (root / "resources" / "alpha-base").mkdir(parents=True)
+    (root / "resources" / "alpha-base" / "base.csv").write_text("s_nom\n1\n")
+    return root
+
+
+async def test_attach_run_brings_the_solved_file_and_the_input_files(
+    deps: TurnDeps,
+) -> None:
+    _with_registered_run(deps)
+
+    attached = await exec_tools.attach_run(run_context(deps), "alpha-base")
+
+    assert attached == {
+        "run": "alpha-base",
+        "networks": [],
+        "unconverted": [ALPHA_SOLVED],
+        "input_files": ["resources/alpha-base/base.csv"],
+        "missing_inputs": ["data/*.geojson"],
+        "already_there": [],
+    }
+    assert (_project_path(deps) / ALPHA_SOLVED).read_bytes() == b"abc"
+
+
+async def test_attach_run_reports_a_run_the_instance_does_not_hold(
+    deps: TurnDeps,
+) -> None:
+    root = _with_registered_run(deps)
+    (root / ALPHA_SOLVED).unlink()
+
+    attached = await exec_tools.attach_run(run_context(deps), "alpha-base")
+
+    assert "missing or not the run's file" in attached["error"]
+    assert not (_project_path(deps) / "results").exists()
+
+
+@pytest.mark.parametrize(
+    ("run", "message"),
+    [("alpha-variant", "is proposed"), ("no-such-run", "no-such-run")],
+)
+async def test_attach_run_refuses_a_run_that_is_not_solved(
+    deps: TurnDeps, run: str, message: str
+) -> None:
+    _with_registered_run(deps)
+
+    with pytest.raises(ModelRetry, match=message):
+        await exec_tools.attach_run(run_context(deps), run)
+
+
+async def test_attach_run_refuses_without_a_model(deps: TurnDeps) -> None:
+    deps.knowledge = None
+
+    with pytest.raises(ModelRetry, match="no model"):
+        await exec_tools.attach_run(run_context(deps), "alpha-base")
+
+
+async def test_attach_run_refuses_while_a_run_is_live(
+    engine_db, deps: TurnDeps, project_row: Project
+) -> None:
+    _with_registered_run(deps)
+    run = add_live_run(engine_db, project_row, RunStatus.RUNNING)
+
+    attached = await exec_tools.attach_run(run_context(deps), "alpha-base")
+
+    assert f"cancel_run({run.id})" in attached["error"]
+    assert not (_project_path(deps) / "results").exists()

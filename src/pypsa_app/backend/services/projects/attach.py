@@ -1,0 +1,193 @@
+"""Bring a registered run's files into a project as clones of the instance's copy.
+
+The instance keeps the solved files of registered runs in one folder per model
+(`settings.registered_runs_path`), laid out as the model checkout. A project
+reads only its own directory, so a run it wants is cloned in at the same
+relative paths: each solved network with its converted record, and the input
+files worth drawing. On a filesystem that shares extents a clone takes no space.
+"""
+
+from __future__ import annotations
+
+import fcntl
+import os
+import shutil
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path, PurePosixPath
+from typing import TYPE_CHECKING
+
+from pypsa_app.backend.errors import NotFoundError, UnprocessableError
+from pypsa_app.backend.models import ProjectRole
+from pypsa_app.backend.services.access.policy import require
+from pypsa_app.backend.services.runs.live import require_workdir_writable
+from pypsa_app.backend.settings import settings
+from pypsa_app.backend.workdir.networks import conversion_staging_root, record_rel_for
+from pypsa_app.backend.workdir.paths import (
+    WorkflowNotReadyError,
+    has_workflow,
+    project_dir,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from sqlalchemy.orm import Session
+
+    from pypsa_app.backend.services.access.policy import Access
+
+__all__ = ["Attached", "SolvedFile", "attach_registered_run", "clone_file"]
+
+# linux/fs.h FICLONE: share the source's extents with the destination.
+_FICLONE = 0x40049409
+_READ_ONLY = 0o444
+
+
+@dataclass(frozen=True)
+class SolvedFile:
+    """One solved file of a run: its path in the model checkout and its size."""
+
+    path: str
+    size: int
+
+
+@dataclass
+class Attached:
+    """What one attach placed, by path relative to the project."""
+
+    networks: list[str] = field(default_factory=list)
+    unconverted: list[str] = field(default_factory=list)
+    input_files: list[str] = field(default_factory=list)
+    missing_inputs: list[str] = field(default_factory=list)
+    already_there: list[str] = field(default_factory=list)
+
+
+def clone_file(source: Path, dest: Path, *, keep_mtime: bool = False) -> None:
+    """Write `dest` as a clone of `source`, or as a copy where extents cannot be shared.
+
+    With `keep_mtime` the copy carries the source's modification time to the
+    nanosecond, which is what a record's stamp is checked against.
+    """
+    with source.open("rb") as src, dest.open("wb") as dst:
+        try:
+            fcntl.ioctl(dst.fileno(), _FICLONE, src.fileno())
+        except OSError:
+            shutil.copyfileobj(src, dst)
+    if keep_mtime:
+        stat = source.stat()
+        os.utime(dest, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    dest.chmod(_READ_ONLY)
+
+
+def _clone_tree(source: Path, dest: Path) -> None:
+    for folder, _dirs, names in os.walk(source):
+        target = dest / Path(folder).relative_to(source)
+        target.mkdir(parents=True, exist_ok=True)
+        for name in names:
+            clone_file(Path(folder) / name, target / name)
+
+
+def _checked(rel: str) -> PurePosixPath:
+    """`rel` as a plain path inside a checkout: relative, no `..`, no dot segment."""
+    path = PurePosixPath(rel)
+    if path.is_absolute() or any(p == ".." or p.startswith(".") for p in path.parts):
+        msg = f"{rel!r} is not a path inside the model checkout"
+        raise UnprocessableError(msg)
+    return path
+
+
+def _shared_root(model: str) -> Path:
+    runs = settings.registered_runs_path
+    root = None if runs is None else runs / model
+    if root is None or not root.is_dir():
+        msg = f"This instance holds no registered runs of {model}"
+        raise NotFoundError(msg)
+    return root
+
+
+def _place(staged: Path, dest: Path) -> None:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    staged.rename(dest)
+
+
+def _attach_network(
+    shared: Path, workdir: Path, staging: Path, file: SolvedFile, out: Attached
+) -> None:
+    rel = _checked(file.path)
+    source, dest = shared / rel, workdir / rel
+    if dest.exists():
+        if dest.stat().st_size != file.size:
+            msg = f"{file.path} is in the project with another size than the run's"
+            raise UnprocessableError(msg)
+        out.already_there.append(file.path)
+        return
+    if not source.is_file() or source.stat().st_size != file.size:
+        msg = f"The instance's copy of {file.path} is missing or not the run's file"
+        raise NotFoundError(msg)
+    record_rel = record_rel_for(file.path)
+    record = shared / record_rel
+    # The record goes in first and the source second, so a scan between the two
+    # renames never finds a source without its record and converts it again.
+    if record.is_dir() and not (workdir / record_rel).exists():
+        _clone_tree(record, staging / "record")
+        _place(staging / "record", workdir / record_rel)
+        out.networks.append(record_rel)
+    else:
+        out.unconverted.append(file.path)
+    clone_file(source, staging / "source", keep_mtime=True)
+    _place(staging / "source", dest)
+
+
+def _attach_inputs(
+    shared: Path, workdir: Path, staging: Path, patterns: Sequence[str], out: Attached
+) -> None:
+    for pattern in patterns:
+        _checked(pattern)
+        found = sorted(p for p in shared.glob(pattern) if p.is_file())
+        if not found:
+            out.missing_inputs.append(pattern)
+        for source in found:
+            rel = source.relative_to(shared).as_posix()
+            dest = workdir / rel
+            if dest.exists():
+                if rel not in out.input_files:
+                    out.already_there.append(rel)
+                continue
+            clone_file(source, staging / "input", keep_mtime=True)
+            _place(staging / "input", dest)
+            out.input_files.append(rel)
+
+
+def attach_registered_run(
+    db: Session,
+    access: Access,
+    model: str,
+    files: Sequence[SolvedFile],
+    input_patterns: Sequence[str] = (),
+) -> Attached:
+    """Clone a registered run's solved files, records and input files into the project.
+
+    `files` are the run's solved files and `input_patterns` globs of its input
+    files, both relative to the model checkout. A solved file must be the
+    instance's copy at the stated size; one the project already holds at that
+    size is left alone. A record that comes along is current, since the source
+    keeps its modification time, so nothing is converted. Input files that the
+    instance does not hold are reported, not refused.
+    """
+    require(access, ProjectRole.EDITOR)
+    project = access.project
+    require_workdir_writable(db, project)
+    if not has_workflow(project):
+        raise WorkflowNotReadyError
+    shared = _shared_root(model)
+    workdir = project_dir(project).resolve()
+    staging = conversion_staging_root(project) / uuid.uuid4().hex
+    out = Attached()
+    try:
+        staging.mkdir(parents=True)
+        for file in files:
+            _attach_network(shared, workdir, staging, file, out)
+        _attach_inputs(shared, workdir, staging, input_patterns, out)
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+    return out

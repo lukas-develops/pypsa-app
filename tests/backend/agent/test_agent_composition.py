@@ -405,6 +405,7 @@ async def test_registered_tool_names_are_pinned(
 
     assert names == {
         # exec
+        "attach_run",
         "dry_run",
         "edit_file",
         "fetch_files",

@@ -5,7 +5,7 @@ The `_impl` functions are the bodies the diagnostician subagent narrows.
 
 import re
 import uuid
-from dataclasses import replace
+from dataclasses import asdict, replace
 from pathlib import Path, PurePosixPath
 from typing import Annotated, Any
 
@@ -13,6 +13,7 @@ from pydantic import Field
 from pydantic_ai import ModelRetry, RunContext
 from pydantic_ai.toolsets import FunctionToolset
 
+from knowledge import Knowledge
 from pypsa_app.backend.agent import calls, effects, family
 from pypsa_app.backend.agent.calls import CallError, CallRefusal
 from pypsa_app.backend.agent.deps import Exec, TurnDeps
@@ -20,6 +21,10 @@ from pypsa_app.backend.errors import ErrorCode
 from pypsa_app.backend.services.agent import files as agent_files
 from pypsa_app.backend.services.agent import turn_actions
 from pypsa_app.backend.services.metering.exec_calls import record_exec_call
+from pypsa_app.backend.services.projects.attach import (
+    SolvedFile,
+    attach_registered_run,
+)
 from pypsa_app.backend.services.projects.workdir import write_workdir_file
 from pypsa_app.backend.utils.uploads import max_upload_bytes
 from runner.calls.call import Call, ExecResult, JobClass, collect
@@ -210,6 +215,17 @@ async def _read(deps: TurnDeps, path: str, limit: int) -> bytes:
         raise ModelRetry(msg) from e
 
 
+def _live_run_error(e: CallRefusal) -> str | None:
+    """A live run's refusal of a workdir write with what to do, else None."""
+    run_id = e.body.get("run_id")
+    if run_id is None:
+        return None
+    return (
+        f"{e.detail}. Call cancel_run({run_id}) if this session dispatched it, "
+        "otherwise ask the user to cancel it from the run page or wait."
+    )
+
+
 async def _write(deps: TurnDeps, path: str, content: str, action: str) -> str | None:
     """Write through the workdir service: None on success, else the live-run error.
 
@@ -224,13 +240,10 @@ async def _write(deps: TurnDeps, path: str, content: str, action: str) -> str | 
     except CallRefusal as e:
         if e.code == ErrorCode.WORKFLOW_NOT_READY:
             raise ModelRetry((await calls.workflow_not_ready(deps))["error"]) from e
-        run_id = e.body.get("run_id")
-        if run_id is None:
+        live = _live_run_error(e)
+        if live is None:
             raise ModelRetry(e.detail) from e
-        return (
-            f"{e.detail}. Call cancel_run({run_id}) if this session dispatched it, "
-            "otherwise ask the user to cancel it from the run page or wait."
-        )
+        return live
     return None
 
 
@@ -339,6 +352,69 @@ async def edit_file(
 ) -> dict[str, Any]:
     """Replace one exact, unique occurrence of old_string in a project-dir file."""
     return await edit_file_impl(ctx.deps, path, old_string, new_string)
+
+
+_PLACEHOLDER = re.compile(r"\{[a-z_]+\}")
+
+
+def _input_patterns(knowledge: Knowledge, run: str) -> list[str]:
+    """The model's input files worth drawing as globs for one run, in card order."""
+    patterns: list[str] = []
+    for file in knowledge.input_files():
+        windows = [file.query.get("window", {}).get("file")]
+        for path in (file.path, *(w for w in windows if isinstance(w, str))):
+            pattern = _PLACEHOLDER.sub("*", path.replace("{run}", run))
+            if pattern not in patterns:
+                patterns.append(pattern)
+    return patterns
+
+
+async def attach_run_impl(deps: TurnDeps, run: str) -> dict[str, Any]:
+    """Bring one registered run's files into the project."""
+    knowledge = deps.knowledge
+    if knowledge is None or knowledge.model is None:
+        msg = "This project has no model, so there is no registered run to bring in."
+        raise ModelRetry(msg)
+    await _require_project_dir(deps)
+    model = knowledge.model
+    with family.model_facing():
+        entry = knowledge.run(run)
+        patterns = _input_patterns(knowledge, run)
+    if entry.status != "solved" or not entry.files:
+        msg = f"The run {run} is {entry.status} and has no solved files."
+        raise ModelRetry(msg)
+    files = [SolvedFile(path=f.path, size=f.size) for f in entry.files]
+    try:
+        attached = await calls.call(
+            deps,
+            lambda db, access: attach_registered_run(
+                db, access, model, files, patterns
+            ),
+            action="attach_run",
+        )
+    except CallError as e:
+        live = _live_run_error(e) if isinstance(e, CallRefusal) else None
+        return {"error": live} if live else await calls.error_result(deps, e)
+    return {"run": run, **asdict(attached)}
+
+
+@effects.tool(toolset, touches=frozenset({"workdir", "networks"}))
+async def attach_run(ctx: RunContext[TurnDeps], run: str) -> dict[str, Any]:
+    """Bring a registered run's files into this project, at the paths `find_runs` gives.
+
+    Do this for a run whose `files_in` is `instance` before reading it: code
+    here sees only the project. Nothing is converted or downloaded and a run
+    already in the project is left as it is. `networks` are the record paths
+    now in the project, for `create_chart` and the Networks tab;
+    `unconverted` are solved files that came without a record and convert in
+    the background; `input_files` are the run's input files now in the project
+    and `missing_inputs` the patterns of those this instance does not hold, so
+    figures of them cannot be drawn. The files are read-only.
+
+    Args:
+        run: A run's name from `find_runs`.
+    """
+    return await attach_run_impl(ctx.deps, run)
 
 
 def _fetched_line(f: agent_files.FetchedPath) -> str:

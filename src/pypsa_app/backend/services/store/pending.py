@@ -44,12 +44,18 @@ def record_pending(db: Session, digests: Iterable[str], run_id: uuid.UUID) -> No
     db.commit()
 
 
-def clear_pending(db: Session, digests: Iterable[str | None]) -> None:
-    """Delete the rows naming these digests, in the caller's transaction."""
+def clear_pending(
+    db: Session, digests: Iterable[str | None], run_id: uuid.UUID | None
+) -> None:
+    """Delete the committing run's rows for these digests, in the caller's
+    transaction. Another run's row stays until that run commits or expires."""
     named = {d for d in digests if d is not None}
-    if named:
+    if named and run_id is not None:
         db.execute(
-            delete(StorePendingUpload).where(StorePendingUpload.digest.in_(named))
+            delete(StorePendingUpload).where(
+                StorePendingUpload.run_id == run_id,
+                StorePendingUpload.digest.in_(named),
+            )
         )
 
 

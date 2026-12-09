@@ -24,6 +24,7 @@ from pypsa_app.backend.models import (
     ComputeBackendRow,
     Project,
     Run,
+    StorePublishRequest,
 )
 from pypsa_app.backend.services.runs.backends_file import (
     SlurmSshBackendSpec,
@@ -108,6 +109,8 @@ def plan_sweep() -> SitePlan:
                 .distinct()
             )
         )
+        # An upload sits in the tier alone until its queued publish reaches the bucket.
+        live_ids |= set(db.scalars(select(StorePublishRequest.project_id).distinct()))
         dirs = [(p.id, project_dir(p)) for p in projects]
     workdirs = [d for _id, d in dirs if d.is_dir()]
     live = [d for pid, d in dirs if pid in live_ids and d.is_dir()]
@@ -130,11 +133,14 @@ def _sweep_tier(plan: SitePlan, now: float | None) -> int:
     settings = current()
     if not settings.store_bucket_enabled:
         return 0
-    controls = [c for w in plan.workdirs for c in undelivered(control_dirs(w))]
     try:
+        controls = [c for w in plan.workdirs for c in undelivered(control_dirs(w))]
         protect = live_digests(plan.live_workdirs, controls)
-    except ValueError:
-        logger.warning("Site sweep: unreadable proposal, tier left alone")
+    except (ValueError, OSError):
+        logger.warning(
+            "Site sweep: unreadable proposal or workdir, tier left alone",
+            exc_info=True,
+        )
         return 0
     tier = Path(tier_root(str(store_dir())))
     result = sweep(

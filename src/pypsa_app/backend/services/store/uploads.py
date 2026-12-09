@@ -8,10 +8,12 @@ once the joined parts hash to the blob's sha256.
 import hashlib
 import uuid
 
+from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.bucket.client import Bucket, ChunkList, Part
 from pypsa_app.backend.errors import UnprocessableError
+from pypsa_app.backend.models import StoreGcCandidate
 from pypsa_app.backend.schemas.store import (
     UploadChunked,
     UploadComplete,
@@ -55,11 +57,22 @@ def _check_part_layout(size: int, hashes: list[str]) -> None:
         raise UnprocessableError(msg)
 
 
+def _revive(db: Session, digests: list[str]) -> None:
+    """Take ``digests`` back from the collector before their presence is read.
+
+    Deleting a candidate row restarts its grace and waits for a delete of that blob
+    in progress, so a blob read as present afterwards stays for the grace.
+    """
+    db.execute(delete(StoreGcCandidate).where(StoreGcCandidate.digest.in_(digests)))
+    db.commit()
+
+
 def request_upload(
     db: Session, req: UploadRequest, run_id: uuid.UUID | None = None
 ) -> UploadPresent | UploadSingle | UploadChunked:
     """How the caller should get this blob into the bucket."""
     bucket = access.require_bucket()
+    _revive(db, [req.hash])
     stored = bucket.head_blob(req.hash)
     if stored == req.size:
         if run_id is not None:
@@ -86,6 +99,7 @@ def request_part_urls(
     """
     bucket = access.require_bucket()
     _check_part_layout(req.size, req.parts)
+    _revive(db, [req.hash, *req.parts])
     urls = [
         None if bucket.head(h) is not None else bucket.presign_put(h) for h in req.parts
     ]

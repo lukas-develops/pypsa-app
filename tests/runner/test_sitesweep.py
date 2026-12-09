@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from runner import sitesweep
 from runner.contentstore import DirectoryStore
 from runner.envstore import EnvStore
 from runner.plugin.pypsa_app_snapshot.uses import (
@@ -18,13 +19,21 @@ from runner.plugin.pypsa_app_snapshot.uses import (
     touch_use,
     use_record,
 )
-from runner.sitesweep import live_digests, prune_envs, prune_workdirs, sweep
+from runner.sitesweep import (
+    has_live_run,
+    has_undelivered_proposal,
+    live_digests,
+    prune_envs,
+    prune_workdirs,
+    sweep,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
 
 DAY = 86400
-NOW = 1_800_000_000.0
+# Past every ctime a test creates, whenever the suite runs.
+NOW = time.time() + 100 * DAY
 
 
 def _blob(store: DirectoryStore, data: bytes) -> str:
@@ -94,12 +103,24 @@ def test_cap_evicts_least_recently_used_first(store):
     a, b, c = (_blob(store, bytes([i]) * 10) for i in range(3))
     clock = NOW
     for i, d in enumerate((a, b, c)):
-        _use(store.root, d, clock - (3 - i) * 1000)
+        _use(store.root, d, clock - (3 - i) * DAY)
     result = sweep(store.root, cap_bytes=15, idle_days=None, protect=set(), now=clock)
 
     assert result.deleted == [a, b]
     assert _exists(store, c)
     assert result.kept_bytes == 10
+
+
+def test_an_object_used_within_the_touch_interval_survives_the_cap(store):
+    hot = _blob(store, b"hot")
+    cold = _blob(store, b"cold")
+    _use(store.root, hot, NOW - TOUCH_INTERVAL_S + 60)
+    _use(store.root, cold, NOW - TOUCH_INTERVAL_S - 60)
+
+    sweep(store.root, cap_bytes=0, idle_days=None, protect=set(), now=NOW)
+
+    assert _exists(store, hot)
+    assert not _exists(store, cold)
 
 
 def test_protected_objects_survive_idle_and_cap(store):
@@ -292,9 +313,9 @@ def test_prune_workdirs_idle_live_and_cap(tmp_path):
     root = tmp_path / "wds"
     idle = _workdir(root, "idle", 10, 90)
     live = _workdir(root, "live", 10, 90)
-    a = _workdir(root, "a", 10, 2)
-    b = _workdir(root, "b", 10, 1)
-    clock = max(p.stat().st_ctime for p in (idle, live, a, b)) + 60
+    _workdir(root, "a", 10, 2)
+    _workdir(root, "b", 10, 1)
+    clock = NOW + 60
 
     removed = prune_workdirs(root, [live], None, None, clock)
     assert removed == []
@@ -337,3 +358,31 @@ def test_fetch_blob_and_place_record_a_use(tmp_path):
     row = FileRow(path="f", hash=d, size=len(data), mtime_ns=None, mode=None)
     _place(row, tmp_path / "wd", tier, copy=False)
     assert use_record(tier, d).exists()
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads any directory")
+def test_unreadable_run_controls_count_as_live_and_stop_the_digest_scan(tmp_path):
+    work = tmp_path / "wd"
+    runs = work / ".pypsa-app/runs"
+    runs.mkdir(parents=True)
+    runs.chmod(0)
+    try:
+        assert has_live_run(work)
+        assert has_undelivered_proposal(work)
+        with pytest.raises(OSError, match="Permission denied"):
+            live_digests([work], [])
+    finally:
+        runs.chmod(0o755)
+
+
+def test_a_workdir_written_since_it_was_measured_is_kept(tmp_path, monkeypatch):
+    root = tmp_path / "projects"
+    stale = root / "stale"
+    stale.mkdir(parents=True)
+    old = time.time() - 90 * DAY
+    os.utime(stale, (old, old))
+    measured = iter([(old, 0), (time.time(), 0)])
+    monkeypatch.setattr(sitesweep, "_workdir_stats", lambda _p: next(measured))
+
+    assert prune_workdirs(root, [], 30, None) == []
+    assert stale.exists()

@@ -28,7 +28,7 @@ from runner.control import (
 )
 from runner.envstore import EnvStore
 from runner.pixi import ENV_READY_FILE
-from runner.plugin.pypsa_app_snapshot.uses import use_record
+from runner.plugin.pypsa_app_snapshot.uses import TOUCH_INTERVAL_S, use_record
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterable
@@ -110,9 +110,11 @@ def _objects(tier_root: Path) -> list[_Object]:
 def _delete(tier_root: Path, obj: _Object, started: float) -> bool:
     if _fill_held(obj.path.with_name(f"{obj.digest}.partial")):
         return False
-    # A run or turn that linked the object since the pass began keeps it.
+    # A use is recorded at most once per TOUCH_INTERVAL_S, so a record that fresh
+    # may hide a link made since the pass began.
     try:
-        if _last_use(tier_root, obj.digest, obj.path.lstat()) > started:
+        last = _last_use(tier_root, obj.digest, obj.path.lstat())
+        if last > started - TOUCH_INTERVAL_S:
             return False
     except OSError:
         return False
@@ -192,19 +194,28 @@ def _proposal_digests(control_dir: Path) -> set[str]:
     return {d for d in digests if isinstance(d, str)}
 
 
+def _reraise(error: OSError) -> None:
+    """A directory that vanished mid-walk hides nothing, anything else might."""
+    if not isinstance(error, FileNotFoundError):
+        raise error
+
+
 def live_digests(workdirs: Iterable[Path], control_dirs: Iterable[Path]) -> set[str]:
     """Digests the sweep must keep: tier objects linked from `workdirs`, and every
     hash an undelivered `proposal.json` in `control_dirs` names.
 
-    Raises on a proposal file that cannot be parsed.
+    Raises `ValueError` on a proposal file that cannot be parsed and `OSError` on a
+    workdir that cannot be walked, since either hides links the sweep must keep.
     """
     live: set[str] = set()
     for workdir in workdirs:
-        for dirpath, dirnames, filenames in os.walk(workdir, followlinks=False):
+        for dirpath, dirnames, filenames in os.walk(
+            workdir, followlinks=False, onerror=_reraise
+        ):
             for name in (*dirnames, *filenames):
                 path = Path(dirpath, name)
                 if path.is_symlink():
-                    with contextlib.suppress(OSError):
+                    with contextlib.suppress(FileNotFoundError):
                         digest = _link_digest(str(path.readlink()))
                         if digest:
                             live.add(digest)
@@ -240,7 +251,11 @@ def prune_envs(
         if lock is None:
             continue
         try:
-            (env / ENV_READY_FILE).unlink()
+            # `ensure_env` touches ready without the lock, so read it again.
+            ready = env / ENV_READY_FILE
+            if now - ready.stat().st_mtime <= idle_days * DAY_S:
+                continue
+            ready.unlink()
             shutil.rmtree(env)
             removed.append(env.name)
         except OSError:
@@ -297,21 +312,25 @@ def prune_workdirs(
         if entry.resolve() in live_paths:
             continue
         idle = idle_days is not None and now - newest > idle_days * DAY_S
-        if idle and _remove_tree(entry):
+        if idle and _remove_unchanged(entry, newest):
             removed.append(entry.name)
             total -= size
             continue
         rest.append(row)
-    for _newest, size, entry in rest:
+    for newest, size, entry in rest:
         if cap_bytes is None or total <= cap_bytes:
             break
-        if _remove_tree(entry):
+        if _remove_unchanged(entry, newest):
             removed.append(entry.name)
             total -= size
     return removed
 
 
-def _remove_tree(path: Path) -> bool:
+def _remove_unchanged(path: Path, newest: float) -> bool:
+    """Remove `path` unless something wrote to it since it was measured, which is how
+    a job launched during the pass shows."""
+    if _workdir_stats(path)[0] != newest:
+        return False
     try:
         shutil.rmtree(path)
     except OSError:
@@ -320,10 +339,13 @@ def _remove_tree(path: Path) -> bool:
 
 
 def control_dirs(workdir: Path) -> list[Path]:
-    """The run control directories under `workdir`, none when it has no runs."""
+    """The run control directories under `workdir`, none when it has no runs.
+
+    Raises `OSError` when the runs directory exists and cannot be listed.
+    """
     try:
         return sorted(p for p in (workdir / APP_DIR / RUNS_DIR).iterdir() if p.is_dir())
-    except OSError:
+    except (FileNotFoundError, NotADirectoryError):
         return []
 
 
@@ -333,8 +355,13 @@ def undelivered(controls: Iterable[Path]) -> list[Path]:
 
 
 def has_undelivered_proposal(workdir: Path) -> bool:
-    """Whether a run in `workdir` left a proposal that was never delivered."""
-    return any((c / PROPOSAL_FILE).exists() for c in undelivered(control_dirs(workdir)))
+    """Whether a run in `workdir` left a proposal that was never delivered. Unreadable
+    run controls count as one."""
+    try:
+        controls = control_dirs(workdir)
+    except OSError:
+        return True
+    return any((c / PROPOSAL_FILE).exists() for c in undelivered(controls))
 
 
 def hub_owned(directory: Path) -> bool:
@@ -351,8 +378,13 @@ def mark_hub_owned(directory: Path) -> None:
 
 def has_live_run(workdir: Path) -> bool:
     """Whether a run in `workdir` has no exit file yet. A run that died without
-    writing one counts as live, so the sweep errs on keeping its workdir."""
-    for control in control_dirs(workdir):
+    writing one counts as live, and so do unreadable run controls, so the sweep errs
+    on keeping its workdir."""
+    try:
+        controls = control_dirs(workdir)
+    except OSError:
+        return True
+    for control in controls:
         try:
             if not (control / EXIT_FILE).read_text().strip():
                 return True

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import timedelta
 from typing import TYPE_CHECKING
@@ -51,6 +52,8 @@ def bkt(monkeypatch: pytest.MonkeyPatch) -> Iterator[Bucket]:
             presign_seconds=600,
         )
         monkeypatch.setattr(access, "bucket", lambda: b)
+        for digest in (H, H2):
+            b.put_bytes(f"objects/{digest}", b"abc")
         yield b
 
 
@@ -289,3 +292,43 @@ def test_the_command_prints_the_counts(world) -> None:
     assert result.exit_code == 0, result.output
     assert "2 snapshots" in result.output
     assert "2 pointers" in result.output
+
+
+def test_an_index_naming_a_missing_blob_is_reported_not_adopted(world) -> None:
+    db, bkt, project = world
+    header = {
+        "project_id": str(project.id),
+        "version": 3,
+        "bundle_hash": None,
+        "refs_digest": None,
+        "origin_url": None,
+        "pinned_ref": None,
+        "base_version": 2,
+        "run_id": None,
+        "message_id": None,
+        "cause": "turn",
+        "created_at": utcnow().isoformat(),
+    }
+    index.write_snapshot_index(
+        bkt, header, [{"path": "c.txt", "hash": "c" * 64, "size": 3}]
+    )
+
+    report = reindex(db, bkt)
+
+    assert report.incomplete == [index.snapshot_index_key(project.id, 3)]
+    db.expire_all()
+    assert db.get(Project, project.id).snapshot_version == 2
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        [{"path": "a", "hash": H, "size": 1}, {"path": "a", "hash": H2, "size": 1}],
+        [{"path": "a", "hash": H, "size": -1}],
+    ],
+    ids=["repeated-path", "negative-size"],
+)
+def test_an_index_with_bad_file_records_does_not_parse(files) -> None:
+    doc = {"tier": "public", "key": "k", "created_at": "2026-01-01T00:00:00"}
+    with pytest.raises(ValueError, match="repeat a path"):
+        index.parse_pointer_index(json.dumps({**doc, "files": files}).encode())

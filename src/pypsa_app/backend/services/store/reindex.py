@@ -1,8 +1,10 @@
 """Rebuild cache pointers and snapshot versions from the bucket's index objects.
 
-Recovers a wiped database. Idempotent: an index object whose row exists is left
-alone. A snapshot index is written before its database commit, so an index
-object without a row is adopted as a version and counted, never an error.
+Recovers a database whose store tables were lost. Snapshot versions need their
+project rows, so those come back from a database backup first. Idempotent: an
+index object whose row exists is left alone. A snapshot index is written before
+its database commit, so an index object without a row is adopted as a version
+and counted, never an error.
 Retention deletes the index object with the row, so dropped versions stay dropped.
 """
 
@@ -14,6 +16,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.bucket.client import Bucket
+from pypsa_app.backend.database import SweepLock, new_session, try_advisory_xact_lock
+from pypsa_app.backend.errors import ConflictError
 from pypsa_app.backend.models import (
     Project,
     Run,
@@ -40,6 +44,7 @@ class ReindexReport:
     snapshots: int = 0
     projects_updated: int = 0
     orphans: list[str] = field(default_factory=list)
+    incomplete: list[str] = field(default_factory=list)
     unparseable: list[str] = field(default_factory=list)
 
 
@@ -49,7 +54,9 @@ def _known_runs(db: Session, run_ids: set[uuid.UUID]) -> set[uuid.UUID]:
     return set(db.scalars(select(Run.id).where(Run.id.in_(run_ids))))
 
 
-def _restore_pointers(db: Session, bucket: Bucket, report: ReindexReport) -> None:
+def _restore_pointers(
+    db: Session, bucket: Bucket, report: ReindexReport, have: set[str]
+) -> None:
     for obj in bucket.list_objects(_POINTERS):
         tier, _, rest = obj.key.removeprefix(_POINTERS).partition("/")
         data = bucket.get_bytes(obj.key)
@@ -62,6 +69,9 @@ def _restore_pointers(db: Session, bucket: Bucket, report: ReindexReport) -> Non
             StoreTier(doc.tier)
         except ValueError:
             report.unparseable.append(obj.key)
+            continue
+        if not {f.hash for f in doc.files} <= have:
+            report.incomplete.append(obj.key)
             continue
         name = StoreName.name == doc.key
         if db.scalar(select(StoreName).where(StoreName.tier == doc.tier, name)):
@@ -83,7 +93,9 @@ def _restore_pointers(db: Session, bucket: Bucket, report: ReindexReport) -> Non
         report.pointers += 1
 
 
-def _restore_snapshots(db: Session, bucket: Bucket, report: ReindexReport) -> None:
+def _restore_snapshots(
+    db: Session, bucket: Bucket, report: ReindexReport, have: set[str]
+) -> None:
     projects = {p.id: p for p in db.scalars(select(Project))}
     touched: set[uuid.UUID] = set()
     for obj in bucket.list_objects("projects/"):
@@ -115,6 +127,10 @@ def _restore_snapshots(db: Session, bucket: Bucket, report: ReindexReport) -> No
             )
         )
         if exists is not None:
+            continue
+        named = {f.hash for f in doc.files} | ({doc.bundle_hash} - {None})
+        if not named <= have:
+            report.incomplete.append(obj.key)
             continue
         runs = _known_runs(db, {doc.run_id} if doc.run_id else set())
         run_id = doc.run_id if doc.run_id in runs else None
@@ -151,6 +167,13 @@ def _restore_snapshots(db: Session, bucket: Bucket, report: ReindexReport) -> No
         db.commit()
         report.snapshots += 1
     for project_id in touched:
+        # The row lock a publish takes, so a version published meanwhile is counted.
+        project = db.scalars(
+            select(Project)
+            .where(Project.id == project_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ).one()
         newest = max(
             db.scalars(
                 select(StoreSnapshot.version).where(
@@ -159,17 +182,29 @@ def _restore_snapshots(db: Session, bucket: Bucket, report: ReindexReport) -> No
             ),
             default=None,
         )
-        project = projects[project_id]
         if newest is not None and project.snapshot_version != newest:
             project.snapshot_version = newest
             report.projects_updated += 1
-    db.commit()
+        db.commit()
 
 
 def reindex(db: Session, bucket: Bucket) -> ReindexReport:
     """Rebuild pointers and snapshots from ``bucket`` and point each project at its
-    newest version."""
+    newest version.
+
+    An index naming a blob the bucket no longer holds is reported and not adopted.
+    Holds the collector's lock, so no blob is deleted under a restored row.
+    """
     report = ReindexReport()
-    _restore_pointers(db, bucket, report)
-    _restore_snapshots(db, bucket, report)
+    with new_session() as lock_db:
+        if not try_advisory_xact_lock(lock_db, SweepLock.STORE_GC):
+            msg = "the store collector is running, try again once its pass is done"
+            raise ConflictError(msg)
+        have = {
+            obj.key.rsplit("/", 1)[-1]
+            for prefix in ("objects/", "chunks/")
+            for obj in bucket.list_objects(prefix)
+        }
+        _restore_pointers(db, bucket, report, have)
+        _restore_snapshots(db, bucket, report, have)
     return report

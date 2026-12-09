@@ -92,12 +92,15 @@ def sweep_host(
     survivors = [w for c, ws in workdirs.items() if c.name not in removed for w in ws]
 
     objects = 0
-    controls = [c for w in survivors for c in undelivered(control_dirs(w))]
     protected_dirs = [w for w in survivors if has_live_run(w)]
     try:
+        controls = [c for w in survivors for c in undelivered(control_dirs(w))]
         protect = live_digests(protected_dirs, controls)
-    except ValueError:
-        logger.warning("Exec-host sweep: unreadable proposal, tier left alone")
+    except (ValueError, OSError):
+        logger.warning(
+            "Exec-host sweep: unreadable proposal or workdir, tier left alone",
+            exc_info=True,
+        )
     else:
         tier = Path(config.site_tier) if config.site_tier else None
         cap = settings.cache_quota_mib * MIB if settings.cache_quota_mib else None

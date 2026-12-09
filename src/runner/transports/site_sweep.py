@@ -33,11 +33,17 @@ cd "$root" 2>/dev/null || exit 0
 [ -f "$plan" ] || { echo "SKIP no plan file"; exit 0; }
 case $cap$idle in *[!0-9]*) echo "SKIP bad limits"; exit 0 ;; esac
 work=$(mktemp -d 2>/dev/null) || { echo "SKIP cannot create a work directory"; exit 0; }
-trap 'rm -rf "$work"' EXIT
-deadline=$(($(date +%s) + budget))
+lock=
+trap '[ -n "$lock" ] && rmdir "$lock" 2>/dev/null; rm -rf "$work"' EXIT
+trap 'exit 1' HUP INT TERM
+# New deletions stop a fifth of the budget early, which leaves the step in hand and
+# the cache-entry cleanup time before `timeout` cuts the script.
+deadline=$(($(date +%s) + budget * 4 / 5))
 within() { [ "$(date +%s)" -lt "$deadline" ]; }
 newer() { awk -v a="$1" -v b="$2" 'BEGIN { exit !(a + 0 > b + 0) }'; }
-started=$now
+# A use is recorded at most hourly, so a blob used within the hour before the pass
+# may have been linked since it began.
+fresh=$((now - 3600))
 cutoff=$((now - idle * 86400))
 : > "$work/protect"
 : > "$work/live"
@@ -51,12 +57,13 @@ while IFS= read -r m; do
 done < "$work/mirrors" > "$work/targets"
 grep -E '/objects/[0-9a-f]{2}/[0-9a-f]{64}$' "$work/targets" |
     grep -oE '[0-9a-f]{64}$' >> "$work/protect"
-sed -n 's#.*/output-cache/##p' "$work/targets" | sort -u |
-    while IFS= read -r rel; do
-        if [ -f ".cache/index/$rel" ]; then
-            cat ".cache/index/$rel"
-        elif [ -d ".cache/index/$rel" ]; then
-            find ".cache/index/$rel" -type f -exec cat {} +
+# A cache entry is evicted whole, so a link to one file keeps every blob of its key.
+sed -n 's#.*/output-cache/\([^/]*\).*#\1#p' "$work/targets" | sort -u |
+    while IFS= read -r key; do
+        if [ -f ".cache/index/$key" ]; then
+            cat ".cache/index/$key"
+        elif [ -d ".cache/index/$key" ]; then
+            find ".cache/index/$key" -type f -exec cat {} +
         fi
     done 2>/dev/null | awk 'NF { print $1 }' >> "$work/protect"
 
@@ -108,8 +115,8 @@ if [ -d "$tier/objects" ] && within; then
         r=$tier/uses/${d%"${d#??}"}/$d
         [ -e "$o.partial" ] && continue
         c=$(find "$o" -printf '%C@\n' 2>/dev/null) || continue
-        newer "$c" "$started" && continue
-        if u=$(find "$r" -printf '%T@\n' 2>/dev/null) && newer "$u" "$started"; then
+        newer "$c" "$fresh" && continue
+        if u=$(find "$r" -printf '%T@\n' 2>/dev/null) && newer "$u" "$fresh"; then
             continue
         fi
         rm -f "$o" || continue
@@ -135,6 +142,9 @@ fi
 # Mirrors that are not live, have no live run or undelivered proposal, and are idle.
 for m in ./*-????????; do
     [ "$idle" -gt 0 ] && [ -d "$m" ] && [ ! -L "$m" ] || continue
+    # A job creates its control directory with the mirror, so a directory without
+    # one is not the app's to delete.
+    [ -d "$m/.pypsa-app/runs" ] || continue
     within || break
     case ${m##*-} in *[!0-9a-f]*) continue ;; esac
     full=$(cd "$m" && pwd -P) || continue
@@ -164,8 +174,12 @@ if [ "$idle" -gt 0 ] && grep -qx ENVS "$plan" && [ -d envs ]; then
         t=$(find "$e/ready" -printf '%T@\n' 2>/dev/null) || continue
         newer "$t" "$cutoff" && continue
         mkdir "envs/$d.lock" 2>/dev/null || continue
-        rm -f "$e/ready" && rm -rf "$e" && echo "D env $d"
-        rmdir "envs/$d.lock"
+        lock=envs/$d.lock
+        # `ensure_env` touches ready without the lock, so read it again.
+        t=$(find "$e/ready" -printf '%T@\n' 2>/dev/null) && ! newer "$t" "$cutoff" &&
+            rm -f "$e/ready" && rm -rf "$e" && echo "D env $d"
+        rmdir "$lock"
+        lock=
     done
 fi
 """
@@ -203,8 +217,8 @@ def sweep_command(
 ) -> str:
     """The shell command running the sweep over `remote_root` within `budget` seconds.
 
-    `cap_bytes` of None disables the cap. The script stops taking new deletions at the
-    deadline, and `timeout` cuts the one in hand.
+    `cap_bytes` of None disables the cap. The script stops taking new deletions a
+    fifth of the budget early, and `timeout` cuts whatever still runs at the end.
     """
     return (
         f"timeout {budget} sh -c {shlex.quote(SCRIPT)} sh "

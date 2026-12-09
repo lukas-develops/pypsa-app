@@ -6,7 +6,8 @@ the blobs nothing names any more.
 
 The collector never deletes a blob it has not seen unreachable for the grace and
 whose bucket object is not older than the grace too. It re-reads the mark just
-before deleting, so a commit that landed during the pass saves its blobs.
+before deleting, under a lock on the candidate row an upload request deletes, so
+a blob taken back during the pass is kept.
 """
 
 import logging
@@ -82,9 +83,6 @@ def apply_retention(db: Session, now: datetime) -> RetentionResult:
     holds every version from the newest one created at or before its start, since
     that is the base it may commit against.
     """
-    current: dict[uuid.UUID, int | None] = dict(
-        db.execute(select(Project.id, Project.snapshot_version)).all()  # type: ignore[arg-type]
-    )
     cutoff = now - timedelta(days=settings.store_retention_days)
     rows = db.execute(
         select(
@@ -96,6 +94,11 @@ def apply_retention(db: Session, now: datetime) -> RetentionResult:
             StoreSnapshot.created_at,
         ).order_by(StoreSnapshot.project_id, StoreSnapshot.version.desc())
     ).all()
+    # Read after the rows, so a publish landing in between can only make a listed
+    # version no longer current and never hides which one is.
+    current: dict[uuid.UUID, int | None] = dict(
+        db.execute(select(Project.id, Project.snapshot_version)).all()  # type: ignore[arg-type]
+    )
     anchors = _live_run_anchors(db, now)
     run_seen: dict[uuid.UUID, int] = {}
     held: dict[uuid.UUID, int] = {}
@@ -253,6 +256,20 @@ def _mark(db: Session, bucket: Bucket, now: datetime, chunked: set[str]) -> set[
     return marked
 
 
+def _database_reset(db: Session, bucket: Bucket) -> bool:
+    """Whether the bucket holds index objects while the database names nothing.
+
+    That is a reset database before its reindex, where every blob reads as
+    unreachable. The bucket is only listed when the tables are empty.
+    """
+    if db.scalar(select(StorePointer.id).limit(1)) is not None:
+        return False
+    return bool(
+        bucket.list_objects(index.SNAPSHOT_PREFIX)
+        or bucket.list_objects(index.POINTER_PREFIX)
+    )
+
+
 def collect(db: Session, bucket: Bucket, now: datetime) -> CollectResult:
     """Delete bucket blobs nothing names, after the grace.
 
@@ -274,6 +291,13 @@ def collect(db: Session, bucket: Bucket, now: datetime) -> CollectResult:
         if (d := _digest_of(o.key, _CHUNKS))
     }
     present = objects.keys() | chunk_lists.keys()
+    if _database_reset(db, bucket):
+        logger.warning(
+            "Store collector: the bucket holds index objects and the database no "
+            "snapshot or pointer, so nothing is collected. Run "
+            "`pypsa-app manage reindex` if the database was reset."
+        )
+        return CollectResult()
 
     marked = _mark(db, bucket, now, set(chunk_lists))
     unreachable = present - marked
@@ -346,48 +370,62 @@ def _delete_due(
     chunk_lists: dict[str, datetime],
     objects: dict[str, datetime],
 ) -> int:
-    """Delete each due digest after re-reading whether anything names it.
+    """Delete each due digest whose candidate row is still there and unnamed.
 
-    Reachability is read per digest, right before its delete, and a part is kept
-    while any chunk list in the bucket, listed once at the start of the loop,
-    names it. A commit that lands between that
-    read and the delete can still lose its blob; closing it needs a handshake the
-    commit paths also take.
+    The candidate row is the handshake with ``uploads.request_upload``, which
+    deletes it before it reports a blob present. The row is locked here until the
+    blob is gone, so a request either lands first and the blob is skipped, or waits
+    and finds the blob missing. A part goes with its chunk list only when it is a
+    candidate itself and no other chunk list in the bucket, listed once at the
+    start, names it.
     """
     if not due:
         return 0
     horizon = now - timedelta(seconds=settings.store_gc_grace_seconds)
     parts_named = _ChunkedParts(bucket)
-    done: list[str] = []
-    spared: list[str] = []
+    deleted = 0
     for digest in sorted(due):
-        if _named(db, digest, now):
-            spared.append(digest)
+        chunks = bucket.chunk_list(digest) if digest in chunk_lists else None
+        parts = [p.hash for p in chunks.parts] if chunks is not None else []
+        held = set(
+            db.scalars(
+                select(StoreGcCandidate.digest)
+                .where(StoreGcCandidate.digest.in_([digest, *parts]))
+                .with_for_update()
+            )
+        )
+        if digest not in held:
+            db.rollback()  # an upload request took the blob back
             continue
-        keys: list[str] = []
-        if digest in objects and not parts_named.named_by_others(digest, digest):
-            keys.append(f"{_OBJECTS}{digest}")
-        if digest in chunk_lists:
-            chunks = bucket.chunk_list(digest)
-            keys.append(f"{_CHUNKS}{digest}")
-            if chunks is not None:
-                keys.extend(
-                    f"{_OBJECTS}{p.hash}"
-                    for p in chunks.parts
-                    if not parts_named.named_by_others(digest, p.hash)
-                    and not _named(db, p.hash, now)
-                    and objects.get(p.hash, horizon) < horizon
-                )
-        if not keys:
-            continue  # named by a chunk list still in the bucket, kept as a candidate
-        try:
-            bucket.delete_keys(keys)
-        except BucketUnavailableError:
-            logger.warning("Could not delete blob %s", digest)
-            continue
-        done.append(digest)
-    gone = [*done, *spared]
-    if gone:
+        gone = [digest]
+        if not _named(db, digest, now):
+            keys: list[str] = []
+            if digest in objects and not parts_named.named_by_others(digest, digest):
+                keys.append(f"{_OBJECTS}{digest}")
+            doomed_parts = [
+                p
+                for p in parts
+                if p in held
+                and not parts_named.named_by_others(digest, p)
+                and not _named(db, p, now)
+                and objects.get(p, horizon) < horizon
+            ]
+            keys.extend(f"{_OBJECTS}{p}" for p in doomed_parts)
+            if not keys and digest not in chunk_lists:
+                db.rollback()  # named by a chunk list in the bucket, still a candidate
+                continue
+            try:
+                # The list goes first, in its own request. A list that outlives a
+                # part would read as a complete blob to the next upload request.
+                if digest in chunk_lists:
+                    bucket.delete_keys([f"{_CHUNKS}{digest}"])
+                bucket.delete_keys(keys)
+            except BucketUnavailableError:
+                logger.warning("Could not delete blob %s", digest)
+                db.rollback()
+                continue
+            gone += doomed_parts
+            deleted += 1
         db.execute(delete(StoreGcCandidate).where(StoreGcCandidate.digest.in_(gone)))
         db.commit()
-    return len(done)
+    return deleted

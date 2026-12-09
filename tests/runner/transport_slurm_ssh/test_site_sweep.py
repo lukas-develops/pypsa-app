@@ -87,14 +87,19 @@ def root(tmp_path: Path) -> Path:
 def test_a_stale_mirror_is_pruned_and_a_live_one_kept(root: Path) -> None:
     stale = root / "proj-aaaaaaaa"
     live = root / "proj-bbbbbbbb"
-    for m in (stale, live):
+    foreign = root / "backup-deadbeef"
+    for m in (stale, live, foreign):
         (m / "results").mkdir(parents=True)
         (m / "results/a.nc").write_text("x")
+    for m in (stale, live):
+        (m / ".pypsa-app/runs").mkdir(parents=True)
 
     report = _run(root, mirrors=[str(live)])
 
     assert not stale.exists()
     assert live.is_dir()
+    # Without a run control directory it is not a mirror, whatever its name.
+    assert foreign.is_dir()
     assert report.mirrors == 1
 
 
@@ -220,11 +225,11 @@ def test_the_cap_evicts_the_least_recently_used_first(root: Path) -> None:
         os.utime(record, (when, when))
     # Both ctimes are now(), so the records decide only once now sits past them.
     now = int(time.time())
-    for blob, when in ((old, now + 10), (new, now + 20)):
+    for blob, when in ((old, now + 2 * 3600), (new, now + 4 * 3600)):
         record = root / ".cache/uses" / blob.parent.name / blob.name
         os.utime(record, (when, when))
 
-    report = _run(root, cap=150, idle=IDLE_DAYS, now=now + 30)
+    report = _run(root, cap=150, idle=IDLE_DAYS, now=now + 6 * 3600)
 
     assert not old.exists()
     assert new.exists()

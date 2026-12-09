@@ -42,6 +42,7 @@ from pypsa_app.backend.services.store import (
     index,
     lookup_pointer,
 )
+from pypsa_app.backend.services.store.pending import clear_pending
 from pypsa_app.backend.services.store.uploads import (
     request_part_urls,
     request_upload,
@@ -371,6 +372,68 @@ def test_a_blob_reported_present_to_a_run_is_kept_until_its_commit(
 
     assert result.state == "present"
     assert _exists(bkt, digest)
+
+
+def test_an_upload_request_takes_a_due_blob_back(db: Session, bkt: Bucket) -> None:
+    digest = _blob(bkt, b"reused by the hub")
+    collect(db, bkt, utcnow())
+
+    result = request_upload(db, UploadRequest(hash=digest, size=17))
+    collect(db, bkt, utcnow() + LATER)
+
+    assert result.state == "present"
+    assert _exists(bkt, digest)
+
+
+def test_a_reset_database_collects_nothing(db: Session, bkt: Bucket) -> None:
+    digest = _blob(bkt, b"named by a row that is gone")
+    bkt.put_bytes(index.snapshot_index_key(uuid.uuid4(), 1), b"{}")
+
+    _two_passes(db, bkt)
+
+    assert _exists(bkt, digest)
+    assert db.scalar(select(StoreGcCandidate)) is None
+
+
+def test_a_commit_clears_only_its_own_runs_pending_row(
+    db: Session, bkt: Bucket
+) -> None:
+    project = _project(db)
+    mine, other = _run(db, project), _run(db, project)
+    digest = _blob(bkt, b"shared")
+    for run in (mine, other):
+        db.add(StorePendingUpload(digest=digest, run_id=run.id))
+    db.commit()
+
+    clear_pending(db, [digest], mine.id)
+    db.commit()
+
+    assert db.scalars(select(StorePendingUpload.run_id)).all() == [other.id]
+
+
+def test_a_chunk_list_goes_before_its_parts(
+    db: Session, bkt: Bucket, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    p1, p2 = _blob(bkt, b"part-one"), _blob(bkt, b"part-two")
+    whole = hashlib.sha256(b"part-onepart-two").hexdigest()
+    bkt.write_chunk_list(whole, ChunkList(16, 8, (Part(p1, 8), Part(p2, 8))))
+    calls: list[list[str]] = []
+    real = bkt.delete_keys
+
+    def refuse_parts(keys: list[str]) -> None:
+        calls.append(keys)
+        if len(calls) > 1:
+            msg = "refused"
+            raise BucketUnavailableError(msg)
+        real(keys)
+
+    monkeypatch.setattr(bkt, "delete_keys", refuse_parts)
+
+    _two_passes(db, bkt)
+
+    assert calls[0] == [f"chunks/{whole}"]
+    assert bkt.chunk_list(whole) is None
+    assert _exists(bkt, p1)
 
 
 def test_a_part_already_present_is_kept_until_completion(

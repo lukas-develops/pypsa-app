@@ -328,9 +328,10 @@ idle objects go first, then the least recently used down to `cache_cap_mib`.
   output cache file that shared its inode. Blobs linked from a live mirror (directly or through
   a pointer) and blobs named by an undelivered `proposal.json` under any mirror's
   `.pypsa-app/runs/*/` are kept.
-- **Mirrors** `<remote_root>/<name>-<digest>`, removed when idle for `idle_days`. A mirror of a
-  workdir with a run that is not settled or not yet published, a run control directory without
-  an exit code, or an undelivered proposal is never removed.
+- **Mirrors** `<remote_root>/<name>-<digest>`, removed when idle for `idle_days`. Only a
+  directory holding `.pypsa-app/runs` counts as one, so other directories under the root stay.
+  A mirror of a workdir with a run that is not settled or not yet published, a run control
+  directory without an exit code, or an undelivered proposal is never removed.
 - **Environments** `<remote_root>/envs/<hash>`, removed when no project's current lock hash names
   them and their `ready` file is idle for `idle_days`. The script takes the install lock first,
   so an install in progress is never cut. When a project's lock cannot be read, no environment

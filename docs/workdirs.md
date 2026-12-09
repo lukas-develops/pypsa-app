@@ -79,9 +79,14 @@ workdir. Re-running it reports `unchanged`.
 
 **Reindex.** `pypsa-app manage reindex` (server mode) rebuilds cache pointers and snapshot
 versions from the bucket's `index/pointers/` and `projects/<id>/snapshots/` objects after a
-database reset, and points each project at its newest version. An index object without a row is
-adopted (the index is written before the commit). Objects of unknown projects and unreadable ones
-are reported. A version retention dropped is not adopted, since retention deletes its index
+database reset, and points each project at its newest version. A snapshot index is only adopted
+for a project row that exists, so restore the project rows with their ids from a database backup
+first. An index object without a row is adopted (the index is written before the commit).
+Objects of unknown projects, unreadable ones and ones naming a blob the bucket no longer holds
+are reported and skipped. Run it before the worker has been up for `STORE_GC_GRACE_SECONDS`.
+The collector deletes nothing while the store tables are empty, but after a restore from an
+older backup every newer blob counts as unreachable. It takes the collector's lock and refuses to
+start during a collector pass. A version retention dropped is not adopted, since retention deletes its index
 object. Re-running it changes nothing.
 
 ## Eviction and retention
@@ -92,7 +97,8 @@ their own sweep lock.
 **Hub site sweep** (`STORE_SWEEP_INTERVAL_SECONDS`). Deletes tier objects idle for
 `STORE_SITE_IDLE_DAYS`, then the least recently used until the tier fits `STORE_SITE_CAP_BYTES`.
 Last use is the later of the object's ctime and its record under `<tier>/uses/`, since object
-mtimes are stamped for Snakemake. Objects linked from a workdir with a live run or agent turn,
+mtimes are stamped for Snakemake. The record moves at most hourly, so an object used within
+the last hour is never deleted. Objects of a project with a queued publish are kept too. Objects linked from a workdir with a live run or agent turn,
 and blobs named by an undelivered `proposal.json`, are kept. The sweep demotes and never drops a
 workdir: the links dangle, which is a valid snapshot row, and the file is fetched from the bucket
 when opened. Without a bucket (local mode) no object is deleted. Pixi environments are removed
@@ -109,7 +115,8 @@ pinned version forever. A dropped version loses its row and its bucket index obj
 a retained snapshot, a cache pointer, a run's console-log blob and a pending upload, and deletes
 the rest from the bucket once a blob has been unreachable for the grace and its object is older
 than the grace. A pending upload row (digest and run) protects its blob while the run is
-unpublished or its token is valid, and goes when a commit names the blob. The cache cap
+unpublished or its token is valid, and goes when that run's commit names the blob. An upload
+request for a blob restarts its grace, which covers a publish without a run. The cache cap
 (`STORE_CACHE_CAP_BYTES`) drops the least recently used pointers first, and a pointer goes with
 the blob the collector deletes.
 

@@ -110,9 +110,12 @@ def lookup_pointer(db: Session, name: str) -> PointerResponse:
     if not rows:
         msg = "no such pointer"
         raise NotFoundError(msg)
-    created = min(r.created_at for r in rows)
+    # Built before the touch, whose commit expires the rows.
+    response = PointerResponse(
+        files=_files(name, rows), created_at=min(r.created_at for r in rows)
+    )
     _touch(db, rows)
-    return PointerResponse(files=_files(name, rows), created_at=created)
+    return response
 
 
 def write_pointer(
@@ -146,7 +149,7 @@ def write_pointer(
         for f in files
     ]
     db.add_all(rows)
-    clear_pending(db, [f.hash for f in files])
+    clear_pending(db, [f.hash for f in files], run_id)
     try:
         db.flush()
     except IntegrityError:

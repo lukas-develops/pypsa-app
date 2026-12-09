@@ -450,6 +450,8 @@ def reindex_cmd() -> None:
         click.echo(f"orphan (unknown project): {key}")
     for key in report.unparseable:
         click.echo(f"unparseable: {key}")
+    for key in report.incomplete:
+        click.echo(f"incomplete (a blob is gone): {key}")
 
 
 if __name__ == "__main__":

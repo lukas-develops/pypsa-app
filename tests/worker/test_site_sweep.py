@@ -240,7 +240,9 @@ def test_an_env_named_by_a_workdir_lock_survives(hub_world) -> None:
     assert not other.exists()
 
 
-def test_the_phase_is_paced_and_stamps_after_a_failure(hub_world) -> None:
+def test_the_phase_is_paced_and_stamps_after_a_failure(
+    hub_world, monkeypatch: pytest.MonkeyPatch
+) -> None:
     db, _project = hub_world
     settings_override(store_sweep_interval_seconds=3600)
     assert _hub_sweep().ran is True
@@ -249,12 +251,25 @@ def test_the_phase_is_paced_and_stamps_after_a_failure(hub_world) -> None:
     db.query(StoreGcState).filter_by(id=2).delete()
     db.commit()
 
-    # A proposal path that is a directory fails the read the sweep cannot guess past.
-    (project_dir(_project) / ".pypsa-app/runs/r1/proposal.json").mkdir(parents=True)
-    with pytest.raises(IsADirectoryError):
+    def boom() -> None:
+        msg = "the plan failed"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(site_sweep, "plan_sweep", boom)
+    with pytest.raises(RuntimeError):
         _hub_sweep()
     assert _hub_sweep().ran is False
-    assert os is not None
+
+
+def test_an_unreadable_proposal_file_leaves_the_tier_alone(hub_world) -> None:
+    _db, project = hub_world
+    settings_override(store_site_cap_bytes=0)
+    digest = _linked(project, "a.nc", b"x")
+    (project_dir(project) / ".pypsa-app/runs/r1/proposal.json").mkdir(parents=True)
+
+    _hub_sweep()
+
+    assert _object(digest).exists()
 
 
 class _FakeTransport:

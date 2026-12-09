@@ -269,7 +269,7 @@ def _write_snapshot(  # noqa: PLR0913 one writer for both commit paths
     )
     project.snapshot_version = version
     _mark_published(db, project.id, body.run_id)
-    clear_pending(db, [*(f.hash for f in files), git.bundle_hash])
+    clear_pending(db, [*(f.hash for f in files), git.bundle_hash], body.run_id)
     try:
         db.flush()
         _publish_index(bucket, snapshot, files)

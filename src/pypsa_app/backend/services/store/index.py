@@ -36,6 +36,10 @@ def snapshot_index_key(project_id: uuid.UUID | str, version: int) -> str:
     return f"projects/{project_id}/snapshots/{version:010d}.json"
 
 
+POINTER_PREFIX = "index/pointers/"
+SNAPSHOT_PREFIX = "projects/"
+
+
 def pointer_index_key(tier: str, key: str) -> str:
     return f"index/pointers/{tier}/{key}.json"
 
@@ -145,7 +149,7 @@ def _files(raw: object) -> list[IndexFile]:
     if not isinstance(raw, list):
         msg = "files is not a list"
         raise TypeError(msg)
-    return [
+    files = [
         IndexFile(
             path=str(f["path"]),
             hash=str(f["hash"]),
@@ -155,6 +159,10 @@ def _files(raw: object) -> list[IndexFile]:
         )
         for f in raw
     ]
+    if len({f.path for f in files}) != len(files) or any(f.size < 0 for f in files):
+        msg = "files repeat a path or carry a negative size"
+        raise ValueError(msg)
+    return files
 
 
 def parse_pointer_index(data: bytes) -> PointerDoc:

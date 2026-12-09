@@ -11,18 +11,24 @@ a failed chart: `with_ground` notes it and the payload is not cached.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import math
 import re
+import tempfile
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from functools import lru_cache
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
 import httpx
 import numpy as np
 import shapely
+from google.protobuf.message import DecodeError
 from mapbox_vector_tile.decoder import TileData
+from mapbox_vector_tile.Mapbox import vector_tile_pb2 as vector_tile
 
 from pypsa_app.backend.schemas.chart_inputs import (
     GeometryData,
@@ -35,7 +41,6 @@ from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
-    from pathlib import Path
 
     from pypsa_app.backend.schemas.chart_inputs import Bbox
     from pypsa_app.backend.schemas.charts import ChartPayload
@@ -63,6 +68,8 @@ OFFLINE_NOTE = "drawn without map context: the tile server was not reachable"
 # and OpenFreeMap ask all three credited on the map.
 CREDIT = "OpenFreeMap © OpenMapTiles © OpenStreetMap contributors"
 _TIMEOUT = 10.0
+# a dense z14 OpenMapTiles tile is under 2 MB
+_MAX_TILE_BYTES = 8 * 1024 * 1024
 _WORKERS = 8
 # More tiles than this and the window steps one zoom out.
 _MAX_TILES = 100
@@ -233,15 +240,15 @@ class MemoryTileStore:
 
 class DiskTileStore:
     """Tiles fetched from `url` (`{url}/{z}/{x}/{y}.pbf`) and kept under `root`;
-    a 404 is kept as an empty file so it is asked once."""
+    a 404 is kept as an empty file so it is asked once. Only a tile that
+    decodes and fits `_MAX_TILE_BYTES` is kept, so the disk holds no bad tile."""
 
     def __init__(self, root: Path, url: str) -> None:
         self._root = root
         self._url = url.rstrip("/")
+        # no redirects: the request stays on the configured host
         self._client = httpx.Client(
-            timeout=_TIMEOUT,
-            headers={"User-Agent": USER_AGENT},
-            follow_redirects=True,
+            timeout=_TIMEOUT, headers={"User-Agent": USER_AGENT}
         )
 
     def tile(self, z: int, x: int, y: int) -> bytes | None:
@@ -249,32 +256,61 @@ class DiskTileStore:
         if path.is_file():
             return path.read_bytes()
         url = f"{self._url}/{z}/{x}/{y}.pbf"
-        try:
-            response = self._client.get(url)
-        except httpx.HTTPError:
-            log.warning("tile fetch failed", extra={"url": url}, exc_info=True)
-            return None
-        if response.status_code == httpx.codes.NOT_FOUND:
-            data = b""
-        elif response.is_success:
-            data = response.content
-        else:
-            log.warning(
-                "tile fetch refused",
-                extra={"url": url, "status": response.status_code},
-            )
+        data = self._fetch(url)
+        if data is None:
             return None
         path.parent.mkdir(parents=True, exist_ok=True)
-        partial = path.with_suffix(".part")
-        partial.write_bytes(data)
-        partial.replace(path)
+        # a unique name per writer: concurrent renders miss the same tile
+        with tempfile.NamedTemporaryFile(
+            dir=path.parent, suffix=".part", delete=False
+        ) as partial:
+            partial.write(data)
+        Path(partial.name).replace(path)
+        return data
+
+    def _fetch(self, url: str) -> bytes | None:
+        """The tile at `url`, `b""` for a 404, None when it cannot be had."""
+        try:
+            with self._client.stream("GET", url) as response:
+                if response.status_code == httpx.codes.NOT_FOUND:
+                    return b""
+                if not response.is_success:
+                    log.warning(
+                        "tile fetch refused",
+                        extra={"url": url, "status": response.status_code},
+                    )
+                    return None
+                chunks, size = [], 0
+                for chunk in response.iter_bytes():
+                    size += len(chunk)
+                    if size > _MAX_TILE_BYTES:
+                        log.warning("tile over the size cap", extra={"url": url})
+                        return None
+                    chunks.append(chunk)
+        except (httpx.HTTPError, httpx.InvalidURL):
+            log.warning("tile fetch failed", extra={"url": url}, exc_info=True)
+            return None
+        data = b"".join(chunks)
+        try:
+            vector_tile.tile().ParseFromString(data)
+        except DecodeError:
+            log.warning("tile does not decode", extra={"url": url})
+            return None
         return data
 
 
 def tile_cache_dir(url: str) -> Path:
-    """Where the tiles of `url`'s build are kept: a folder named by the build."""
+    """Where the tiles of `url`'s build are kept: a folder named by the build
+    and a hash of the whole url, so two hosts with one build name never mix."""
     build = re.sub(r"[^A-Za-z0-9_.-]", "_", url.rstrip("/").rsplit("/", 1)[-1])
-    return settings.data_dir_path / "cache" / "osm-tiles" / build
+    digest = hashlib.sha256(url.rstrip("/").encode()).hexdigest()[:12]
+    return settings.data_dir_path / "cache" / "osm-tiles" / f"{build}-{digest}"
+
+
+@lru_cache(maxsize=4)
+def _disk_store(root: Path, url: str) -> DiskTileStore:
+    """One store, and so one connection pool, per build and data dir."""
+    return DiskTileStore(root, url)
 
 
 def default_store() -> TileStore | None:
@@ -282,7 +318,7 @@ def default_store() -> TileStore | None:
     url = settings.osm_tiles_url.strip()
     if url.lower() in ("", "none"):
         return None
-    return DiskTileStore(tile_cache_dir(url), url)
+    return _disk_store(tile_cache_dir(url), url)
 
 
 def _tile_x(lon: float, zoom: int) -> int:

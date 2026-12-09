@@ -130,6 +130,12 @@ def test_the_disk_store_keeps_tiles_and_misses_and_reports_a_dead_server(
             return httpx.Response(404)
         if request.url.path.endswith("/2.pbf"):
             return httpx.Response(500)
+        if request.url.path.endswith("/3.pbf"):
+            return httpx.Response(200, content=b"\xff\xff\x01garbage")
+        if request.url.path.endswith("/4.pbf"):
+            return httpx.Response(302, headers={"Location": "http://10.0.0.1/"})
+        if request.url.path.endswith("/5.pbf"):
+            return httpx.Response(200, content=b"\x00" * (8 * 1024 * 1024 + 1))
         return httpx.Response(200, content=synthetic_tile())
 
     store = DiskTileStore(tmp_path, "https://tiles.test/build")
@@ -141,6 +147,12 @@ def test_the_disk_store_keeps_tiles_and_misses_and_reports_a_dead_server(
     assert store.tile(9, 1, 2) is None
     assert calls == ["/build/9/1/0.pbf", "/build/9/1/1.pbf", "/build/9/1/2.pbf"]
     assert (tmp_path / "9" / "1" / "1.pbf").stat().st_size == 0
+    # a body that does not decode, a redirect and an oversized body are kept off disk
+    for y in (3, 4, 5):
+        assert store.tile(9, 1, y) is None
+        assert not (tmp_path / "9" / "1" / f"{y}.pbf").exists()
+    assert len(calls) == 6  # the redirect was not followed
+    assert not list((tmp_path / "9" / "1").glob("*.part"))
 
     def dead(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("no route", request=request)
@@ -155,7 +167,10 @@ def test_the_app_store_follows_the_setting(tmp_path: Path) -> None:
     url = "https://tiles.test/planet/2026_pt/"
     settings_override(osm_tiles_url=url, data_dir=str(tmp_path))
     assert isinstance(default_store(), DiskTileStore)
-    assert tile_cache_dir(url) == tmp_path / "cache" / "osm-tiles" / "2026_pt"
+    assert tile_cache_dir(url).parent == tmp_path / "cache" / "osm-tiles"
+    assert tile_cache_dir(url).name.startswith("2026_pt-")
+    # one build name on two hosts keeps two caches
+    assert tile_cache_dir(url) != tile_cache_dir("https://other.test/2026_pt")
 
 
 def _pies() -> ChartPayload:

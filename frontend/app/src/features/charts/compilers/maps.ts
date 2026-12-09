@@ -154,7 +154,8 @@ function groundFrame(
     ...areas.map((role) => feature(role, ground.areas[role])),
     ...outlines,
   ]
-  const key = `osm-${frame.key ?? hash(JSON.stringify([frame.bbox, ground.bbox, ground.zoom]))}`
+  // by the window, not `frame.key`: one feature set can sit in two windows with two grounds
+  const key = `osm-${hash(JSON.stringify([frame.bbox, ground.bbox, ground.zoom]))}`
   const flat = (areaColor: string) => ({ areaColor, borderWidth: 0 })
   const regions: GeoComponentOption["regions"] = [
     { name: LAND, itemStyle: flat(theme.land) },

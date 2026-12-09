@@ -66,7 +66,7 @@ export const compileGrid: Compiler<"grid"> = (payload, options) => {
     }
   }
   const frame = frameMap(
-    { bbox: fit.bbox, context: data.context, ground: payload.ground },
+    { bbox: fit.bbox, extent: data.bbox, context: data.context, ground: payload.ground },
     palette.theme,
     scale.reserve,
   )
@@ -83,7 +83,7 @@ export const compileGrid: Compiler<"grid"> = (payload, options) => {
     {
       geo: geoComponent(fit.bbox, frame.map, palette.theme, scale.reserve, 0, frame.regions),
       ...(frame.graphic && { graphic: frame.graphic }),
-      visualMap: scale.visualMap,
+      visualMap: { ...scale.visualMap, seriesIndex: frame.series.length },
       tooltip: itemTooltip((p) => {
         const [lon, lat] = Array.isArray(p.value) ? p.value : []
         const where = formatLonLat(Number(lon), Number(lat))

@@ -214,6 +214,10 @@ export const compileGeometry: Compiler<"geometry"> = (payload, options) => {
       geo: geoComponent(data.bbox, frame.map, palette.theme, reserve, pad, frame.regions),
       ...(frame.graphic && { graphic: frame.graphic }),
       ...extra,
+      // the scale colours the data layer only, never the ground series before it
+      ...(extra.visualMap
+        ? { visualMap: { ...(extra.visualMap as object), seriesIndex: frame.series.length } }
+        : {}),
       series: [...frame.series, ...series],
     },
     palette.theme,

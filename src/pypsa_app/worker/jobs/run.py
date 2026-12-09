@@ -343,13 +343,16 @@ async def launch(
     propagates.
     """
     retries = 0
+    # Kept across `UnavailableError` retries, a lost reply may hide a booted VM.
+    launched_at: datetime | None = None
     while True:
         try:
             # Ahead of `create` so an install of minutes stays out of the billed span.
             await backend.ensure_env(str(spec.workdir))
-            launched_at = timing.now()
+            launched_at = launched_at or timing.now()
             status, _created = await backend.create(str(spec.run_id), _job_create(spec))
         except BackendBusyError as exc:
+            launched_at = None  # refused, so no VM was created
             if (stop := _stop_requested(spec.run_id)) is not None:
                 raise stop from exc
             await timing.sleep(timing.busy_poll_seconds)
@@ -464,9 +467,13 @@ async def monitor(
     events_stopped = False
     cancel_requested = False
     stop_deadline: float | None = None
+    # The first exit seen, so drain retries after it are not billed.
+    exited_at: datetime | None = None
     while True:
         try:
             status = await backend.status(str(spec.run_id), str(spec.workdir))
+            if status.state == "exited":
+                exited_at = exited_at or timing.now()
             console_text, console_offset = await _drain(
                 backend, spec, "console", console_offset
             )
@@ -510,7 +517,7 @@ async def monitor(
                 events_stopped = events_stopped or mismatch
             apply_backend_status(db, run, status)
             await _meter_tick(
-                db, run, backend, spec, timing, meter, exited=status.state == "exited"
+                db, run, backend, spec, timing, meter, exited_at=exited_at
             )
             db.commit()
 
@@ -559,12 +566,12 @@ def vm_usage(run: Run, now: datetime) -> list[UsageSample]:
     ]
 
 
-def _stamp_stop(db: Session, run: Run, timing: Timing) -> None:
+def _stamp_stop(db: Session, run: Run, at: datetime) -> None:
     """Record when the worker first saw a microVM run exited, first write wins."""
     db.execute(
         update(Run)
         .where(Run.id == run.id, Run.vm_cpus.is_not(None))
-        .values(stopped_at=func.coalesce(Run.stopped_at, timing.now()))
+        .values(stopped_at=func.coalesce(Run.stopped_at, at))
     )
     db.refresh(run, ["stopped_at"])
 
@@ -577,11 +584,11 @@ async def _meter_tick(
     timing: Timing,
     meter: _MeterState,
     *,
-    exited: bool,
+    exited_at: datetime | None,
 ) -> None:
     """Stamp the stop of a run seen exited, then meter once per usage interval."""
-    if exited:
-        _stamp_stop(db, run, timing)
+    if exited_at is not None:
+        _stamp_stop(db, run, exited_at)
     now = timing.monotonic()
     if meter.last_usage is not None and (
         now - meter.last_usage < _usage_interval(run, timing)
@@ -953,7 +960,7 @@ async def _epilogue(
     with new_session() as db:
         run = db.get(Run, spec.run_id)
         if run is not None:
-            _stamp_stop(db, run, timing)
+            _stamp_stop(db, run, timing.now())
             await _record_usage(
                 db,
                 run,

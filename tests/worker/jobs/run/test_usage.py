@@ -365,6 +365,37 @@ async def test_env_preparation_is_not_billed(db: Session) -> None:
     assert _total(db) == Decimal(0)
 
 
+async def test_a_create_retry_keeps_the_first_launch_stamp(db: Session) -> None:
+    run = _run(db, backend_type=BackendType.LOCAL)
+    clock = FakeClock()
+    start = clock.wall
+    # The first reply is lost after the host booted the VM.
+    install_fake_backend(
+        FakeComputeBackend([UnavailableError("lost reply"), _created(4), EXITED])
+    )
+
+    await _execute(run, fast_timing(clock, launch_retry_seconds=30.0))
+
+    assert _reload(db, run).launched_at == start
+    assert _total(db) == Decimal(120)
+
+
+async def test_drain_retries_after_the_exit_are_not_billed(db: Session) -> None:
+    run = _run(db, backend_type=BackendType.LOCAL)
+    clock = FakeClock()
+    start = clock.wall
+    fake = FakeComputeBackend(
+        [_created(4), RUNNING, EXITED, EXITED],
+        console=["", UnavailableError("tail down"), ""],
+    )
+    install_fake_backend(fake)
+
+    await _execute(run, fast_timing(clock, monitor_interval=10.0))
+
+    assert _reload(db, run).stopped_at == start + timedelta(seconds=10)
+    assert _total(db) == Decimal(40)
+
+
 async def test_the_first_stop_wins_and_fixes_the_usage(db: Session) -> None:
     run = _run(db, backend_type=BackendType.LOCAL)
     clock = FakeClock()

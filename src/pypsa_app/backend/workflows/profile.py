@@ -60,9 +60,7 @@ def profile_from_manifest(manifest: Manifest) -> WorkflowProfile:
 @lru_cache(maxsize=8)
 def _load(root: Path) -> dict[str, WorkflowProfile]:
     registry = Registry.open(root)
-    return {
-        id_: profile_from_manifest(registry.manifest(id_)) for id_ in registry.ids()
-    }
+    return {id_: profile_from_manifest(registry.manifest(id_)) for id_ in registry.ids()}
 
 
 def profiles() -> dict[str, WorkflowProfile]:

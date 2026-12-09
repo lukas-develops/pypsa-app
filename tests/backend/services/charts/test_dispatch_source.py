@@ -192,6 +192,13 @@ def test_generation_keeps_snapshots_in_a_short_window(
     assert list(wind.values()) == pytest.approx(week["wind"].tolist())
 
 
+def test_generation_takes_an_aware_window(stats_fixtures: FixtureStore) -> None:
+    aware = {k: f"{v}Z" for k, v in WEEK.items()}
+    assert generation(stats_fixtures, window=aware) == generation(
+        stats_fixtures, window=WEEK
+    )
+
+
 def test_generation_bands_run_from_steady_to_variable(
     stats_fixtures: FixtureStore,
 ) -> None:

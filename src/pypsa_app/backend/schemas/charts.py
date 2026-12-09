@@ -453,9 +453,9 @@ class DispatchChart(Presentation):
     model_config = ConfigDict(extra="forbid")
 
     DESCRIPTION: ClassVar[str] = (
-        "Dispatch time series of one carrier in one network: storage charge, "
-        "discharge and state of charge, or generator output. Needs a time axis "
-        "and exactly one network."
+        "Dispatch time series in one network: one storage carrier's charge, "
+        "discharge and state of charge, or generation by technology. Needs a "
+        "time axis and exactly one network."
     )
     FORMS: ClassVar[dict[str, FormRule]] = {
         "storage": FormRule(
@@ -468,7 +468,7 @@ class DispatchChart(Presentation):
         "generator": FormRule(
             lines=True,
             description="What feeds the power buses by technology, as stacked "
-            "bands over time; with `carrier`, that generator's output against "
+            "bands over time; with `carrier`, that carrier's summed output against "
             "its capacity.",
             needs_time=True,
         ),

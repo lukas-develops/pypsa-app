@@ -112,9 +112,9 @@ attribute: Any numeric attribute of a component type (static, input or output). 
 - line: The attribute aggregated over components per step. [lines]
 - heatmap: The top `limit` components per step, colour by value.
 
-dispatch: Dispatch time series of one carrier in one network: storage charge, discharge and state of charge, or generator output. Needs a time axis and exactly one network. (draws one network)
+dispatch: Dispatch time series in one network: one storage carrier's charge, discharge and state of charge, or generation by technology. Needs a time axis and exactly one network. (draws one network)
 - storage: Discharge and charge per snapshot with the state of charge; `layout` picks stacked panels or one. [needs time, lines]
-- generator: What feeds the power buses by technology, as stacked bands over time; with `carrier`, that generator's output against its capacity. [needs time, lines]
+- generator: What feeds the power buses by technology, as stacked bands over time; with `carrier`, that carrier's summed output against its capacity. [needs time, lines]
 
 sankey: Energy flows of one network as a sankey: carriers supplying and drawing from each bus carrier, summed over the window. bus_carrier focuses one carrier, threshold drops the smallest flows. (draws one network)
 - sankey: Energy flows of one network: carriers supplying and drawing from each bus carrier, summed over the window.

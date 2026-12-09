@@ -33,6 +33,7 @@ from recordstats import (
     StatisticsQuery,
     compute_statistics,
     open_record,
+    to_naive_utc,
 )
 
 if TYPE_CHECKING:
@@ -393,14 +394,16 @@ def _generation_step(
     reader: RecordReader, window: SnapshotWindow | None
 ) -> tuple[Literal["D", "W", "M", "snapshot"], str | None]:
     """The finest step that keeps the window within `MAX_AREA_POINTS`, and its name."""
-    summary = reader.snapshot_summary()
-    start = max(filter(None, [summary.start, window.start if window else None]))
-    end = min(filter(None, [summary.end, window.end if window else None]))
-    days = max((end - start).total_seconds(), 0.0) / 86400.0
-    whole = summary.horizon.total_seconds() / 86400.0 if summary.horizon else 0.0
-    share = min(1.0, days / whole) if whole > 0 else 1.0
-    if summary.count * share <= MAX_AREA_POINTS:
+    if not reader.snapshot_is_timestamp:
         return "snapshot", None
+    stamps = pd.DatetimeIndex(reader.weightings()["snapshot"])
+    if window and window.start:
+        stamps = stamps[stamps >= to_naive_utc(window.start)]
+    if window and window.end:
+        stamps = stamps[stamps < to_naive_utc(window.end)]
+    if len(stamps) <= MAX_AREA_POINTS:
+        return "snapshot", None
+    days = (stamps.max() - stamps.min()).total_seconds() / 86400.0
     for step, length, name in _STEPS:
         if days / length <= MAX_AREA_POINTS:
             return step, name
@@ -421,28 +424,34 @@ def _generation_payload(
     in: generators, and the plants that make electricity from another sector.
     """
     resampled = step[0] != "snapshot"
-    balance = compute_statistics(
-        StatisticsQuery(
-            metric="energy_balance",
-            networks=["n"],
-            groupby=["carrier"],
-            drop_zero=False,
-            groupby_time="mean" if resampled else "none",
-            step=step[0] if resampled else None,
-            window=window,
-            filters=StatisticsFilters(bus_carrier=power),
-        ),
-        records,
-    ).frame
-    time = "step" if "step" in balance.columns else "snapshot"
+
+    def balance(groupby_time: Literal["sum", "mean", "none"]) -> pd.DataFrame:
+        return compute_statistics(
+            StatisticsQuery(
+                metric="energy_balance",
+                networks=["n"],
+                groupby=["carrier"],
+                drop_zero=False,
+                groupby_time=groupby_time,
+                step=step[0] if resampled and groupby_time == "mean" else None,
+                window=window,
+                filters=StatisticsFilters(bus_carrier=power),
+            ),
+            records,
+        ).frame
+
+    series = balance("mean" if resampled else "none")
+    time = "step" if "step" in series.columns else "snapshot"
     frame = (
-        balance.assign(snapshot=pd.to_datetime(balance[time]))
+        series.assign(snapshot=pd.to_datetime(series[time]))
         .groupby(["carrier", "snapshot"], observed=True)["value"]
         .sum()
         .reset_index()
     )
     frame["carrier"] = frame["carrier"].astype(str)
-    totals = frame.groupby("carrier")["value"].sum()
+    # Weighted energy, so a storage that cycles over uneven snapshots nets out.
+    energy = balance("sum")
+    totals = energy.groupby(energy["carrier"].astype(str))["value"].sum()
     gross = float(totals[totals > 0].sum())
     suppliers = totals[totals > NET_NOISE * gross] if gross > 0 else totals.iloc[:0]
     if suppliers.empty:
@@ -477,7 +486,7 @@ def _generation_payload(
     notes = [
         (
             f"what feeds the power buses, by technology: {shares} of the total; "
-            "set carrier to draw one generator against its capacity"
+            "set carrier to draw one carrier against its capacity"
         )
     ]
     if step[1]:

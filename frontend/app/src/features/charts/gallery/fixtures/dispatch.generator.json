@@ -145,7 +145,7 @@
  "lint": {
   "facet": null,
   "notes": [
-   "what feeds the power buses, by technology: wind 95.5%, gas 4.5% of the total; set carrier to draw one generator against its capacity"
+   "what feeds the power buses, by technology: wind 95.5%, gas 4.5% of the total; set carrier to draw one carrier against its capacity"
   ],
   "panels": 1,
   "points": 20,
@@ -161,7 +161,7 @@
   }
  ],
  "notes": [
-  "what feeds the power buses, by technology: wind 95.5%, gas 4.5% of the total; set carrier to draw one generator against its capacity"
+  "what feeds the power buses, by technology: wind 95.5%, gas 4.5% of the total; set carrier to draw one carrier against its capacity"
  ],
  "ordinal": false,
  "reference": null,

@@ -17,7 +17,6 @@ from sqlalchemy import func, select
 from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.models import ProjectRole, Run, StudyRun, utcnow
 from pypsa_app.backend.services.access.policy import require
-from pypsa_app.backend.services.runs.backend_sync import is_local_backend
 from pypsa_app.backend.services.runs.dispatch import RunCreateParams, dispatch_run
 from pypsa_app.backend.services.study.gate import gate
 from pypsa_app.backend.services.study.lifecycle import open_study
@@ -59,16 +58,12 @@ async def submit_bundle(
     """Gate the study's draft, write its config and dispatch the run.
 
     A registered project runs in place, a provisioned one runs its pinned
-    workflow. Local backend only. A failing gate raises `UnprocessableError`
+    workflow, on any backend. A failing gate raises `UnprocessableError`
     with its fail lines and dispatches nothing. With `require_review`, a missing,
     stale or blocked review refuses the same way.
     """
     require(access, ProjectRole.EDITOR)
     project = access.project
-    if not is_local_backend(backend):
-        msg = "Study runs execute on the local backend only in this phase"
-        raise UnprocessableError(msg)
-
     if project.path is not None:
         if not has_workflow(project):
             msg = "registered project directory is unavailable"

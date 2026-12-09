@@ -316,8 +316,7 @@ async def submit_session_bundle(
     """Gate the open study's bundle and dispatch it as a study run.
 
     The model and every input are read off the study row. Backend selection is
-    ``start_session_run``'s, ``submit_bundle`` then refuses anything but the
-    local backend.
+    ``start_session_run``'s: the named backend, else the default one.
     """
     require(access, ProjectRole.EDITOR)
     run_backend = select_backend(get_user_backends(access.user, db), name=backend)

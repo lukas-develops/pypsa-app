@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import uuid
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -21,6 +22,7 @@ from pypsa_app.backend.models import (
     Project,
     ProjectRole,
     Run,
+    RunStatus,
     StorePublishRequest,
     Study,
     StudyRun,
@@ -30,6 +32,7 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.schemas.study import BundleReview, ReviewFinding
 from pypsa_app.backend.services.agent.turn_actions import submit_session_bundle
 from pypsa_app.backend.services.runs.dispatch import RunCreateParams, dispatch_run
+from pypsa_app.backend.services.study import submit as submit_module
 from pypsa_app.backend.services.study.lifecycle import open_study_of
 from pypsa_app.backend.services.study.review import bundle_hash, fold_for_review
 from pypsa_app.backend.services.study.submit import submit_bundle
@@ -39,6 +42,7 @@ from pypsa_app.backend.workdir.paths import (
     study_run_config_file,
     study_run_configfile,
 )
+from tests.support.agent_services import Stub, stub_service
 from tests.support.knowledge import FIXTURE_TREE
 from tests.support.study import (
     CORE_SPECS,
@@ -91,6 +95,18 @@ def settings_overrides() -> dict[str, object]:
         "knowledge_dir": str(FIXTURE_TREE),
         "default_model": "alpha",
     }
+
+
+def _stub_dispatch(monkeypatch: pytest.MonkeyPatch) -> Stub:
+    """Record the dispatch instead of reaching a cluster."""
+    return stub_service(
+        monkeypatch,
+        submit_module,
+        "dispatch_run",
+        returns=SimpleNamespace(
+            id=uuid.uuid4(), status=RunStatus.QUEUED, configfile="config.yaml"
+        ),
+    )
 
 
 def _study(
@@ -298,14 +314,22 @@ async def test_no_draft_dispatches_nothing(db: Session, tmp_path: Path) -> None:
     assert db.scalars(select(Run)).all() == []
 
 
-async def test_a_non_local_backend_is_refused(db: Session, tmp_path: Path) -> None:
+async def test_a_cluster_backend_dispatches_with_the_verify_paths_pulled(
+    db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     user, project, session, _ = _study(db, tmp_path)
     backend = add_backend(db, name="remote", local=False)
+    stub = _stub_dispatch(monkeypatch)
 
-    with pytest.raises(UnprocessableError, match="local backend"):
-        await submit_bundle(
-            db, editor_access(project, user), session, backend, require_review=False
-        )
+    submitted = await submit_bundle(
+        db, editor_access(project, user), session, backend, require_review=False
+    )
+
+    (_args, kwargs) = stub.calls[0]
+    assert kwargs["backend"].id == backend.id
+    assert kwargs["params"].pull_extra == tuple(
+        f"/{network.path}" for network in submitted.spec.verify
+    )
 
 
 async def test_a_viewer_is_refused(db: Session, tmp_path: Path) -> None:
@@ -562,20 +586,22 @@ async def test_session_submit_with_no_bundle_yet_is_refused(
         )
 
 
-async def test_session_submit_on_a_cluster_only_install_is_the_local_only_refusal(
-    db: Session, tmp_path: Path
+async def test_session_submit_on_a_cluster_only_install_lands_on_the_cluster(
+    db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     user, project, session, _ = _study(db, tmp_path)
-    add_backend(db, name="remote", local=False)
+    remote = add_backend(db, name="remote", local=False)
+    stub = _stub_dispatch(monkeypatch)
 
-    with pytest.raises(UnprocessableError, match="local backend"):
-        await submit_session_bundle(
-            db,
-            editor_access(project, user),
-            session,
-            backend=None,
-            require_review=False,
-        )
+    await submit_session_bundle(
+        db,
+        editor_access(project, user),
+        session,
+        backend=None,
+        require_review=False,
+    )
+
+    assert stub.calls[0][1]["backend"].id == remote.id
 
 
 async def test_session_submit_beside_a_cluster_lands_on_local(
@@ -596,21 +622,23 @@ async def test_session_submit_beside_a_cluster_lands_on_local(
     assert db.get(Run, body.run_id).backend_id == local.id
 
 
-async def test_session_submit_naming_a_cluster_is_the_local_only_refusal(
-    db: Session, tmp_path: Path
+async def test_session_submit_naming_a_cluster_lands_on_it(
+    db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     user, project, session, _ = _study(db, tmp_path)
     add_backend(db)
-    add_backend(db, name="zecm", local=False)
+    zecm = add_backend(db, name="zecm", local=False)
+    stub = _stub_dispatch(monkeypatch)
 
-    with pytest.raises(UnprocessableError, match="local backend"):
-        await submit_session_bundle(
-            db,
-            editor_access(project, user),
-            session,
-            backend="zecm",
-            require_review=False,
-        )
+    await submit_session_bundle(
+        db,
+        editor_access(project, user),
+        session,
+        backend="zecm",
+        require_review=False,
+    )
+
+    assert stub.calls[0][1]["backend"].id == zecm.id
 
 
 @pytest.mark.parametrize("workflow_error", [None, "clone failed"])

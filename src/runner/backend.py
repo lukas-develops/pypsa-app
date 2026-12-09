@@ -13,7 +13,7 @@ import json
 import logging
 import time
 from dataclasses import replace
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
 from runner import control
@@ -79,6 +79,21 @@ def _parse_git(text: str) -> tuple[str | None, bool | None, bool]:
 def _dump_git(sha: str, *, dirty: bool) -> str:
     """The git.json body `_parse_git` reads back."""
     return json.dumps({"sha": sha, "dirty": dirty})
+
+
+def _hub_configfile(path: PurePosixPath, configfile: str) -> str:
+    """The configfile read from the hub's own workdir, for a transport whose
+    mirror does not carry `.pypsa-app`."""
+    hub = Path(path)
+    try:
+        size = hub.stat().st_size
+    except OSError:
+        msg = f"configfile not found: {configfile}"
+        raise LaunchError(msg) from None
+    if size > _MAX_TAIL_LIMIT:
+        msg = f"configfile too large to stage: {configfile}"
+        raise LaunchError(msg)
+    return hub.read_text(encoding="utf-8", errors="replace")
 
 
 class ShellBackend:
@@ -282,7 +297,9 @@ class ShellBackend:
 
         A microvm run shadows `.pypsa-app` and binds back only its own control
         dir, so a configfile anywhere else under it (a bundle run's session
-        config) would not exist inside the guest.
+        config) would not exist inside the guest. A cluster mirror never
+        receives `.pypsa-app` with the push, so there the file is read from
+        the hub's workdir instead.
         """
         if configfile is None:
             return None
@@ -291,13 +308,13 @@ class ShellBackend:
             return configfile
         size = await self._transport.file_size(str(path))
         if size is None:
-            msg = f"configfile not found: {configfile}"
-            raise LaunchError(msg)
-        if size > _MAX_TAIL_LIMIT:
-            msg = f"configfile too large to stage: {configfile}"
-            raise LaunchError(msg)
-        data = await self._transport.read_range(str(path), 0, _MAX_TAIL_LIMIT)
-        text = data.decode("utf-8", errors="replace")
+            text = _hub_configfile(path, configfile)
+        else:
+            if size > _MAX_TAIL_LIMIT:
+                msg = f"configfile too large to stage: {configfile}"
+                raise LaunchError(msg)
+            data = await self._transport.read_range(str(path), 0, _MAX_TAIL_LIMIT)
+            text = data.decode("utf-8", errors="replace")
         staged = control.control_file(workdir, job_id, control.CONFIG_FILE)
         await self._transport.write_file(str(staged), text)
         return str(staged.relative_to(workdir))

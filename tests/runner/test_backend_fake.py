@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -37,6 +38,9 @@ from runner.sitetier import storage_prefix_path
 from runner.transport import CommandResult, VmHealth
 from tests.support.fakes.transport import FakeTransport
 from tests.support.timing import FakeClock
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 WORKDIR = "/work/project"
 JOB_ID = "job-1"
@@ -415,6 +419,26 @@ class TestCreate:
             )
 
         assert transport.files == {}
+
+    async def test_configfile_absent_on_the_mirror_is_read_from_the_hub(
+        self, tmp_path: Path
+    ) -> None:
+        # A cluster mirror never receives `.pypsa-app`: the hub's copy is staged.
+        transport = FakeTransport(live_on_spawn=True)
+        transport.responses["rev-parse HEAD"] = CommandResult(0, "deadbeef\n", "")
+        transport.responses["status --porcelain"] = CommandResult(0, "", "")
+        source = ".pypsa-app/sessions/s1/runs/1/config.yaml"
+        hub = tmp_path / source
+        hub.parent.mkdir(parents=True)
+        hub.write_text("run: {name: hub}\n")
+        backend = ShellBackend(transport, _config())
+
+        await backend.create(
+            JOB_ID, JobCreate(workdir_path=str(tmp_path), configfile=source)
+        )
+
+        staged = control.control_file(str(tmp_path), JOB_ID, control.CONFIG_FILE)
+        assert transport.files[str(staged)] == b"run: {name: hub}\n"
 
     async def test_empty_app_dir_configfile_is_still_staged(self) -> None:
         transport = FakeTransport(live_on_spawn=True)

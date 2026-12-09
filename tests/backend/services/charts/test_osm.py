@@ -6,6 +6,7 @@ import json
 from typing import TYPE_CHECKING, Any
 
 import httpx
+from mapbox_vector_tile.Mapbox import vector_tile_pb2
 
 from pypsa_app.backend.schemas.chart_inputs import GeometryData
 from pypsa_app.backend.schemas.charts import (
@@ -160,6 +161,35 @@ def test_the_disk_store_keeps_tiles_and_misses_and_reports_a_dead_server(
     store._client = httpx.Client(transport=httpx.MockTransport(dead))
     assert store.tile(9, 2, 2) is None
     assert not (tmp_path / "9" / "2").exists()
+
+
+def test_a_cache_that_cannot_be_written_still_serves_the_fetched_tile(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "blocked"
+    root.write_bytes(b"")  # a file where the cache dir should be
+    store = DiskTileStore(root, "https://tiles.test/build")
+    store._client = httpx.Client(
+        transport=httpx.MockTransport(
+            lambda _: httpx.Response(200, content=synthetic_tile())
+        )
+    )
+    assert store.tile(9, 1, 0) == synthetic_tile()
+    assert root.is_file()
+
+
+def test_a_feature_with_malformed_tags_still_draws() -> None:
+    tile = vector_tile_pb2.tile()
+    tile.ParseFromString(synthetic_tile())
+    for layer in tile.layers:
+        for feature in layer.features:
+            if feature.tags:  # a value past the table, then an unpaired key
+                feature.tags.extend([feature.tags[0], 10**6, 0])
+    odd = tile.SerializeToString()
+    store = MemoryTileStore({(9, x, y): odd for x, y in tiles_for(SH, 9)})
+    context = context_for(SH, store)
+    assert context is not None
+    assert "water" in context.areas
 
 
 def test_the_app_store_follows_the_setting(tmp_path: Path) -> None:

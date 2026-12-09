@@ -253,19 +253,35 @@ class DiskTileStore:
 
     def tile(self, z: int, x: int, y: int) -> bytes | None:
         path = self._root / str(z) / str(x) / f"{y}.pbf"
-        if path.is_file():
+        try:
             return path.read_bytes()
+        except FileNotFoundError:
+            pass
+        except OSError:
+            log.warning(
+                "tile cache unreadable", extra={"path": str(path)}, exc_info=True
+            )
         url = f"{self._url}/{z}/{x}/{y}.pbf"
         data = self._fetch(url)
         if data is None:
             return None
-        path.parent.mkdir(parents=True, exist_ok=True)
-        # a unique name per writer: concurrent renders miss the same tile
-        with tempfile.NamedTemporaryFile(
-            dir=path.parent, suffix=".part", delete=False
-        ) as partial:
-            partial.write(data)
-        Path(partial.name).replace(path)
+        partial: Path | None = None
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            # a unique name per writer: concurrent renders miss the same tile
+            with tempfile.NamedTemporaryFile(
+                dir=path.parent, suffix=".part", delete=False
+            ) as handle:
+                partial = Path(handle.name)
+                handle.write(data)
+            partial.replace(path)
+        except OSError:
+            # the cache is best-effort: the fetched tile still draws
+            log.warning(
+                "tile cache write failed", extra={"path": str(path)}, exc_info=True
+            )
+            if partial is not None:
+                partial.unlink(missing_ok=True)
         return data
 
     def _fetch(self, url: str) -> bytes | None:
@@ -405,8 +421,9 @@ class _Tile:
                 tags = feature.tags
                 props = {
                     keys[k]: self._data.parse_value(values[v])
-                    for k, v in zip(tags[::2], tags[1::2], strict=True)
-                    if k in wanted
+                    # a malformed tag (unpaired key, value out of range) is dropped
+                    for k, v in zip(tags[::2], tags[1::2], strict=False)
+                    if k in wanted and v < len(values)
                 }
                 if not pick(props):
                     continue

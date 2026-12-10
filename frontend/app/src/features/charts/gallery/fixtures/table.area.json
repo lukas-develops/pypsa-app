@@ -69,6 +69,7 @@
  },
  "definition": {
   "facet": null,
+  "facet_axes": null,
   "files": [
    "costs.csv"
   ],

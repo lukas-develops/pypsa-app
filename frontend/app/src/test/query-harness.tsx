@@ -77,6 +77,7 @@ export type RouteBody<S extends string> =
  * never expects.
  */
 export const EMPTY_MAP_GEO: MapGeoResponse = {
+  version: "v1",
   carrier: null,
   carriers: [],
   conversions: {},
@@ -140,6 +141,7 @@ export const VERSION: components["schemas"]["VersionResponse"] = {
     enabled: true,
     registration_enabled: false,
     registration_approval: false,
+    registration_verify_email: false,
     setup_required: false,
     password_login_enabled: true,
     oidc_enabled: false,

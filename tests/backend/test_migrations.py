@@ -74,6 +74,22 @@ def test_a_database_at_the_root_upgrades_to_head(tmp_path: Path) -> None:
     verify_schema(get_engine())
 
 
+def test_a_database_left_at_0086_by_the_previous_build_upgrades_to_head(
+    tmp_path: Path,
+) -> None:
+    """0086 stays as released, so a deployed database gets the store-gc schema
+    from 0089 instead of failing the drift guard."""
+    settings_override(mode="local", data_dir=str(tmp_path))
+    command.upgrade(migrations._config(), "0086")
+    tables = set(inspect(get_engine()).get_table_names())
+    assert {"store_gc_candidates", "store_pending_uploads"}.isdisjoint(tables)
+
+    run_migrations()
+
+    assert _stamp(get_engine()) == _current_head()
+    verify_schema(get_engine())
+
+
 _REVISION = """\
 from alembic import op
 import sqlalchemy as sa
@@ -101,20 +117,28 @@ _DROP_SCRATCH = """\
         batch_op.drop_column("scratch")"""
 
 
-def _synthetic_chain(tmp_path: Path, upgrade_0089: str) -> Path:
-    """Copy the alembic dir, append 0088 (add a users column) and 0089, and
-    return the copy. 0089 dropping the column keeps head on the ORM.
+def _synthetic_ids() -> tuple[str, str]:
+    """The two revision ids after the real head, for the synthetic chain."""
+    n = int(_current_head())
+    return f"{n + 1:04d}", f"{n + 2:04d}"
+
+
+def _synthetic_chain(tmp_path: Path, upgrade_second: str) -> Path:
+    """Copy the alembic dir, append a revision adding a users column and one
+    after it, and return the copy. The second dropping the column keeps head
+    on the ORM.
     """
+    first, second = _synthetic_ids()
     alembic_dir = tmp_path / "alembic"
     shutil.copytree(
         _ALEMBIC_DIR, alembic_dir, ignore=shutil.ignore_patterns("__pycache__")
     )
     versions = alembic_dir / "versions"
-    (versions / "0088_add_scratch.py").write_text(
-        _REVISION.format(rev="0088", down="0087", upgrade=_ADD_SCRATCH)
+    (versions / f"{first}_add_scratch.py").write_text(
+        _REVISION.format(rev=first, down=_current_head(), upgrade=_ADD_SCRATCH)
     )
-    (versions / "0089_drop_scratch.py").write_text(
-        _REVISION.format(rev="0089", down="0088", upgrade=upgrade_0089)
+    (versions / f"{second}_drop_scratch.py").write_text(
+        _REVISION.format(rev=second, down=first, upgrade=upgrade_second)
     )
     return alembic_dir
 
@@ -122,8 +146,9 @@ def _synthetic_chain(tmp_path: Path, upgrade_0089: str) -> Path:
 def test_a_chained_database_upgrades_to_head_keeping_its_rows(
     db_engine: Engine, tmp_path: Path
 ) -> None:
+    first, second = _synthetic_ids()
     alembic_dir = _synthetic_chain(tmp_path, _DROP_SCRATCH)
-    command.upgrade(migrations._config(alembic_dir), "0088")
+    command.upgrade(migrations._config(alembic_dir), first)
     with new_session() as db:
         user = User(username="kept")
         project = Project(name="kept")
@@ -139,7 +164,7 @@ def test_a_chained_database_upgrades_to_head_keeping_its_rows(
     run_migrations(alembic_dir)
 
     verify_schema(db_engine)
-    assert _stamp(db_engine) == "0089"
+    assert _stamp(db_engine) == second
     with new_session() as db:
         assert db.scalar(select(User).where(User.username == "kept")) is not None
         assert db.scalar(select(Project).where(Project.name == "kept")) is not None
@@ -150,13 +175,16 @@ def test_a_chained_database_upgrades_to_head_keeping_its_rows(
 def test_a_failing_revision_stops_the_upgrade_at_the_previous_stamp(
     db_engine: Engine, tmp_path: Path
 ) -> None:
-    alembic_dir = _synthetic_chain(tmp_path, '    raise RuntimeError("0089 is broken")')
-    command.upgrade(migrations._config(alembic_dir), "0088")
+    first, _ = _synthetic_ids()
+    alembic_dir = _synthetic_chain(
+        tmp_path, '    raise RuntimeError("second is broken")'
+    )
+    command.upgrade(migrations._config(alembic_dir), first)
 
-    with pytest.raises(RuntimeError, match="0089 is broken"):
+    with pytest.raises(RuntimeError, match="second is broken"):
         run_migrations(alembic_dir)
 
-    assert _stamp(db_engine) == "0088"
+    assert _stamp(db_engine) == first
 
 
 def test_verify_schema_passes_on_a_freshly_migrated_database(
@@ -236,6 +264,7 @@ def test_the_revision_reproduces_the_store_pointer_table_and_token_column(
         "snapshot_id",
         "mtime_ns",
         "mode",
+        "last_used_at",
     }
     assert "store_token_hash" in {c["name"] for c in inspector.get_columns("runs")}
     unique = {
@@ -409,3 +438,25 @@ def test_local_boot_tightens_an_existing_data_dir(tmp_path: Path) -> None:
     settings_override(mode="local", data_dir=str(data_dir))
     prepare_database()
     assert (data_dir.stat().st_mode & 0o777) == 0o700
+
+
+def test_0088_refuses_emails_that_differ_only_by_case(db_engine: Engine) -> None:
+    command.upgrade(migrations._config(), "0087")
+    with new_session() as db:
+        db.add_all(
+            [
+                User(username="a", email="Alice@example.com"),
+                User(username="b", email="alice@example.com"),
+                User(username="c", email="bob@example.com"),
+            ]
+        )
+        db.commit()
+
+    with pytest.raises(RuntimeError, match="differ only by case") as excinfo:
+        run_migrations()
+
+    message = str(excinfo.value)
+    assert "Alice@example.com" in message
+    assert "alice@example.com" in message
+    assert "bob@example.com" not in message
+    assert _stamp(db_engine) == "0087"

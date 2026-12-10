@@ -18,6 +18,7 @@ from pypsa_app.backend.schemas.directive import chart_directive
 from pypsa_app.backend.services.charts.bind import bind, materialize, materialize_now
 from pypsa_app.backend.services.charts.cache import cached_payload
 from pypsa_app.backend.services.charts.definition import parse_definition
+from pypsa_app.backend.services.charts.lint import refuse_unmatched_patch
 from pypsa_app.backend.services.charts.registry import (
     lint_of,
     render_definition,
@@ -39,6 +40,7 @@ __all__ = [
     "render_cached",
     "render_chart_request",
     "render_chart_response",
+    "render_chart_written",
     "with_style_lines",
 ]
 
@@ -167,3 +169,14 @@ async def render_chart_request(
     bound = await materialize(db, project, bound)
     rendered = await asyncio.to_thread(render_bound, checked, bound)
     return chart_response(rendered.definition, rendered.payload, rendered.networks)
+
+
+async def render_chart_written(
+    db: Session, project: Project, definition: ChartDefinition
+) -> ChartRenderResponse:
+    """`render_chart_request` for a definition being written: a patch that names
+    a series the chart lacks is refused.
+    """
+    response = await render_chart_request(db, project, definition)
+    refuse_unmatched_patch(response)
+    return response

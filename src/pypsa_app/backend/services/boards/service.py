@@ -36,6 +36,7 @@ from pypsa_app.backend.services.charts.compare_catalogue import (
     compare_catalogue,
 )
 from pypsa_app.backend.services.charts.definition import parse_definition
+from pypsa_app.backend.services.charts.lint import refuse_unmatched_patch
 from pypsa_app.backend.services.charts.profile import (
     network_catalogue,
     record_profile,
@@ -285,6 +286,14 @@ def _placed(figure: BoardFigure, *, existing: bool) -> PlacedEntry:
     )
 
 
+def _draw_checked(scope: _Scope, access: Access, definition: ChartDefinition) -> None:
+    """Draw `definition` once, so a figure that cannot be drawn, or whose patch
+    names a series it lacks, is refused before it is placed.
+    """
+    response = render_chart_response(scope.db, access.project, definition)
+    refuse_unmatched_patch(response)
+
+
 def _check_network_item(
     scope: _Scope, access: Access, index: int, item: PlaceDefinition
 ) -> None:
@@ -294,7 +303,7 @@ def _check_network_item(
             "Place input figures with run= on the run's board."
         )
         raise UnprocessableError(msg)
-    render_chart_response(scope.db, access.project, item.definition)
+    _draw_checked(scope, access, item.definition)
     if scope.scope_id not in bind(scope.db, access.project, item.definition).paths:
         msg = f"Item {index} does not draw the network {scope.scope_id!r}."
         raise UnprocessableError(msg)
@@ -324,7 +333,7 @@ def _check_map_item(
     definition = item.definition
     if isinstance(definition, CapacityMapChart):
         require_network(access.project, definition.networks[0])
-        render_chart_response(scope.db, access.project, definition)
+        _draw_checked(scope, access, definition)
         return
     if binding_of(definition) != "files" or definition.source not in {
         "grid",
@@ -352,7 +361,7 @@ def _check_compare_item(
         if not record_profile(record).solved:
             msg = f"Item {index}: the network {network!r} is not solved."
             raise UnprocessableError(msg)
-    render_chart_response(scope.db, access.project, definition)
+    _draw_checked(scope, access, definition)
 
 
 def _check_entry(scope: _Scope, index: int, item: PlaceEntry) -> None:

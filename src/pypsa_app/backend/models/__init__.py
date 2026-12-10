@@ -2,9 +2,11 @@
 
 from pypsa_app.backend.models.accounts import (
     FederatedIdentity,
+    PendingSignup,
     User,
     UserRole,
     UserStatus,
+    email_matches,
 )
 from pypsa_app.backend.models.agent import (
     DEFAULT_SESSION_NAME,
@@ -58,8 +60,11 @@ from pypsa_app.backend.models.runs import (
 from pypsa_app.backend.models.store import (
     SnapshotCause,
     SnapshotEntryKind,
+    StoreGcCandidate,
+    StoreGcState,
     StoreName,
     StoreNamespace,
+    StorePendingUpload,
     StorePointer,
     StorePublishRequest,
     StoreSnapshot,
@@ -97,6 +102,7 @@ __all__ = [
     "MonitorKind",
     "MonitorState",
     "NetworkSourceVerdict",
+    "PendingSignup",
     "Project",
     "ProjectMember",
     "ProjectRole",
@@ -111,8 +117,11 @@ __all__ = [
     "SnapshotCause",
     "SnapshotEntryKind",
     "SourceOrigin",
+    "StoreGcCandidate",
+    "StoreGcState",
     "StoreName",
     "StoreNamespace",
+    "StorePendingUpload",
     "StorePointer",
     "StorePublishRequest",
     "StoreSnapshot",
@@ -127,6 +136,7 @@ __all__ = [
     "VerdictKind",
     "Wallet",
     "backend_allowlist",
+    "email_matches",
     "str_enum",
     "utcnow",
 ]

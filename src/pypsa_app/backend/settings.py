@@ -608,6 +608,19 @@ class Settings(BaseSettings):
             "depends_on": "auth_registration_enabled",
         },
     )
+    auth_registration_verify_email: bool = Field(
+        default=True,
+        description=(
+            "Require a self-registering user to confirm their email address "
+            "before the account is created. Needs SMTP (SMTP_HOST)."
+        ),
+        json_schema_extra={
+            "scope": "server",
+            "editable": "live",
+            "category": "Authentication",
+            "depends_on": "auth_registration_enabled",
+        },
+    )
 
     oidc_issuer_url: str | None = Field(
         default=None,
@@ -1026,6 +1039,71 @@ class Settings(BaseSettings):
         ),
         json_schema_extra={"scope": "server", "editable": "live", "category": "Runs"},
     )
+    store_retention_runs: int = Field(
+        default=10,
+        ge=0,
+        description=(
+            "Run snapshots kept per project by the collector, newest first. "
+            "Only run versions count."
+        ),
+        json_schema_extra={"scope": "server", "editable": "live", "category": "Runs"},
+    )
+    store_retention_days: int = Field(
+        default=30,
+        ge=0,
+        description=(
+            "Days the collector keeps a turn, upload, write or backfill snapshot."
+        ),
+        json_schema_extra={"scope": "server", "editable": "live", "category": "Runs"},
+    )
+    store_cache_cap_bytes: int | None = Field(
+        default=None,
+        ge=0,
+        description=(
+            "Cap in bytes on the shared output cache, counted over pointer file "
+            "sizes. The collector drops least recently used entries above it. "
+            "Unset keeps the cache unbounded."
+        ),
+        json_schema_extra={"scope": "server", "editable": "live", "category": "Runs"},
+    )
+    store_gc_grace_seconds: int = Field(
+        default=86400,
+        ge=0,
+        description=(
+            "Seconds a blob stays unreachable, and its bucket object older, "
+            "before the collector deletes it."
+        ),
+        json_schema_extra={"scope": "server", "editable": "live", "category": "Runs"},
+    )
+    store_gc_interval_seconds: int = Field(
+        default=3600,
+        ge=0,
+        description=("Minimum seconds between collector passes."),
+        json_schema_extra={"scope": "server", "editable": "live", "category": "Runs"},
+    )
+    store_site_cap_bytes: int | None = Field(
+        default=None,
+        ge=0,
+        description=(
+            "Cap in bytes on a site tier, enforced by the hub sweep. Unset "
+            "keeps it unbounded."
+        ),
+        json_schema_extra={"scope": "server", "editable": "live", "category": "Runs"},
+    )
+    store_site_idle_days: int = Field(
+        default=14,
+        ge=1,
+        description=(
+            "Days an unused site tier object or environment survives the hub sweep."
+        ),
+        json_schema_extra={"scope": "server", "editable": "live", "category": "Runs"},
+    )
+    store_sweep_interval_seconds: int = Field(
+        default=3600,
+        ge=0,
+        description=("Minimum seconds between hub site sweeps."),
+        json_schema_extra={"scope": "server", "editable": "live", "category": "Runs"},
+    )
     run_token_grace: int = Field(
         default=3600,
         ge=0,
@@ -1413,7 +1491,8 @@ class Settings(BaseSettings):
         ge=0,
         description=(
             "Price of one exec-host cpu-hour in the billing currency, for run VMs, "
-            "tool calls and dry runs alike."
+            "tool calls and dry runs alike. Run VMs are billed on their CPU count "
+            "times the wall-clock span from launch to the exit the worker sees."
         ),
         json_schema_extra={"scope": "both", "category": "Billing", "editable": "live"},
     )
@@ -1766,6 +1845,32 @@ def boot_base() -> Settings:
     return instance
 
 
+# The fields `registration_verification_problem` reads.
+REGISTRATION_VERIFICATION_FIELDS = frozenset(
+    {"auth_registration_enabled", "auth_registration_verify_email", "smtp_host"}
+)
+
+
+def registration_verification_problem(instance: Settings) -> str | None:
+    """Why verified self-registration cannot send its links, None when it can.
+
+    Not a model validator: SMTP may come from a stored override, so only the
+    layered settings can tell.
+    """
+    if (
+        instance.mode == "server"
+        and instance.auth_registration_enabled
+        and instance.auth_registration_verify_email
+        and not instance.smtp_enabled
+    ):
+        return (
+            "AUTH_REGISTRATION_ENABLED with AUTH_REGISTRATION_VERIFY_EMAIL "
+            "requires SMTP_HOST to be set; configure SMTP or turn "
+            "AUTH_REGISTRATION_VERIFY_EMAIL off"
+        )
+    return None
+
+
 def _base_mode(base: Mapping[str, Any]) -> Literal["local", "server"]:
     default = Settings.model_fields["mode"].get_default()
     return cast("Literal['local', 'server']", base.get("mode", default))
@@ -1846,6 +1951,9 @@ def install_layered(overrides: Mapping[str, Any], *, at_boot: bool) -> Settings:
         _boot_restart = {
             k: v for k, v in applied.items() if FIELD_EDITABLE[k] == "restart"
         }
+        problem = registration_verification_problem(instance)
+        if problem is not None:
+            logger.error("Self-registration is refused until fixed: %s", problem)
     return instance
 
 

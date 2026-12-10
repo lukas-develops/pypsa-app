@@ -156,16 +156,19 @@ def fold_config(
     profile: WorkflowProfile | None,
     bundle: Bundle,
     reference_config: Mapping[str, Any] | None = None,
+    defaults: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """The run's config file content: the profile's base config, the reference
-    run's config over it, then the bundle's changes."""
+    run's config over it, then the bundle's changes. `defaults` (the workflow's
+    own config) types the keys a change creates: a year segment becomes the int
+    key the defaults hold."""
     overlay: dict[str, Any] = {}
     if profile is not None:
         overlay = deepcopy(profile.run.base_config)
     if reference_config is not None:
         overlay = deep_merge(overlay, reference_config)
     for change in bundle.changes:
-        deep_set(overlay, change.key, change.value)
+        deep_set(overlay, change.key, change.value, like=defaults)
     return overlay
 
 
@@ -195,7 +198,12 @@ def build_run_spec(
     """
     layout = profile.config if profile is not None else GENERIC_CONFIG
     run_dir_keys = profile.run.run_dir if profile is not None else ()
-    config_text = yaml.safe_dump(fold_config(profile, bundle, reference_config))
+    # The workflow's own config types the keys a change creates: a year becomes
+    # the int key the defaults hold, not the string a JSON bundle carries.
+    defaults = effective_config(workdir, "", layout) if workdir.is_dir() else {}
+    config_text = yaml.safe_dump(
+        fold_config(profile, bundle, reference_config, defaults)
+    )
 
     cfg = effective_config(workdir, config_text, layout)
     targets = render_templates(

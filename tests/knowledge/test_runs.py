@@ -151,6 +151,19 @@ def test_a_root_config_comes_back_as_written() -> None:
     assert handle.config("alpha-base") == handle.configs()[0]
 
 
+def test_a_config_mapping_is_the_roots_with_the_variations_changes_on_top() -> None:
+    kb = fixture_knowledge()
+
+    assert kb.config_mapping("alpha-base") == {"foresight": "myopic"}
+    assert kb.config_mapping("alpha-variant") == {
+        "foresight": "myopic",
+        "run": {"name": "alpha-variant"},
+    }
+    # The mapping is a copy: changing it leaves the entry as written.
+    kb.config_mapping("alpha-base")["foresight"] = "overnight"
+    assert kb.config("alpha-base").config == {"foresight": "myopic"}
+
+
 def test_without_a_model_there_are_no_configs_or_runs() -> None:
     handle = fixture_knowledge(None)
 

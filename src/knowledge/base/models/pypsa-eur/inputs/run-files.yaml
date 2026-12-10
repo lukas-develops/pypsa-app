@@ -164,7 +164,7 @@ files:
 - path: resources/{run}/costs_{horizon}_processed.csv
   source: table
   form: bar
-  shows: Investment cost in EUR/MW of a selection of the generation technologies (onwind,
+  shows: Investment cost in EUR/kW of a selection of the generation technologies (onwind,
     offwind, offwind-float, solar-hsat, OCGT, CCGT, nuclear, coal and lignite) for
     the planning horizon; the other rows of the file mix units (stores per MWh, lines
     per km) and are left out.
@@ -172,6 +172,8 @@ files:
   query:
     x: technology
     value: investment
+    scale: 0.001
+    unit: EUR/kW
     filters:
       technology:
       - onwind

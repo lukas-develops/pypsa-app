@@ -3066,7 +3066,7 @@ export interface components {
             /** Role */
             role: string;
             /** Skipped */
-            skipped?: ("UNSOLVED" | "NO_ELECTRICITY" | "NO_LOAD" | "NO_WEEK" | "NO_EMISSIONS" | "NO_STORAGE" | "NO_GENERATOR" | "ONE_TOTAL" | "TOO_MANY_PERIODS" | "NO_TIME_AXIS" | "NOT_FLAT" | "TOO_MANY_SNAPSHOTS" | "FEW_MEMBERS" | "TOO_MANY_MEMBERS" | "STOCHASTIC") | null;
+            skipped?: ("UNSOLVED" | "NO_ELECTRICITY" | "NO_LOAD" | "NO_WEEK" | "NO_EMISSIONS" | "NO_STORAGE" | "NO_GENERATOR" | "ONE_TOTAL" | "TOO_MANY_PERIODS" | "NO_TIME_AXIS" | "NOT_FLAT" | "TOO_MANY_SNAPSHOTS" | "FEW_MEMBERS" | "TOO_MANY_MEMBERS" | "STOCHASTIC" | "NO_FILE") | null;
             /** Slug */
             slug: string;
             /** Title */
@@ -4827,6 +4827,8 @@ export interface components {
             origin: "converted" | "upload" | "workflow";
             /** Path */
             path: string;
+            /** Run Folder */
+            run_folder?: string | null;
             /** Run Id */
             run_id?: string | null;
             /** Source Path */
@@ -4862,6 +4864,8 @@ export interface components {
             origin: "converted" | "upload" | "workflow";
             /** Path */
             path: string;
+            /** Run Folder */
+            run_folder?: string | null;
             /** Run Id */
             run_id?: string | null;
             /** Source Path */
@@ -6094,7 +6098,7 @@ export interface components {
             window?: components["schemas"]["SnapshotWindow"] | null;
         };
         /** @enum {string} */
-        ScopeKind: "network" | "run" | "compare" | "map";
+        ScopeKind: "network" | "run" | "compare" | "map" | "inputs";
         /**
          * SeriesSpec
          * @description One series' axis, unit and colouring carrier.
@@ -6604,7 +6608,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "network" | "report" | "run";
+            kind: "network" | "report" | "run" | "inputs";
         };
         /**
          * TableChart
@@ -9169,7 +9173,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                scope_kind: "network" | "run" | "compare" | "map";
+                scope_kind: "network" | "run" | "compare" | "map" | "inputs";
                 /** @description Project UUID */
                 project_id: string;
             };
@@ -9204,7 +9208,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                scope_kind: "network" | "run" | "compare" | "map";
+                scope_kind: "network" | "run" | "compare" | "map" | "inputs";
                 /** @description Project UUID */
                 project_id: string;
             };
@@ -9243,7 +9247,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                scope_kind: "network" | "run" | "compare" | "map";
+                scope_kind: "network" | "run" | "compare" | "map" | "inputs";
                 entry_id: string;
                 /** @description Project UUID */
                 project_id: string;
@@ -9279,7 +9283,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                scope_kind: "network" | "run" | "compare" | "map";
+                scope_kind: "network" | "run" | "compare" | "map" | "inputs";
                 /** @description Project UUID */
                 project_id: string;
             };
@@ -9319,7 +9323,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                scope_kind: "network" | "run" | "compare" | "map";
+                scope_kind: "network" | "run" | "compare" | "map" | "inputs";
                 /** @description Project UUID */
                 project_id: string;
             };

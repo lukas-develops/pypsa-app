@@ -225,15 +225,19 @@ async def place_charts(
     run: str | None = None,
     map: bool = False,  # noqa: A002, FBT001, FBT002
     compare: str | None = None,
+    inputs: str | None = None,
 ) -> dict[str, Any]:
     """Put figures on a board, where the user finds them again.
 
-    The board is a network's, a run's, a run's Compare board or the
-    project's map board.
+    The board is a network's, a run's, a run folder's Inputs board, a run's
+    Compare board or the project's map board.
 
     Give exactly one target. `network` is the record path from list_networks.
-    `run` is a run's uuid: its Inputs board takes file-bound definitions only
-    (as create_chart returns for a file), and a network's board refuses them.
+    `inputs` is a run folder, as list_networks names it under `run_folder`:
+    its Inputs board fills itself with the model's input figures over the
+    folder's files, and takes further file-bound definitions only (as
+    create_chart returns for a file). A network's board refuses them.
+    `run` is a run's uuid: its board takes file-bound definitions only too.
     `compare` is a run's uuid too: its Compare board takes compare-source
     definitions only. Its entries are the `entry_id`s `get_run_status` lists
     under `compare`.
@@ -260,17 +264,19 @@ async def place_charts(
         db: "Session", access: "Access"
     ) -> tuple[ScopeKind, str, list[PlacedEntry]]:
         kind: ScopeKind
-        match (network, run, compare, map):
-            case (str(), None, None, False):
+        match (network, run, compare, map, inputs):
+            case (str(), None, None, False, None):
                 kind, scope_id = "network", network
-            case (None, str(), None, False):
+            case (None, str(), None, False, None):
                 kind, scope_id = "run", str(calls.uuid_arg(run, "run"))
-            case (None, None, str(), False):
+            case (None, None, str(), False, None):
                 kind, scope_id = "compare", str(calls.uuid_arg(compare, "compare"))
-            case (None, None, None, True):
+            case (None, None, None, True, None):
                 kind, scope_id = "map", str(ctx.deps.project.project_id)
+            case (None, None, None, False, str()):
+                kind, scope_id = "inputs", inputs
             case _:
-                msg = "give exactly one of network, run, compare and map"
+                msg = "give exactly one of network, run, compare, map and inputs"
                 raise UnprocessableError(msg)
         placed = boards.place_charts(
             db, access, kind, scope_id, items, ctx.deps.message_id
@@ -304,8 +310,9 @@ async def read_chart(ctx: RunContext[TurnDeps], ref: ChartRef) -> dict[str, Any]
 
     `ref` names the chart by its surface. `{"surface": "chat", "chart": <chart_id>}`
     is a chart of this chat, by the `chart_id` its create_chart result carried.
-    `{"surface": "board", "board": <network|run|compare|map>, "scope": <network
-    path or run uuid>, "entry": <slug or entry id>}` is a figure on a board
+    `{"surface": "board", "board": <network|run|compare|map|inputs>, "scope":
+    <network path, run uuid or run folder>, "entry": <slug or entry id>}` is a
+    figure on a board
     (leave `scope` out for the map). `{"surface": "report", "report": <slug>,
     "chart": <n>}` is the n-th `::chart` line of a report, counted from 1 in
     document order, rows included. The result is the `definition`, its `frame`

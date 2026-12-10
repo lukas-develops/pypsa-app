@@ -151,6 +151,7 @@ const ALLOWED_THROW_OPT_OUT = [
   "features/assistant/MonitorCard.tsx", // run status on a monitor card
   "components/references/cards.tsx", // source-run and network cards inside a reference
   "features/networks/BoardWatch.tsx", // attention watcher, renders nothing
+  "features/inputs/BoardWatch.tsx", // attention watcher, renders nothing
   "features/runs/BoardWatch.tsx", // attention watcher, renders nothing
   "features/map/layers/use-layer-states.ts", // a layer that fails to load shows its state, not a page error
   "features/feedback/FeedbackDialog.tsx", // optional transcript, a failed read sends the report without it

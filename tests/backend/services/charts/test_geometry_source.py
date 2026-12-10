@@ -10,6 +10,7 @@ import pytest
 
 from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.schemas.chart_inputs import GeometryData
+from pypsa_app.backend.services.charts.definition import parse_definition
 from pypsa_app.backend.services.charts.inputs.geometry import (
     MAX_VERTICES,
     _cap_points,
@@ -87,9 +88,83 @@ def test_points_from_csv(tmp_path: Path) -> None:
     data = _data(payload)
     assert data.geometry == "point"
     assert data.category == "kind"
-    first = data.features[0]
-    assert first["geometry"]["coordinates"] == [1.12346, 2.0]
-    assert first["properties"] == {"mw": 5, "kind": "wind"}
+    # Largest first, so the small ones are drawn on top.
+    assert [f["properties"]["mw"] for f in data.features] == [7, 5]
+    wind = data.features[1]
+    assert wind["geometry"]["coordinates"] == [1.12346, 2.0]
+    assert wind["properties"] == {"mw": 5, "kind": "wind"}
+    assert payload.notes == ["2 points in view, 12 in all"]
+
+
+def _plants(tmp_path: Path) -> Path:
+    path = tmp_path / "plants.csv"
+    rows = [
+        "lon,lat,fuel,mw",
+        "10.1,50.1,solar,1",
+        "10.2,50.2,solar,3",
+        "10.4,50.4,wind,2",
+        "12.5,52.5,solar,0.5",
+        "11.0,51.0,gas,800",
+    ]
+    path.write_text("\n".join(rows) + "\n")
+    return path
+
+
+def test_points_under_bin_below_are_summed_per_cell_and_category(
+    tmp_path: Path,
+) -> None:
+    query = {
+        "value": "mw",
+        "category": "fuel",
+        "unit": "MW",
+        "bin": 1.0,
+        "bin_below": 100,
+    }
+    payload = _geometry(query, {"plants.csv": _plants(tmp_path)}, form="points")
+
+    data = _data(payload)
+    drawn = [(f["properties"]["fuel"], f["properties"]["mw"]) for f in data.features]
+    assert drawn == [("gas", 800), ("solar", 4), ("wind", 2), ("solar", 0.5)]
+    solar = data.features[1]
+    # The capacity-weighted centre of the two solar parks in the cell.
+    assert solar["geometry"]["coordinates"] == [10.175, 50.175]
+    assert solar["properties"]["name"] == "2 units summed"
+    assert payload.notes == [
+        "4 points in view, 806 MW in all",
+        "4 points under 100 MW summed into 3 cells of 1°",
+    ]
+
+
+def test_a_floor_leaves_out_the_small_points_and_says_how_much(
+    tmp_path: Path,
+) -> None:
+    query = {"value": "mw", "unit": "MW", "floor": 2, "notes": ["From the run."]}
+    payload = _geometry(query, {"plants.csv": _plants(tmp_path)}, form="points")
+
+    assert [f["properties"]["mw"] for f in _data(payload).features] == [800, 3, 2]
+    assert payload.notes == [
+        "3 points in view, 805 MW in all",
+        "left out 2 points under 2 MW, 1.5 MW in all",
+        "From the run.",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("query", "form", "message"),
+    [
+        ({"bin": 1.0}, "points", "`bin` needs `value`"),
+        ({"value": "mw", "bin_below": 1.0}, "points", "`bin_below` needs `bin`"),
+        ({"value": "mw", "floor": 1.0}, "choropleth", "floor works on the 'points'"),
+        ({"value": "mw", "carriers": True}, "points", "it needs category"),
+    ],
+)
+def test_point_options_are_refused_where_they_mean_nothing(
+    query: dict, form: str, message: str
+) -> None:
+    with pytest.raises(UnprocessableError, match=message):
+        parse_definition(
+            {"source": "geometry", "form": form, "files": ["a.csv"], "query": query}
+        )
 
 
 def test_lines_from_wkt(tmp_path: Path) -> None:

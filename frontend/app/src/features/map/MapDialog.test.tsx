@@ -107,7 +107,7 @@ describe("MapDialog hover and palette", () => {
     open(payloadOf("geometry.points"))
     hover([{ kind: "shape", id: "0", layer: "dialog" }])
     const card = screen.getByTestId("map-hover")
-    expect(card).toHaveTextContent("Alder")
+    expect(card).toHaveTextContent("Elm")
     expect(card).toHaveTextContent("MW")
   })
 

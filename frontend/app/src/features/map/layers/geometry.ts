@@ -14,6 +14,7 @@ import {
   lineWidths,
   nameOf,
   numberProp,
+  rampStops,
   visibleUnit,
   type Feature,
   type GeometryPayload,
@@ -23,6 +24,7 @@ import { parseColor } from "@/lib/registry/colour"
 import { chartLoad } from "./chart-query"
 import type { BuiltLayer, LayerType } from "./contract"
 import { emptyScene, geoWindow, hoverValue, legendScale } from "./geo-parts"
+import { ramp } from "./grid"
 import type { LayerLegend, LegendItem } from "./presentation"
 import { fileSource } from "./source"
 
@@ -40,9 +42,13 @@ const filters = z.record(
 
 export const geometryQuery = z.strictObject({
   bands: z.union([z.number(), z.array(z.number())]).nullish(),
+  bin: z.number().nullish(),
+  bin_below: z.number().nullish(),
+  carriers: z.boolean().nullish(),
   category: z.string().nullish(),
   credit: z.string().nullish(),
   filters: filters.optional(),
+  floor: z.number().nullish(),
   join: z
     .strictObject({
       aggregate: z.enum(["sum", "mean", "first"]),
@@ -55,6 +61,8 @@ export const geometryQuery = z.strictObject({
     .nullish(),
   lat: z.string().nullish(),
   lon: z.string().nullish(),
+  notes: z.array(z.string()).optional(),
+  ramp,
   range: z.tuple([z.number(), z.number()]).nullish(),
   title: z.string().nullish(),
   unit: z.string().nullish(),
@@ -83,7 +91,8 @@ function buildGeometry(
   const present = values.filter((v): v is number => v !== null)
   const [west, south, east, north] = data.bbox
   const bounds: Bounds = { west, south, east, north }
-  const dimension = data.category ?? TOTAL
+  // Categories that are fuels or technologies take the carriers' colours and names.
+  const dimension = data.category ? (query.carriers ? "carrier" : data.category) : TOTAL
   const categoryOf = (feature: Feature): string | null =>
     data.category ? String(feature.properties?.[data.category] ?? "") : null
   const item = (category: string): LegendItem => ({
@@ -107,6 +116,7 @@ function buildGeometry(
         unit,
         bands: query.bands,
         range: query.range,
+        ramp: rampStops(query.ramp, palette.theme),
       })
       const colorOf = scale.colorOf
       const fillOf = (value: number | null) => {

@@ -2,7 +2,8 @@
  * The one token source charts are styled from (`chart-tokens.json`): carrier
  * colours and names from the PyPSA-Eur style, and per theme the categorical
  * palette (networks and every non-carrier dimension), the sequential and
- * diverging ramps a heatmap reads, and the ink/muted chrome.
+ * diverging ramps a heatmap reads, the named ramps an input map picks by
+ * `ramp`, and the ink/muted chrome.
  *
  * Categorical slots 9-12 are overflow colours, not validated as a 12-set for
  * colour-blind contrast; prefer 8 series or fewer.
@@ -32,7 +33,11 @@ export interface ChartTheme {
   pale: string
   /** One hue per energy sector, for the sector chrome. */
   sectors: Record<SectorName, string>
+  /** Five stops, light to strong, per named ramp; the backend's `Ramp` names the same keys. */
+  ramps: Record<RampName, string[]>
 }
+
+export type RampName = keyof typeof tokens.light.ramps
 
 export type SectorName =
   | "Power"

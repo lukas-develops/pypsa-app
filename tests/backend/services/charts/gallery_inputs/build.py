@@ -41,6 +41,20 @@ LINES = [
     ("L3", 2400.0, [[9.5, 51.5], [8.2, 49.2]]),
     ("L4", 600.0, [[10.0, 48.2], [11.2, 49.4], [11.0, 52.2]]),
 ]
+# A fleet in powerplantmatching's columns: a few large units, many small ones.
+FLEET_LARGE = [
+    ("Nordhafen", "Natural Gas", 820.0, 53.5, 10.0),
+    ("Weisweiler", "Lignite", 1060.0, 50.8, 6.3),
+    ("Mehrum", "Hard Coal", 690.0, 52.3, 10.1),
+    ("Isar", "Nuclear", 1410.0, 48.6, 12.3),
+    ("Rheinfelden", "Hydro", 110.0, 47.6, 7.8),
+    ("Leuna", "Natural Gas", 160.0, 51.3, 12.0),
+]
+FLEET_SMALL = {
+    "Solar": (260, 0.05, 6.0),
+    "Wind": (120, 2.0, 40.0),
+    "Bioenergy": (60, 0.2, 8.0),
+}
 CELLS_TIF_SIZE = 24
 CELLS_TIF_PIXEL_M = 30_000
 CELLS_TIF_NODATA = 255
@@ -156,6 +170,22 @@ def build(out: Path = HERE) -> None:
         writer = csv.writer(f, lineterminator="\n")
         writer.writerow(["name", "lon", "lat", "kind", "mw", "region"])
         writer.writerows(PLANTS)
+    rng = np.random.default_rng(7)
+    with (out / "fleet.csv").open("w", newline="") as f:
+        writer = csv.writer(f, lineterminator="\n")
+        writer.writerow(["Name", "Fueltype", "Capacity", "lat", "lon"])
+        writer.writerows(FLEET_LARGE)
+        for fuel, (count, low, high) in FLEET_SMALL.items():
+            for k in range(count):
+                writer.writerow(
+                    [
+                        f"{fuel} {k}",
+                        fuel,
+                        round(float(rng.uniform(low, high)), 2),
+                        round(float(rng.uniform(47.5, 54.5)), 3),
+                        round(float(rng.uniform(6.0, 14.5)), 3),
+                    ]
+                )
     # Two days of hours in panels of different measures: a flow and a price.
     with (out / "hours.csv").open("w", newline="") as f:
         writer = csv.writer(f, lineterminator="\n")

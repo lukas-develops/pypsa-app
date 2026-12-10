@@ -1,0 +1,2666 @@
+{
+ "carriers": {},
+ "credit": null,
+ "data": {
+  "bbox": [
+   6.028,
+   47.505,
+   14.476,
+   54.496
+  ],
+  "category": "Fueltype",
+  "context": null,
+  "features": [
+   {
+    "geometry": {
+     "coordinates": [
+      12.3,
+      48.6
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 1410.0,
+     "Fueltype": "Nuclear",
+     "name": null
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      6.3,
+      50.8
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 1060.0,
+     "Fueltype": "Lignite",
+     "name": null
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      10.0,
+      53.5
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 820.0,
+     "Fueltype": "Natural Gas",
+     "name": null
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      10.1,
+      52.3
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 690.0,
+     "Fueltype": "Hard Coal",
+     "name": null
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      12.0,
+      51.3
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 160.0,
+     "Fueltype": "Natural Gas",
+     "name": null
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      6.51692,
+      51.53042
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 152.21,
+     "Fueltype": "Wind",
+     "name": "5 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      7.52234,
+      50.64336
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 116.23,
+     "Fueltype": "Wind",
+     "name": "4 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      7.8,
+      47.6
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 110.0,
+     "Fueltype": "Hydro",
+     "name": null
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      9.81108,
+      50.81989
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 93.57,
+     "Fueltype": "Wind",
+     "name": "3 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      10.321,
+      48.41518
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 92.16,
+     "Fueltype": "Wind",
+     "name": "5 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      8.32067,
+      47.69859
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 91.27,
+     "Fueltype": "Wind",
+     "name": "4 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      7.45407,
+      47.60725
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 86.16,
+     "Fueltype": "Wind",
+     "name": "3 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      6.47145,
+      53.69391
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 82.36,
+     "Fueltype": "Wind",
+     "name": "5 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      7.38482,
+      48.1364
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 76.52,
+     "Fueltype": "Wind",
+     "name": "3 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      6.61198,
+      48.27158
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 76.02,
+     "Fueltype": "Wind",
+     "name": "3 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      11.31006,
+      49.68472
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 74.57,
+     "Fueltype": "Wind",
+     "name": "4 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      13.88163,
+      50.23313
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 74.13,
+     "Fueltype": "Wind",
+     "name": "3 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      12.68817,
+      49.55576
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 74.03,
+     "Fueltype": "Wind",
+     "name": "3 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      8.54883,
+      52.53133
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 68.9,
+     "Fueltype": "Wind",
+     "name": "3 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      13.52289,
+      48.48848
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 65.47,
+     "Fueltype": "Wind",
+     "name": "2 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      7.21967,
+      52.55324
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 56.73,
+     "Fueltype": "Wind",
+     "name": "2 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      7.61939,
+      49.28057
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 54.23,
+     "Fueltype": "Wind",
+     "name": "2 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      9.41171,
+      51.18844
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 54.11,
+     "Fueltype": "Wind",
+     "name": "2 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      11.55845,
+      51.48075
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 52.22,
+     "Fueltype": "Wind",
+     "name": "3 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      13.51941,
+      51.39889
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 52.17,
+     "Fueltype": "Wind",
+     "name": "2 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      10.63953,
+      52.57005
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 52.01,
+     "Fueltype": "Wind",
+     "name": "2 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      10.46758,
+      47.75679
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 49.7,
+     "Fueltype": "Wind",
+     "name": "2 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      10.74426,
+      53.16182
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 48.58,
+     "Fueltype": "Wind",
+     "name": "2 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      9.63248,
+      52.56963
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 46.21,
+     "Fueltype": "Wind",
+     "name": "2 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      14.2938,
+      48.78697
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 44.28,
+     "Fueltype": "Wind",
+     "name": "2 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      11.44655,
+      53.69801
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 43.8,
+     "Fueltype": "Wind",
+     "name": "2 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      13.72607,
+      49.60025
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 43.35,
+     "Fueltype": "Wind",
+     "name": "2 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      12.02776,
+      48.71741
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 43.24,
+     "Fueltype": "Wind",
+     "name": "2 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      7.13878,
+      54.15815
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 43.19,
+     "Fueltype": "Wind",
+     "name": "2 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      13.559,
+      54.365
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 38.57,
+     "Fueltype": "Wind",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      14.454,
+      47.71
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 38.02,
+     "Fueltype": "Wind",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      6.65989,
+      52.51645
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 37.76,
+     "Fueltype": "Wind",
+     "name": "2 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      13.62056,
+      53.49581
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 37.67,
+     "Fueltype": "Wind",
+     "name": "3 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      9.38511,
+      53.47615
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 37.51,
+     "Fueltype": "Wind",
+     "name": "3 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      8.83,
+      49.848
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 36.31,
+     "Fueltype": "Wind",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      14.42039,
+      53.71517
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 35.11,
+     "Fueltype": "Wind",
+     "name": "2 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      11.7517,
+      48.19921
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 34.77,
+     "Fueltype": "Wind",
+     "name": "2 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      8.795,
+      54.056
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 33.25,
+     "Fueltype": "Wind",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      10.41,
+      51.985
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 33.05,
+     "Fueltype": "Wind",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      8.32882,
+      53.87251
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 32.43,
+     "Fueltype": "Wind",
+     "name": "2 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      12.71251,
+      51.45036
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 32.04,
+     "Fueltype": "Solar",
+     "name": "12 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      9.37951,
+      52.52702
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 30.45,
+     "Fueltype": "Solar",
+     "name": "7 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      6.79735,
+      49.72763
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 30.05,
+     "Fueltype": "Wind",
+     "name": "2 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      14.476,
+      52.25
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 30.01,
+     "Fueltype": "Wind",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      6.66726,
+      52.62173
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 29.61,
+     "Fueltype": "Solar",
+     "name": "7 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      7.68717,
+      51.17438
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 29.51,
+     "Fueltype": "Wind",
+     "name": "2 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      8.259,
+      48.879
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 29.19,
+     "Fueltype": "Wind",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      6.28087,
+      47.76309
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 29.12,
+     "Fueltype": "Wind",
+     "name": "2 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      14.27781,
+      51.66143
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 29.02,
+     "Fueltype": "Wind",
+     "name": "3 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      6.3845,
+      53.6976
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 28.05,
+     "Fueltype": "Solar",
+     "name": "7 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      9.393,
+      49.527
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 27.25,
+     "Fueltype": "Wind",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      10.80855,
+      50.66528
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 26.9,
+     "Fueltype": "Wind",
+     "name": "2 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      8.51784,
+      51.04744
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 24.1,
+     "Fueltype": "Wind",
+     "name": "2 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      9.163,
+      47.541
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 23.65,
+     "Fueltype": "Wind",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      12.30459,
+      50.3589
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 23.41,
+     "Fueltype": "Solar",
+     "name": "10 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      13.283,
+      52.706
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 22.87,
+     "Fueltype": "Wind",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      7.36611,
+      48.50556
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 19.6,
+     "Fueltype": "Solar",
+     "name": "6 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      12.4412,
+      49.64733
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 19.35,
+     "Fueltype": "Solar",
+     "name": "5 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      13.6037,
+      53.40522
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 18.89,
+     "Fueltype": "Solar",
+     "name": "5 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      13.80747,
+      48.61859
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 18.25,
+     "Fueltype": "Solar",
+     "name": "7 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      11.54243,
+      51.74682
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 17.83,
+     "Fueltype": "Solar",
+     "name": "5 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      12.431,
+      50.123
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 17.42,
+     "Fueltype": "Wind",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      7.34313,
+      53.47829
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 17.25,
+     "Fueltype": "Solar",
+     "name": "6 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      9.61012,
+      49.56679
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 17.08,
+     "Fueltype": "Solar",
+     "name": "5 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      9.49603,
+      48.60596
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 16.93,
+     "Fueltype": "Solar",
+     "name": "6 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      7.59751,
+      52.29104
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 16.39,
+     "Fueltype": "Solar",
+     "name": "5 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      9.71585,
+      48.62372
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 16.23,
+     "Fueltype": "Bioenergy",
+     "name": "3 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      8.721,
+      53.52648
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 15.65,
+     "Fueltype": "Bioenergy",
+     "name": "3 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      9.49444,
+      53.58628
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 15.59,
+     "Fueltype": "Solar",
+     "name": "5 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      10.55791,
+      51.90764
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 15.17,
+     "Fueltype": "Solar",
+     "name": "4 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      11.49949,
+      52.21155
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 14.9,
+     "Fueltype": "Solar",
+     "name": "5 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      6.281,
+      54.066
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 14.6,
+     "Fueltype": "Wind",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      10.46988,
+      48.59261
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 13.91,
+     "Fueltype": "Solar",
+     "name": "5 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      12.50365,
+      53.55761
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 13.9,
+     "Fueltype": "Solar",
+     "name": "5 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      8.59507,
+      53.40008
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 13.67,
+     "Fueltype": "Solar",
+     "name": "4 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      7.56679,
+      51.65259
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 13.61,
+     "Fueltype": "Solar",
+     "name": "4 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      11.70212,
+      53.37932
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 13.47,
+     "Fueltype": "Solar",
+     "name": "6 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      7.72657,
+      54.17339
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 13.26,
+     "Fueltype": "Solar",
+     "name": "3 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      13.60108,
+      53.65985
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 13.0,
+     "Fueltype": "Bioenergy",
+     "name": "2 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      12.67309,
+      48.47235
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 12.84,
+     "Fueltype": "Solar",
+     "name": "4 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      8.77757,
+      52.68045
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 12.76,
+     "Fueltype": "Solar",
+     "name": "5 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      14.014,
+      50.671
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 12.11,
+     "Fueltype": "Wind",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      6.24561,
+      50.47253
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 11.96,
+     "Fueltype": "Solar",
+     "name": "4 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      10.40727,
+      53.31345
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 11.7,
+     "Fueltype": "Solar",
+     "name": "4 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      7.33543,
+      49.38594
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 11.53,
+     "Fueltype": "Solar",
+     "name": "5 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      13.56746,
+      50.4894
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 11.36,
+     "Fueltype": "Solar",
+     "name": "4 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      9.46266,
+      51.6455
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 11.32,
+     "Fueltype": "Solar",
+     "name": "4 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      11.25109,
+      48.33737
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 11.31,
+     "Fueltype": "Solar",
+     "name": "3 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      12.50663,
+      50.52515
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 11.27,
+     "Fueltype": "Bioenergy",
+     "name": "2 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      6.53702,
+      49.53617
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 11.07,
+     "Fueltype": "Solar",
+     "name": "5 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      13.78579,
+      54.26841
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 10.74,
+     "Fueltype": "Solar",
+     "name": "3 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      13.44415,
+      49.73212
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 10.66,
+     "Fueltype": "Solar",
+     "name": "5 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      14.1427,
+      51.58528
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 10.52,
+     "Fueltype": "Solar",
+     "name": "4 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      11.62689,
+      50.61021
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 10.37,
+     "Fueltype": "Solar",
+     "name": "4 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      6.48951,
+      51.26282
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 10.15,
+     "Fueltype": "Solar",
+     "name": "6 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      11.37684,
+      52.39939
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 10.13,
+     "Fueltype": "Bioenergy",
+     "name": "2 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      6.39088,
+      54.35684
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 9.76,
+     "Fueltype": "Bioenergy",
+     "name": "2 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      11.73071,
+      51.53649
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 9.4,
+     "Fueltype": "Bioenergy",
+     "name": "2 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      9.20595,
+      53.85458
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 9.21,
+     "Fueltype": "Bioenergy",
+     "name": "2 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      7.66642,
+      50.34037
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 8.87,
+     "Fueltype": "Solar",
+     "name": "6 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      14.2282,
+      51.46587
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 8.85,
+     "Fueltype": "Bioenergy",
+     "name": "2 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      8.6588,
+      54.19813
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 8.77,
+     "Fueltype": "Bioenergy",
+     "name": "2 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      8.18101,
+      50.25219
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 8.58,
+     "Fueltype": "Solar",
+     "name": "3 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      9.34171,
+      50.54453
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 8.34,
+     "Fueltype": "Solar",
+     "name": "2 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      6.44905,
+      51.62301
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 8.23,
+     "Fueltype": "Bioenergy",
+     "name": "2 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      10.45423,
+      52.38662
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 7.99,
+     "Fueltype": "Solar",
+     "name": "3 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      6.507,
+      52.846
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 7.71,
+     "Fueltype": "Bioenergy",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      14.206,
+      48.47
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 7.69,
+     "Fueltype": "Bioenergy",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      7.757,
+      48.094
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 7.43,
+     "Fueltype": "Bioenergy",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      8.70428,
+      52.1973
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 7.36,
+     "Fueltype": "Bioenergy",
+     "name": "2 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      6.076,
+      48.801
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 7.34,
+     "Fueltype": "Bioenergy",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      10.3952,
+      50.48641
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 7.03,
+     "Fueltype": "Solar",
+     "name": "4 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      12.018,
+      49.784
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 6.99,
+     "Fueltype": "Bioenergy",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      12.903,
+      52.352
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 6.91,
+     "Fueltype": "Wind",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      10.326,
+      51.766
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 6.81,
+     "Fueltype": "Bioenergy",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      13.6575,
+      51.8885
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 6.76,
+     "Fueltype": "Bioenergy",
+     "name": "2 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      6.81065,
+      48.37916
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 6.65,
+     "Fueltype": "Solar",
+     "name": "2 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      11.16388,
+      54.24439
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 6.53,
+     "Fueltype": "Solar",
+     "name": "3 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      10.057,
+      48.627
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 6.45,
+     "Fueltype": "Bioenergy",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      14.19655,
+      48.63069
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 6.24,
+     "Fueltype": "Solar",
+     "name": "2 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      8.41843,
+      49.54613
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 6.17,
+     "Fueltype": "Solar",
+     "name": "4 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      8.6709,
+      47.67316
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 6.03,
+     "Fueltype": "Solar",
+     "name": "3 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      13.7046,
+      51.30257
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 6.0,
+     "Fueltype": "Solar",
+     "name": "2 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      6.64,
+      49.932
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 5.94,
+     "Fueltype": "Bioenergy",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      6.781,
+      47.799
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 5.92,
+     "Fueltype": "Bioenergy",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      11.13818,
+      47.91783
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 5.85,
+     "Fueltype": "Solar",
+     "name": "2 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      9.77443,
+      54.17839
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 5.75,
+     "Fueltype": "Solar",
+     "name": "2 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      14.226,
+      53.919
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 5.68,
+     "Fueltype": "Bioenergy",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      9.30868,
+      47.87186
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 5.56,
+     "Fueltype": "Solar",
+     "name": "2 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      7.456,
+      47.991
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 5.53,
+     "Fueltype": "Solar",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      10.06102,
+      47.93773
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 5.42,
+     "Fueltype": "Solar",
+     "name": "2 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      11.399,
+      53.071
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 5.39,
+     "Fueltype": "Bioenergy",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      11.631,
+      48.087
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 5.33,
+     "Fueltype": "Bioenergy",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      14.413,
+      53.906
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 4.99,
+     "Fueltype": "Solar",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      10.59784,
+      54.26365
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 4.8,
+     "Fueltype": "Solar",
+     "name": "2 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      9.799,
+      51.82
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 4.69,
+     "Fueltype": "Bioenergy",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      11.527,
+      50.605
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 4.53,
+     "Fueltype": "Bioenergy",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      13.968,
+      52.531
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 4.46,
+     "Fueltype": "Bioenergy",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      14.146,
+      47.608
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 4.38,
+     "Fueltype": "Solar",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      8.6263,
+      48.80552
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 4.33,
+     "Fueltype": "Solar",
+     "name": "2 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      13.07254,
+      52.33503
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 4.3,
+     "Fueltype": "Solar",
+     "name": "3 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      10.287,
+      47.852
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 4.1,
+     "Fueltype": "Bioenergy",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      8.058,
+      49.468
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 4.05,
+     "Fueltype": "Bioenergy",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      10.8601,
+      49.80845
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 4.01,
+     "Fueltype": "Solar",
+     "name": "2 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      9.108,
+      50.392
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 3.84,
+     "Fueltype": "Bioenergy",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      10.951,
+      50.192
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 3.63,
+     "Fueltype": "Bioenergy",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      12.69825,
+      54.45545
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 3.55,
+     "Fueltype": "Solar",
+     "name": "2 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      12.814,
+      47.778
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 3.47,
+     "Fueltype": "Solar",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      7.076,
+      49.791
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 3.04,
+     "Fueltype": "Bioenergy",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      12.183,
+      48.193
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 3.0,
+     "Fueltype": "Bioenergy",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      14.233,
+      50.672
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 2.84,
+     "Fueltype": "Solar",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      8.31033,
+      50.77068
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 2.53,
+     "Fueltype": "Bioenergy",
+     "name": "2 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      13.752,
+      54.496
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 2.42,
+     "Fueltype": "Bioenergy",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      13.055,
+      47.526
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 2.25,
+     "Fueltype": "Solar",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      8.721,
+      51.392
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 2.24,
+     "Fueltype": "Bioenergy",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      9.295,
+      47.505
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 2.2,
+     "Fueltype": "Bioenergy",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      14.092,
+      49.401
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 2.07,
+     "Fueltype": "Solar",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      9.945,
+      52.581
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 1.96,
+     "Fueltype": "Bioenergy",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      12.723,
+      47.928
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 1.77,
+     "Fueltype": "Bioenergy",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      6.219,
+      54.232
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 1.74,
+     "Fueltype": "Solar",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      8.283,
+      54.075
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 1.64,
+     "Fueltype": "Solar",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      8.405,
+      51.189
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 1.63,
+     "Fueltype": "Solar",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      14.464,
+      50.189
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 1.27,
+     "Fueltype": "Bioenergy",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      10.079,
+      53.7
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 1.2,
+     "Fueltype": "Bioenergy",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      6.56,
+      53.004
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 0.88,
+     "Fueltype": "Bioenergy",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      14.44,
+      52.823
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 0.87,
+     "Fueltype": "Solar",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      12.63256,
+      52.61128
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 0.71,
+     "Fueltype": "Solar",
+     "name": "2 units summed"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      13.629,
+      49.157
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "Capacity": 0.56,
+     "Fueltype": "Bioenergy",
+     "name": "1 units summed"
+    },
+    "type": "Feature"
+   }
+  ],
+  "geometry": "point",
+  "key": "d35a44c5b185efba",
+  "kind": "geometry",
+  "name": "Power plants",
+  "simplified": null,
+  "value": "Capacity"
+ },
+ "definition": {
+  "files": [
+   "fleet.csv"
+  ],
+  "form": "points",
+  "query": {
+   "bands": null,
+   "bin": 1.0,
+   "bin_below": 100.0,
+   "carriers": true,
+   "category": "Fueltype",
+   "credit": null,
+   "filters": {},
+   "floor": 0.5,
+   "join": null,
+   "lat": null,
+   "lon": null,
+   "range": null,
+   "title": "Power plants",
+   "unit": "MW",
+   "value": "Capacity",
+   "window": null,
+   "wkt": null
+  },
+  "source": "geometry"
+ },
+ "directive": "::chart{source=\"geometry\" form=\"points\" files='[\"fleet.csv\"]' query='{\"title\":\"Power plants\",\"unit\":\"MW\",\"value\":\"Capacity\",\"category\":\"Fueltype\",\"carriers\":true,\"bin\":1.0,\"bin_below\":100.0,\"floor\":0.5}'}",
+ "lint": {
+  "facet": null,
+  "notes": [
+   "173 points in view, 7,915 MW in all",
+   "440 points under 100 MW summed into 167 cells of 1\u00b0"
+  ],
+  "panels": 1,
+  "points": 173,
+  "series": null,
+  "series_count": 8,
+  "unit": "MW",
+  "x": null
+ },
+ "networks": [],
+ "notes": [
+  "173 points in view, 7,915 MW in all",
+  "440 points under 100 MW summed into 167 cells of 1\u00b0"
+ ],
+ "ordinal": false,
+ "reference": null,
+ "title": "Power plants",
+ "unit": "MW"
+}

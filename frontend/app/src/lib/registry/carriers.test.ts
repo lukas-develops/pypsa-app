@@ -162,6 +162,11 @@ describe("CARRIER_ALIASES", () => {
       for (const node of data.nodes) ids.add(node.id)
     } else if (data.kind === "geo") {
       for (const pie of data.pies) for (const slice of pie.slices) ids.add(slice.carrier)
+    } else if (data.kind === "geometry" && data.category) {
+      const query = chart.definition.source === "geometry" ? chart.definition.query : null
+      if (query?.carriers)
+        for (const feature of data.features as { properties?: Record<string, unknown> }[])
+          ids.add(String(feature.properties?.[data.category] ?? ""))
     }
     return [...ids]
   }

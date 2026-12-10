@@ -4025,6 +4025,21 @@ export interface components {
              */
             bands?: number | number[] | null;
             /**
+             * Bin
+             * @description Sum points per cell of this many degrees, per category.
+             */
+            bin?: number | null;
+            /**
+             * Bin Below
+             * @description With bin, sum only points whose value is below this; the others stay single.
+             */
+            bin_below?: number | null;
+            /**
+             * Carriers
+             * @description Colour and name the categories as energy carriers.
+             */
+            carriers?: boolean | null;
+            /**
              * Category
              * @description The property that splits points into series.
              */
@@ -4041,6 +4056,11 @@ export interface components {
             filters?: {
                 [key: string]: string | number | (string | number)[];
             };
+            /**
+             * Floor
+             * @description Leave out points whose value (summed, with bin) is below this.
+             */
+            floor?: number | null;
             /** @description A table joined on. */
             join?: components["schemas"]["Join"] | null;
             /**
@@ -4053,6 +4073,16 @@ export interface components {
              * @description The CSV longitude column.
              */
             lon?: string | null;
+            /**
+             * Notes
+             * @description Sentences shown under the figure, after the computed ones.
+             */
+            notes?: string[];
+            /**
+             * Ramp
+             * @description A named colour ramp. Defaults to viridis, or red-blue across 0.
+             */
+            ramp?: ("onwind" | "offwind" | "solar" | "solarHsat" | "price" | "population" | "heatDensity" | "temperature") | null;
             /**
              * Range
              * @description Pin the colour scale to [min, max].
@@ -4292,6 +4322,16 @@ export interface components {
              */
             credit?: string | null;
             /**
+             * Notes
+             * @description Sentences shown under the figure, after the computed ones.
+             */
+            notes?: string[];
+            /**
+             * Ramp
+             * @description A named colour ramp. Defaults to viridis, or red-blue across 0.
+             */
+            ramp?: ("onwind" | "offwind" | "solar" | "solarHsat" | "price" | "population" | "heatDensity" | "temperature") | null;
+            /**
              * Range
              * @description Pin the colour scale to [min, max].
              */
@@ -4306,6 +4346,11 @@ export interface components {
             reduce?: {
                 [key: string]: ("mean" | "sum" | "first") | number | string;
             };
+            /**
+             * Scale
+             * @description Multiply every value, e.g. 100 to draw a share in percent.
+             */
+            scale?: number | null;
             /**
              * Title
              * @description Replaces the default title.
@@ -6689,6 +6734,11 @@ export interface components {
             filters?: {
                 [key: string]: string | number | (string | number)[];
             };
+            /**
+             * Notes
+             * @description Sentences shown under the figure, after the computed ones.
+             */
+            notes?: string[];
             /**
              * Reduce
              * @description Per remaining NetCDF dimension: mean, sum, first, a position or a label.

@@ -1,16 +1,19 @@
 /** Vector input files: polygons as a choropleth or outline, points as scatter, lines as polylines, over a map frame. */
 import type { LinesSeriesOption, MapSeriesOption, ScatterSeriesOption, SeriesOption } from "echarts"
-import { radiusFor } from "@/components/map"
+import { legendReferences, radiusFor } from "@/components/map"
+import type { ChartTheme } from "@/lib/registry/chart-tokens"
+import { formatQuantity } from "../format"
 import {
   PIE_MAX_RADIUS_PX,
   POINT_MIN_RADIUS_PX,
+  frameHeight,
   lineWidths,
   nameOf,
   numberProp,
+  rampStops,
   visibleUnit,
   type Feature,
 } from "../geo-style"
-import { clampHeight } from "./axes"
 import { houseLegend } from "./legend"
 import {
   boundingCoords,
@@ -20,12 +23,14 @@ import {
   layoutBox,
   valueScale,
 } from "./maps"
-import { applyTheme, INK } from "./theme"
+import { applyTheme, CHART_FONT, FONT, INK } from "./theme"
 import { escapeHtml, formatValue, itemTooltip, numberAt } from "./tooltip"
 import type { Compiled, Compiler, GeometryData } from "./types"
 
-const HEIGHT = 480
 const POINT_PX = 8
+const KEY_GAP_PX = 10
+const KEY_LABEL_PX = 14
+const KEY_PAD_PX = 5
 /** Above this many points an ink rim on each turns the map dark; they get a hairline in the card's ground instead. */
 const DENSE_POINTS = 300
 const DENSE_RIM_PX = 0.5
@@ -64,6 +69,47 @@ function linesOf(feature: Feature): Pt[][] {
 
 const unitOf = (payload: { unit?: string | null }) => visibleUnit(payload.unit)
 
+/** The size key: reference circles side by side, each with its amount under it, in the bottom-right corner. */
+function sizeKey(
+  circles: { value: number; diameter: number }[],
+  unit: string | undefined,
+  theme: ChartTheme,
+): { graphic: Record<string, unknown>; width: number; height: number } {
+  const tallest = Math.max(...circles.map((c) => c.diameter))
+  const slots = circles.map((c) => Math.max(c.diameter, 48))
+  let x = 0
+  const children = circles.flatMap((circle, i) => {
+    const centre = x + slots[i]! / 2
+    x += slots[i]! + KEY_GAP_PX
+    return [
+      {
+        type: "circle",
+        shape: { cx: centre, cy: tallest - circle.diameter / 2, r: circle.diameter / 2 },
+        style: { fill: "transparent", stroke: theme.ink, lineWidth: INK.mark },
+      },
+      {
+        type: "text",
+        x: centre,
+        y: tallest + 3,
+        style: {
+          text: formatQuantity(circle.value, unit),
+          align: "center",
+          verticalAlign: "top",
+          fill: theme.ink,
+          fontFamily: CHART_FONT,
+          fontSize: FONT.amount,
+        },
+      },
+    ]
+  })
+  const width = x - KEY_GAP_PX
+  return {
+    graphic: { type: "group", right: KEY_PAD_PX, bottom: KEY_PAD_PX, silent: true, children },
+    width: width + 2 * KEY_PAD_PX,
+    height: tallest + KEY_LABEL_PX + 2 * KEY_PAD_PX,
+  }
+}
+
 export const compileGeometry: Compiler<"geometry"> = (payload, options) => {
   const { data, definition } = payload
   const { palette } = options
@@ -101,6 +147,7 @@ export const compileGeometry: Compiler<"geometry"> = (payload, options) => {
           unit,
           bands: query?.bands,
           range: query?.range,
+          ramp: rampStops(query?.ramp, palette.theme),
           theme: palette.theme,
         })
       : null
@@ -139,21 +186,35 @@ export const compileGeometry: Compiler<"geometry"> = (payload, options) => {
       else byCategory.set(key, [i])
     })
     const categories = data.category ? [...byCategory.keys()] : [TOTAL]
+    // Categories that are fuels or technologies take the carriers' colours and names.
+    const dimension = data.category ? (query?.carriers ? "carrier" : data.category) : TOTAL
     const dense = located.length > DENSE_POINTS
     const size = (value: unknown): number => {
       const v = Array.isArray(value) ? Number(value[2]) : 0
       if (!data.value || !(largest > 0)) return POINT_PX
       return 2 * Math.max(POINT_MIN_RADIUS_PX, radiusFor(Math.abs(v), largest, PIE_MAX_RADIUS_PX))
     }
+    const key =
+      data.value && largest > 0
+        ? sizeKey(
+            legendReferences(largest, PIE_MAX_RADIUS_PX, 0, 0).circles.map(({ value }) => ({
+              value,
+              diameter: size([0, 0, value]),
+            })),
+            unit,
+            palette.theme,
+          )
+        : null
     const legendBlock = data.category
       ? houseLegend(
           categories,
-          (c) => palette.nameFor(c, data.category!),
-          options.width,
+          (c) => palette.nameFor(c, dimension),
+          options.width - (key?.width ?? 0),
           palette.theme,
         )
       : undefined
-    reserve = legendBlock?.height ?? 0
+    reserve = Math.max(legendBlock?.height ?? 0, key?.height ?? 0)
+    if (key) extra.graphic = [key.graphic]
     const radius = values.reduce(
       (m, v) => Math.max(m, size([0, 0, v]) / 2),
       data.value && largest > 0 ? 0 : POINT_PX / 2,
@@ -165,7 +226,7 @@ export const compileGeometry: Compiler<"geometry"> = (payload, options) => {
       coordinateSystem: "geo",
       symbolSize: size,
       itemStyle: {
-        color: palette.colorFor(category, data.category ?? TOTAL),
+        color: palette.colorFor(category, dimension),
         ...(dense
           ? { borderColor: palette.theme.surface, borderWidth: DENSE_RIM_PX }
           : { borderColor: palette.theme.ink, borderWidth: INK.mark }),
@@ -183,6 +244,7 @@ export const compileGeometry: Compiler<"geometry"> = (payload, options) => {
     if (legendBlock?.legend)
       extra.legend = {
         ...legendBlock.legend,
+        right: key?.width ?? 0,
         backgroundColor: palette.theme.surface,
       }
   } else {
@@ -216,5 +278,10 @@ export const compileGeometry: Compiler<"geometry"> = (payload, options) => {
     { geo: geoComponent(data.bbox, frame, palette.theme, reserve, pad), ...extra, series },
     palette.theme,
   )
-  return { option, height: options.height ?? clampHeight(HEIGHT) + reserve, maps, basemap }
+  return {
+    option,
+    height: options.height ?? frameHeight(data.bbox, options.width) + reserve,
+    maps,
+    basemap,
+  }
 }

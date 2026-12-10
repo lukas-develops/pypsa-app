@@ -14,6 +14,36 @@
    {
     "geometry": {
      "coordinates": [
+      8.2,
+      49.2
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "kind": "gas",
+     "mw": 300.0,
+     "name": "Elm"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      10.5,
+      48.8
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "kind": "gas",
+     "mw": 210.0,
+     "name": "Heath"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
       7.0,
       52.0
      ],
@@ -44,15 +74,15 @@
    {
     "geometry": {
      "coordinates": [
-      11.0,
-      52.2
+      10.0,
+      48.2
      ],
      "type": "Point"
     },
     "properties": {
      "kind": "solar",
-     "mw": 45.0,
-     "name": "Cedar"
+     "mw": 75.0,
+     "name": "Fir"
     },
     "type": "Feature"
    },
@@ -74,36 +104,6 @@
    {
     "geometry": {
      "coordinates": [
-      8.2,
-      49.2
-     ],
-     "type": "Point"
-    },
-    "properties": {
-     "kind": "gas",
-     "mw": 300.0,
-     "name": "Elm"
-    },
-    "type": "Feature"
-   },
-   {
-    "geometry": {
-     "coordinates": [
-      10.0,
-      48.2
-     ],
-     "type": "Point"
-    },
-    "properties": {
-     "kind": "solar",
-     "mw": 75.0,
-     "name": "Fir"
-    },
-    "type": "Feature"
-   },
-   {
-    "geometry": {
-     "coordinates": [
       11.2,
       49.4
      ],
@@ -119,21 +119,21 @@
    {
     "geometry": {
      "coordinates": [
-      10.5,
-      48.8
+      11.0,
+      52.2
      ],
      "type": "Point"
     },
     "properties": {
-     "kind": "gas",
-     "mw": 210.0,
-     "name": "Heath"
+     "kind": "solar",
+     "mw": 45.0,
+     "name": "Cedar"
     },
     "type": "Feature"
    }
   ],
   "geometry": "point",
-  "key": "4e8c0506cf0db1bc",
+  "key": "fa29503490829da0",
   "kind": "geometry",
   "name": "mw",
   "simplified": null,
@@ -164,7 +164,9 @@
  "directive": "::chart{source=\"geometry\" form=\"points\" files='[\"points.geojson\"]' query='{\"unit\":\"MW\",\"value\":\"mw\",\"category\":\"kind\"}'}",
  "lint": {
   "facet": null,
-  "notes": [],
+  "notes": [
+   "8 points in view, 945 MW in all"
+  ],
   "panels": 1,
   "points": 8,
   "series": null,
@@ -173,7 +175,9 @@
   "x": null
  },
  "networks": [],
- "notes": [],
+ "notes": [
+  "8 points in view, 945 MW in all"
+ ],
  "ordinal": false,
  "reference": null,
  "title": "mw",

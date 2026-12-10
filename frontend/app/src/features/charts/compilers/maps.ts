@@ -7,7 +7,13 @@ import type {
 import type { ChartTheme } from "@/lib/registry/chart-tokens"
 import type { GeoJson } from "../basemaps"
 import { formatQuantity } from "../format"
-import { geoScale, type Bbox, type BandPiece, type ScaleLegend } from "../geo-style"
+import {
+  geoScale,
+  type Bbox,
+  type BandPiece,
+  type GeoScaleSpec,
+  type ScaleLegend,
+} from "../geo-style"
 import { quantityLabel } from "./labels"
 import { FONT, landStyle, textStyle } from "./theme"
 import type { Compiled } from "./types"
@@ -92,11 +98,7 @@ export function geoComponent(
   }
 }
 
-export interface ScaleSpec {
-  values: number[]
-  unit: string | null | undefined
-  bands?: number | number[] | null
-  range?: [number, number] | null
+export interface ScaleSpec extends GeoScaleSpec {
   theme: ChartTheme
   /** The value dimension of the series the scale colours. */
   dimension?: number

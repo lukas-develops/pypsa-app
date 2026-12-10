@@ -6,6 +6,7 @@ import {
   cellStep,
   formatLonLat,
   geoScale,
+  rampStops,
   visibleUnit,
   type GridPayload,
 } from "@/features/charts/geo-style"
@@ -21,6 +22,18 @@ const GRID_OPACITY = 0.8
 
 const bands = z.union([z.number(), z.array(z.number())]).nullish()
 const range = z.tuple([z.number(), z.number()]).nullish()
+export const ramp = z
+  .enum([
+    "onwind",
+    "offwind",
+    "solar",
+    "solarHsat",
+    "price",
+    "population",
+    "heatDensity",
+    "temperature",
+  ])
+  .nullish()
 
 export const gridQuery = z.strictObject({
   band: z.number().nullish(),
@@ -35,10 +48,13 @@ export const gridQuery = z.strictObject({
     )
     .nullish(),
   credit: z.string().nullish(),
+  notes: z.array(z.string()).optional(),
+  ramp,
   range,
   reduce: z
     .record(z.string(), z.union([z.enum(["mean", "sum", "first"]), z.number(), z.string()]))
     .optional(),
+  scale: z.number().nullish(),
   title: z.string().nullish(),
   unit: z.string().nullish(),
   variable: z.string().nullish(),
@@ -102,6 +118,7 @@ function buildGrid(
         unit,
         bands: query.bands,
         range: query.range,
+        ramp: rampStops(query.ramp, palette.theme),
       })
   const categoryAt = (value: number): LegendItem => {
     const item = items[Math.round(value)]

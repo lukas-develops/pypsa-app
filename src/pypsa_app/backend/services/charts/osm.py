@@ -80,6 +80,7 @@ _ZOOMS: tuple[tuple[float, int], ...] = ((15.0, 5), (6.0, 7), (0.0, 9))
 _MIN_ZOOM = 3
 _MAX_LAT = 85.0511
 _DECIMALS = 4
+_GRID = 10.0**-_DECIMALS
 # The card width the context is simplified for.
 _PIXELS = 704
 # A capacity map's window: the buses' extent with this share of it, at least
@@ -358,6 +359,17 @@ def _lat_of(y: float, zoom: int) -> float:
     return float(math.degrees(math.atan(math.sinh(merc))))
 
 
+def _merged(polygons: list[Any]) -> Any:
+    """The polygons' union on the output grid.
+
+    A tile's edge is computed once for its box and once for its geometry, and
+    the two differ in the last bit on some machines. On the grid both land on
+    the same point, so neighbouring tiles always join along their seam.
+    """
+    valid = shapely.make_valid(np.asarray(polygons, dtype=object))
+    return shapely.union_all(valid, grid_size=_GRID)
+
+
 def tiles_for(window: Window, zoom: int) -> list[tuple[int, int]]:
     """The `(x, y)` tiles covering `window` at `zoom`."""
     last = 2**zoom - 1
@@ -573,7 +585,7 @@ class _Collector:
         ]
         if not parts:
             return None
-        merged = shapely.union_all(shapely.make_valid(np.asarray(parts, dtype=object)))
+        merged = _merged(parts)
         tolerance = self._area_tolerance
         merged = shapely.simplify(merged, tolerance, preserve_topology=True)
         # a wooded region's edges are fractal: coarsen until the role fits its budget
@@ -604,7 +616,7 @@ class _Collector:
         if not parts:
             return []
         # union nodes the overlaps between tiles, line_merge joins the pieces
-        merged = shapely.line_merge(shapely.union_all(parts))
+        merged = shapely.line_merge(shapely.union_all(parts, grid_size=_GRID))
         merged = shapely.simplify(merged, self._tolerance, preserve_topology=False)
         lines: list[list[list[float]]] = []
         for part in shapely.get_parts(merged):
@@ -643,7 +655,7 @@ class _Collector:
         ]
         if not parts:
             return []
-        sea = shapely.union_all(shapely.make_valid(np.asarray(parts, dtype=object)))
+        sea = _merged(parts)
         w = self._window
         frame = shapely.box(w.west, w.south, w.east, w.north).exterior
         edge = shapely.boundary(sea).difference(frame.buffer(2 * self._tolerance))

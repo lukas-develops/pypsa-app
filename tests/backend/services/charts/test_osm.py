@@ -104,6 +104,24 @@ def test_a_tile_lands_in_lon_lat_inside_the_window_and_roles_merge() -> None:
     assert [p.name for p in wide.places] == ["Capital", "Port", "Mill"]
 
 
+def test_the_sea_of_stacked_tiles_joins_across_their_seams() -> None:
+    """Each tile has sea along its west: a column's strips are one polygon from
+    the window's south to its north, on any machine's arithmetic."""
+    context = context_for(SH, SyntheticTileStore())
+    assert context is not None
+    water = context.areas["water"]
+    assert water["type"] == "MultiPolygon"
+    strips = 0
+    for polygon in water["coordinates"]:
+        lats = [lat for _, lat in _points(polygon)]
+        if max(lats) - min(lats) < 0.2:  # a lake, or a strip the frame cut short
+            continue
+        strips += 1
+        assert min(lats) == SH.south
+        assert max(lats) == SH.north
+    assert strips >= 2
+
+
 def test_the_continent_keeps_rivers_and_country_borders_and_its_major_cities() -> None:
     context = context_for(EUROPE, SyntheticTileStore())
     assert context is not None

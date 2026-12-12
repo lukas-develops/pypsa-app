@@ -1,6 +1,6 @@
 ---
 id: market-resolution
-title: market-resolution — one region per country, as the day-ahead market clears
+title: market-resolution — one region per country, a national approximation of the zonal market
 family: markets-and-prices
 when_to_use:
 - a market run, a market analysis run, a market model

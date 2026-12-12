@@ -12,6 +12,8 @@ execution:
   value: 0
   note: level 0 is the country (NUTS0); 1 would be NUTS1 regions. A per-country dict
     under clustering.administrative.countries can give single countries another level.
+    The default is empty. If the reference sets entries there, set each one to 0, since
+    nested config merges and an empty dict leaves them in place.
 - kind: invocation
   note: 'no target changes. clustering.cluster_network.n_clusters stays an integer and
     is ignored in this mode. A country can still hold an AC and a DC bus where HVDC
@@ -30,13 +32,13 @@ success_metric:
 - name: one-ac-bus-per-country
   needs: prepared
   check: '(lambda s: s.drop(''GB'', errors=''ignore'').max() == 1 and s.get(''GB'',
-    1) <= 2)(n.buses[n.buses.carrier == ''AC''].groupby(''country'').size())'
+    2) == 2)(n.buses[n.buses.carrier == ''AC''].groupby(''country'').size())'
   expect: every country has one AC bus, GB two (London and the rest of Great Britain)
 ---
 
 ## What
 
-A market run here is the same model at the spatial resolution the day-ahead market clears at: one region per country. Lines inside a country disappear, so internal congestion no longer splits prices; the cross-border lines and links stay with their aggregated capacities. Switch `clustering.mode` to `administrative` with `clustering.administrative.level: 0`; everything else stays as the reference. Show the change with the regions map of the prepared network (one region per country) and the number of buses against the reference's.
+A market run here is the same model at national resolution, an approximation of the zonal day-ahead market with one region per country. GB is the exception and keeps two regions, London and the rest of Great Britain. Lines inside a country disappear, so internal congestion no longer splits prices (except on the London boundary); the cross-border lines and links stay with their aggregated capacities. Switch `clustering.mode` to `administrative` with `clustering.administrative.level: 0`; everything else stays as the reference. Show the change with the regions map of the prepared network and the number of buses against the reference's.
 
 ## Notes
 

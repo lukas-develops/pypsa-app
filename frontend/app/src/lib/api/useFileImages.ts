@@ -1,0 +1,67 @@
+/** Batch-resolve a document's project images to file-host links, re-minting a failed one once. */
+import { useCallback, useEffect, useRef, useState } from "react"
+import { fileHref, isLinkError, mintLinks, type LinkRequest } from "./project-files"
+
+const request = (path: string): LinkRequest => ({ path, as: "inline", at: "" })
+
+export interface FileImages {
+  /** Path to the URL to load it from; absent while the batch is in flight. */
+  srcs: Map<string, string>
+  /** For an `<img onError>`: the first failure of a path re-mints it, the next leaves it broken. */
+  onError: (path: string) => Promise<void>
+}
+
+export function useFileImages(projectId: string | undefined, paths: string[]): FileImages {
+  const [srcs, setSrcs] = useState<Map<string, string>>(new Map())
+  const requested = useRef(new Set<string>())
+  const reminted = useRef(new Set<string>())
+  // The 307 route re-authorizes on every load, so it is the answer where a mint has none.
+  const fallback = useCallback(
+    (path: string) => (projectId ? fileHref(projectId, path, { as: "inline" }) : path),
+    [projectId],
+  )
+
+  const resolve = useCallback(
+    async (batch: string[]) => {
+      if (!projectId || batch.length === 0) return
+      let answers: Awaited<ReturnType<typeof mintLinks>> = []
+      try {
+        answers = await mintLinks(projectId, batch.map(request))
+      } catch {
+        // Every path falls back to the 307 route below.
+      }
+      setSrcs((prev) => {
+        const next = new Map(prev)
+        batch.forEach((path, i) => {
+          const answer = answers[i]
+          next.set(path, answer && !isLinkError(answer) ? answer.url : fallback(path))
+        })
+        return next
+      })
+    },
+    [projectId, fallback],
+  )
+
+  const key = [...new Set(paths)].sort().join("\n")
+  useEffect(() => {
+    requested.current.clear()
+    reminted.current.clear()
+    setSrcs(new Map())
+  }, [projectId])
+  useEffect(() => {
+    const fresh = key ? key.split("\n").filter((p) => !requested.current.has(p)) : []
+    fresh.forEach((p) => requested.current.add(p))
+    void resolve(fresh)
+  }, [key, resolve])
+
+  const onError = useCallback(
+    async (path: string) => {
+      if (reminted.current.has(path)) return
+      reminted.current.add(path)
+      await resolve([path])
+    },
+    [resolve],
+  )
+
+  return { srcs, onError }
+}

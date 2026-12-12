@@ -1,7 +1,12 @@
 /** The data card's model: what kind a workdir path is and what state its file is in. */
 import { useMemo } from "react"
 import { useQueries } from "@tanstack/react-query"
-import { gated, useProjectNetworks, workdirDirQuery, workdirPollInterval } from "@/lib/api/queries"
+import {
+  gated,
+  useProjectNetworks,
+  projectFilesQuery,
+  workdirPollInterval,
+} from "@/lib/api/queries"
 import { isNotFound } from "@/lib/api/errors"
 import type { RunJob, WorkdirEntry } from "@/lib/api/types"
 
@@ -70,9 +75,10 @@ function stateOf(
 export function useDataFiles(
   projectId: string | undefined,
   paths: string[],
-  opts: { jobs: RunJob[]; live: boolean },
+  opts: { jobs: RunJob[]; live: boolean; runId: string },
 ): DataFile[] {
-  const { jobs, live } = opts
+  const { jobs, live, runId } = opts
+  const at = `run:${runId}`
   const producerOf = useMemo(() => {
     const map = new Map<string, RunJob>()
     for (const j of jobs) for (const path of j.outputs ?? []) map.set(path, j)
@@ -86,9 +92,9 @@ export function useDataFiles(
   const dirs = useMemo(() => [...new Set(paths.map(dirName))], [paths])
   const listings = useQueries({
     queries: dirs.map((dir) => ({
-      ...workdirDirQuery(projectId, dir),
+      ...projectFilesQuery(projectId, dir, at),
       refetchInterval: workdirPollInterval(live),
-      ...gated(workdirDirQuery(projectId, dir)),
+      ...gated(projectFilesQuery(projectId, dir, at)),
       // A directory no job has written yet answers 404, which reads as empty here.
       throwOnError: (error: Error, query: { state: { data: unknown } }) =>
         !isNotFound(error) && query.state.data === undefined,

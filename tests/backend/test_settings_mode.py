@@ -32,7 +32,6 @@ EXPECTED_SERVER_ONLY = {
     "session_ttl",
     "database_url",
     "db_reset_on_drift",
-    "base_url",
     "cors_origins",
     "projects_root",
     "max_upload_size_mb",
@@ -83,7 +82,6 @@ EXPECTED_SERVER_ONLY = {
 
 # Fields rejected under MODE=local, minus database_url, which is tested separately.
 NEWLY_SERVER_ONLY = [
-    "base_url",
     "cors_origins",
     "projects_root",
     "max_upload_size_mb",
@@ -96,7 +94,6 @@ NEWLY_SERVER_ONLY = [
 ]
 
 NEWLY_SERVER_ONLY_VALUES: dict[str, object] = {
-    "base_url": "http://example.com",
     "cors_origins": "http://example.com",
     "projects_root": "/tmp/projects",
     "max_upload_size_mb": 100,
@@ -505,3 +502,123 @@ def test_local_mode_accepts_the_llm_key_and_base_url() -> None:
 def test_tool_call_budget_has_a_floor() -> None:
     with pytest.raises(ValidationError):
         Settings(agent_tool_call_budget=0)
+
+
+# --- file host ---------------------------------------------------------------
+
+KEYS = [{"kid": "k1", "secret": "s1" * 8}, {"kid": "k2", "secret": "s2" * 8}]
+
+
+def test_file_host_fields_carry_valid_scopes() -> None:
+    for name in (
+        "base_url",
+        "app_port",
+        "file_host_url",
+        "file_host_port",
+        "file_host_keys",
+        "file_link_inline_ttl",
+        "file_link_download_ttl",
+        "file_host_code_hosts",
+        "file_host_data_hosts",
+    ):
+        assert FIELD_SCOPES[name] == "both", name
+
+
+def test_server_without_a_file_host_url_is_refused_naming_the_field() -> None:
+    kwargs = server_kwargs()
+    del kwargs["file_host_url"]
+    with pytest.raises(ValueError, match="FILE_HOST_URL"):
+        Settings(**kwargs)
+
+
+def test_server_without_keys_is_refused_naming_the_field() -> None:
+    kwargs = server_kwargs()
+    del kwargs["file_host_keys"]
+    with pytest.raises(ValueError, match="FILE_HOST_KEYS"):
+        Settings(**kwargs)
+
+
+def test_server_without_a_base_url_is_refused_naming_the_field() -> None:
+    kwargs = server_kwargs()
+    del kwargs["base_url"]
+    with pytest.raises(ValueError, match="BASE_URL"):
+        Settings(**kwargs)
+
+
+@pytest.mark.parametrize(
+    ("base_url", "file_host_url"),
+    [
+        ("https://app.pypsa.org", "https://files.pypsa.org"),
+        ("https://app.pypsa.org", "https://app.pypsa.org:8001"),
+        ("https://app.pypsa.org", "https://pypsa.org"),
+        ("https://app.example.co.uk", "https://files.example.co.uk"),
+    ],
+    ids=["sibling", "same-host-other-port", "apex", "multi-label-suffix"],
+)
+def test_file_host_on_the_apps_site_is_refused(
+    base_url: str, file_host_url: str
+) -> None:
+    with pytest.raises(ValueError, match="FILE_HOST_URL"):
+        Settings(**server_kwargs(base_url=base_url, file_host_url=file_host_url))
+
+
+@pytest.mark.parametrize(
+    ("base_url", "file_host_url"),
+    [
+        ("https://app.pypsa.org", "https://pypsa-usercontent.org"),
+        ("http://localhost:8000", "http://localhost:8001"),
+        ("http://localhost:8000", "http://127.0.0.1:8001"),
+    ],
+    ids=["other-domain", "loopback-pair", "loopback-names"],
+)
+def test_file_host_on_another_site_passes(base_url: str, file_host_url: str) -> None:
+    s = Settings(**server_kwargs(base_url=base_url, file_host_url=file_host_url))
+    assert s.file_host_port == 8001
+
+
+def test_local_wildcard_bind_without_a_file_host_url_is_refused() -> None:
+    with pytest.raises(ValueError, match="FILE_HOST_URL"):
+        Settings(bind_host="0.0.0.0")
+
+
+def test_local_loopback_bind_needs_no_file_host_url() -> None:
+    assert Settings(bind_host="127.0.0.1").file_host_url is None
+
+
+def test_local_file_host_port_follows_the_app_port() -> None:
+    assert Settings(app_port=9100).file_host_port == 9101
+    assert Settings(app_port=9100, file_host_port=9500).file_host_port == 9500
+
+
+def test_app_origins_server_is_the_base_url_origin() -> None:
+    s = Settings(**server_kwargs(base_url="https://app.pypsa.org/some/path"))
+    assert s.app_origins == ["https://app.pypsa.org"]
+
+
+def test_app_origins_local_lists_the_loopback_origins() -> None:
+    s = Settings(app_port=9100, base_url="https://me.example.org")
+    assert s.app_origins == [
+        "https://me.example.org",
+        "http://localhost:9100",
+        "http://127.0.0.1:9100",
+    ]
+
+
+def test_keyring_signs_with_the_first_key() -> None:
+    s = Settings(**server_kwargs(file_host_keys=KEYS))
+    ring = s.file_host_keyring
+    assert [k.kid for k in ring] == ["k1", "k2"]
+    assert ring[0].secret.get_secret_value() == "s1" * 8
+
+
+def test_local_mode_without_keys_gets_one_stable_random_key() -> None:
+    first = Settings().file_host_keyring
+    assert len(first) == 1
+    assert Settings().file_host_keyring[0].secret == first[0].secret
+
+
+def test_file_host_keys_parse_from_json_in_the_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("FILE_HOST_KEYS", '[{"kid": "e1", "secret": "abc"}]')
+    assert Settings().file_host_keyring[0].kid == "e1"

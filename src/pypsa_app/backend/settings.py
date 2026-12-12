@@ -6,8 +6,12 @@ and `.env`) on top. No setting is env-only by mode. Each field carries a `scope`
 (the modes that may set it) and an `editable` class (`boot`, `restart` or `live`).
 """
 
+import functools
+import ipaddress
+import json
 import logging
 import os
+import secrets
 import types
 import typing
 import urllib.parse
@@ -16,6 +20,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Literal, Self, cast
 
+import tldextract
 from platformdirs import user_data_dir
 from pydantic import (
     BaseModel,
@@ -146,6 +151,68 @@ DB_POOL_TIMEOUT = 30
 DB_POOL_RECYCLE = 3600
 
 
+class FileHostKey(BaseModel):
+    """One HMAC key of the file-host link signer, named by `kid` inside tokens."""
+
+    kid: str
+    secret: SecretStr
+
+
+FILE_HOST_DEFAULT_PORT = 8001
+FILE_HOST_DATA_HOSTS = (
+    "cdn.plot.ly",
+    # folium: Leaflet's marker icons, resolved at runtime beside leaflet.css.
+    "cdn.jsdelivr.net",
+    "tile.openstreetmap.org",
+    "*.tile.openstreetmap.org",
+    "*.basemaps.cartocdn.com",
+    "basemaps.cartocdn.com",
+)
+FILE_HOST_CODE_HOSTS = (
+    "cdnjs.cloudflare.com",
+    "cdn.jsdelivr.net",
+    "unpkg.com",
+    "cdn.plot.ly",
+    "cdn.bokeh.org",
+    "code.jquery.com",
+    "netdna.bootstrapcdn.com",
+    # pydeck: Bootstrap from maxcdn, plus a mapbox-gl.js it loads but never needs.
+    "maxcdn.bootstrapcdn.com",
+    "api.tiles.mapbox.com",
+)
+FILE_HOST_LOOPBACK_NAMES = frozenset({"localhost", "127.0.0.1", "::1"})
+
+# The bundled snapshot only, so the boot rule never touches the network.
+_registrable_domain = tldextract.TLDExtract(suffix_list_urls=())
+
+
+def _origin(url: str) -> str:
+    parts = urllib.parse.urlparse(url)
+    return f"{parts.scheme}://{parts.netloc}"
+
+
+def _is_loopback_host(host: str) -> bool:
+    return host in FILE_HOST_LOOPBACK_NAMES or host.endswith(".localhost")
+
+
+def _site_of(host: str) -> str:
+    """The registrable domain of `host`, the last label when no suffix is known."""
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        pass
+    else:
+        return host
+    parts = _registrable_domain(host)
+    return parts.top_domain_under_public_suffix or host.rsplit(".", 1)[-1]
+
+
+@functools.cache
+def _ephemeral_file_host_key() -> FileHostKey:
+    """Local mode's per-process key, so links die with the process."""
+    return FileHostKey(kid="local", secret=SecretStr(secrets.token_urlsafe(32)))
+
+
 class LlmPrice(BaseModel):
     """One model's price in the billing currency per million tokens.
 
@@ -227,12 +294,27 @@ class Settings(BaseSettings):
             "category": "Application",
         },
     )
-    base_url: str = Field(
-        default="http://localhost:5173",
-        description="Publicly accessible URL of the application",
+    base_url: str | None = Field(
+        default=None,
+        description=(
+            "Publicly accessible URL of the application. Required in server "
+            "mode, optional in local mode."
+        ),
         json_schema_extra={
-            "scope": "server",
-            "editable": "live",
+            "scope": "both",
+            "editable": "boot",
+            "category": "Application",
+        },
+    )
+    app_port: int | None = Field(
+        default=None,
+        description=(
+            "Port the CLI serves the app on, set by `--port`. Local mode "
+            "derives the allowed app origins and the file host port from it."
+        ),
+        json_schema_extra={
+            "scope": "both",
+            "editable": "boot",
             "category": "Application",
         },
     )
@@ -395,6 +477,93 @@ class Settings(BaseSettings):
         """Directory for short-lived per-request temp files such as exports."""
         return self.data_dir_path / "scratch"
 
+    # File host
+    file_host_url: str | None = Field(
+        default=None,
+        description=(
+            "Public URL of the file host, which serves project files from "
+            "its own site. Subdomains of its host carry one piece of content "
+            "each. Required in server mode, and must sit on another "
+            "registrable domain than BASE_URL."
+        ),
+        json_schema_extra={
+            "scope": "both",
+            "editable": "boot",
+            "category": "File host",
+        },
+    )
+    file_host_port: int | None = Field(
+        default=None,
+        description=(
+            "Port the file host listens on inside the api process. Defaults "
+            f"to {FILE_HOST_DEFAULT_PORT} in server mode and to the app port "
+            "plus one in local mode."
+        ),
+        json_schema_extra={
+            "scope": "both",
+            "editable": "boot",
+            "category": "File host",
+        },
+    )
+    file_host_keys: list[FileHostKey] = Field(
+        default_factory=list,
+        description=(
+            "Link signing keys as a JSON list of {kid, secret} objects. The "
+            "first key signs, all of them verify, so a rotation lists the new "
+            "key first. Required in server mode. Local mode without keys "
+            "signs with a random key per process."
+        ),
+        json_schema_extra={
+            "secret": True,
+            "scope": "both",
+            "editable": "boot",
+            "category": "File host",
+        },
+    )
+    file_link_inline_ttl: int = Field(
+        default=300,
+        ge=1,
+        description="Lifetime in seconds of inline and text file links",
+        json_schema_extra={
+            "scope": "both",
+            "editable": "restart",
+            "category": "File host",
+        },
+    )
+    file_link_download_ttl: int = Field(
+        default=3600,
+        ge=1,
+        description="Lifetime in seconds of download and zip file links",
+        json_schema_extra={
+            "scope": "both",
+            "editable": "restart",
+            "category": "File host",
+        },
+    )
+    file_host_code_hosts: list[str] = Field(
+        default_factory=lambda: list(FILE_HOST_CODE_HOSTS),
+        description=(
+            "Hosts a served HTML page may load scripts and styles from, as a JSON list"
+        ),
+        json_schema_extra={
+            "example": json.dumps(FILE_HOST_CODE_HOSTS),
+            "scope": "both",
+            "editable": "restart",
+            "category": "File host",
+        },
+    )
+    file_host_data_hosts: list[str] = Field(
+        default_factory=lambda: list(FILE_HOST_DATA_HOSTS),
+        description=(
+            "Hosts a served HTML page may fetch data and images from, as a JSON list"
+        ),
+        json_schema_extra={
+            "example": json.dumps(FILE_HOST_DATA_HOSTS),
+            "scope": "both",
+            "editable": "restart",
+            "category": "File host",
+        },
+    )
     # Observability
     log_format: Literal["text", "json"] | None = Field(
         default=None,
@@ -680,6 +849,11 @@ class Settings(BaseSettings):
     @property
     def serves_publicly(self) -> bool:
         """The CLI binds all interfaces, opens no browser and adopts no TARGET."""
+        return self.mode == "server"
+
+    @property
+    def snapshots_enabled(self) -> bool:
+        """Projects keep versions and run snapshots, local mode reads the disk."""
         return self.mode == "server"
 
     @property
@@ -1099,10 +1273,38 @@ class Settings(BaseSettings):
         return self.store_bucket_enabled
 
     @property
+    def public_base_url(self) -> str:
+        """`base_url` for the server-mode paths that build links, which need it."""
+        if not self.base_url:
+            msg = "BASE_URL is not set"
+            raise RuntimeError(msg)
+        return self.base_url
+
+    @property
+    def app_origins(self) -> list[str]:
+        """Origins the file host lets read its responses (CORS) and embed it."""
+        if not self.is_local:
+            return [_origin(self.public_base_url)]
+        origins = [_origin(self.base_url)] if self.base_url else []
+        if self.app_port is not None:
+            origins += [
+                f"http://localhost:{self.app_port}",
+                f"http://127.0.0.1:{self.app_port}",
+            ]
+        return origins
+
+    @property
+    def file_host_keyring(self) -> list[FileHostKey]:
+        """The signing keys, the first signs. Local mode falls back to a random one."""
+        if self.file_host_keys:
+            return self.file_host_keys
+        return [_ephemeral_file_host_key()]
+
+    @property
     def store_host(self) -> str:
         """host[:port] the store plugin talks to, empty when there is no store."""
         if self.store_bucket_enabled:
-            return urllib.parse.urlparse(self.base_url).netloc
+            return urllib.parse.urlparse(self.public_base_url).netloc
         if self.is_local:
             return urllib.parse.urlparse(self.upstream_url).netloc
         return ""
@@ -1589,6 +1791,58 @@ class Settings(BaseSettings):
                 raise ValueError(msg)
         self._check_https_urls()
         return self
+
+    @model_validator(mode="after")
+    def validate_file_host(self) -> Self:
+        """Keep project files off the app's site, and resolve the file host port."""
+        if self.is_local:
+            self._check_local_file_host()
+            if self.file_host_port is None and self.app_port is not None:
+                self._derive("file_host_port", self.app_port + 1)
+            return self
+        self._check_server_file_host()
+        if self.file_host_port is None:
+            self._derive("file_host_port", FILE_HOST_DEFAULT_PORT)
+        return self
+
+    def _derive(self, name: str, value: object) -> None:
+        # A derived value is never an explicit field, as with database_url.
+        self.__dict__[name] = value
+        self.__pydantic_fields_set__.discard(name)
+
+    def _check_local_file_host(self) -> None:
+        bind = (self.bind_host or "").strip().lower().strip("[]")
+        if bind and not _is_loopback_host(bind) and not self.file_host_url:
+            msg = (
+                f"FILE_HOST_URL is required when BIND_HOST={bind} is reachable "
+                "beyond this machine, set it to the file host's public URL"
+            )
+            raise ValueError(msg)
+
+    def _check_server_file_host(self) -> None:
+        if not self.base_url:
+            msg = "BASE_URL is required in MODE=server"
+            raise ValueError(msg)
+        if not self.file_host_url:
+            msg = "FILE_HOST_URL is required in MODE=server"
+            raise ValueError(msg)
+        if not self.file_host_keys:
+            msg = "FILE_HOST_KEYS is required in MODE=server"
+            raise ValueError(msg)
+        app_host = (urllib.parse.urlparse(self.base_url).hostname or "").lower()
+        file_host = (urllib.parse.urlparse(self.file_host_url).hostname or "").lower()
+        if not file_host:
+            msg = f"FILE_HOST_URL {self.file_host_url!r} has no host"
+            raise ValueError(msg)
+        if _is_loopback_host(app_host) and _is_loopback_host(file_host):
+            return
+        if file_host == app_host or _site_of(file_host) == _site_of(app_host):
+            msg = (
+                f"FILE_HOST_URL host {file_host!r} must be on another "
+                f"registrable domain than BASE_URL host {app_host!r}, or a "
+                "script in a served file could reach the app's cookies"
+            )
+            raise ValueError(msg)
 
     @model_validator(mode="after")
     def validate_oidc_matrix(self) -> Self:

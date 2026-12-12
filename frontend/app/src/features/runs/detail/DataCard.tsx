@@ -14,7 +14,8 @@ import { Link } from "react-router"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
-import { workdirDownloadHref } from "@/lib/api/workdir-download"
+import { LinkErrorNotice } from "@/components/references/file-link"
+import { useFileLink } from "@/components/use-file-link"
 import { formatBytes } from "@/lib/format"
 import { tabHref } from "@/workspace"
 import { baseName, dirName, type DataFile, type FileKind } from "./data-card-model"
@@ -68,6 +69,7 @@ export function DataCard({
   const Icon = KIND_ICON[file.kind]
   const name = baseName(file.path)
   const ready = file.state === "ready"
+  const link = useFileLink(projectId)
 
   const title = <span className="block truncate font-mono text-xs font-medium">{name}</span>
 
@@ -116,13 +118,21 @@ export function DataCard({
           </Badge>
         )}
       </div>
+      {link.error && (
+        <LinkErrorNotice
+          error={link.error}
+          projectId={projectId}
+          onOpenCurrent={link.openCurrent}
+          className="relative z-raised rounded-none border-0 bg-transparent px-2.5 py-1 text-panel"
+        />
+      )}
       {ready && (
         <div className="absolute top-1.5 right-1.5 z-raised flex gap-1 opacity-0 transition-opacity group-focus-within/card:opacity-100 group-hover/card:opacity-100">
           <Button
             size="sm"
             variant="secondary"
             className="h-7"
-            render={<a href={workdirDownloadHref(projectId, file.path)} download />}
+            onClick={() => link.open(file.path, { at: `run:${runId}`, as: "download" })}
           >
             <Download className="size-3.5" />
             Download

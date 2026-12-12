@@ -1,13 +1,13 @@
 import { screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { beforeEach, describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import { renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
 import { tabHref } from "@/workspace"
 import { DataCard } from "./DataCard"
 import type { DataFile } from "./data-card-model"
 
 const PROJECT_ID = "11111111-1111-1111-1111-111111111111"
-const WORKDIR = `/api/v1/projects/${PROJECT_ID}/workdir`
+const LINKS = `/api/v1/projects/${PROJECT_ID}/files/links`
 
 let http: FetchStub
 beforeEach(() => {
@@ -63,15 +63,64 @@ describe("DataCard", () => {
     expect(screen.queryByRole("link", { name: "costs.csv" })).not.toBeInTheDocument()
   })
 
-  it("holds Download only on a ready file", () => {
+  it("holds Download only on a ready file, and mints the link before downloading", async () => {
+    http.route(LINKS, {
+      items: [
+        {
+          url: "https://f.test/t/costs.csv",
+          expires_at: "2030-01-01T00:00:00Z",
+          digest: null,
+          size: 1,
+        },
+      ],
+    })
+    const clicks: string[] = []
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      clicks.push(this.href)
+    })
     const { unmount } = mount(file())
-    expect(screen.getByRole("link", { name: /download/i })).toHaveAttribute(
-      "href",
-      `${WORKDIR}/results/costs.csv`,
-    )
+    await userEvent.click(screen.getByRole("button", { name: /download/i }))
+    await vi.waitFor(() => expect(clicks).toEqual(["https://f.test/t/costs.csv"]))
+    expect(http.last()?.body).toEqual({
+      items: [{ path: "results/costs.csv", at: "run:run-1", as: "download" }],
+    })
     unmount()
     mount(file({ state: "missing" }))
-    expect(screen.queryByRole("link", { name: /download/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /download/i })).not.toBeInTheDocument()
+  })
+
+  it("offers the current file when the run's version is gone, and keeps it a download", async () => {
+    http.route(LINKS, {
+      items: [
+        {
+          path: "results/costs.csv",
+          status: 404,
+          code: "run_version_gone",
+          detail: "gone",
+        },
+      ],
+    })
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {})
+    mount(file())
+    await userEvent.click(screen.getByRole("button", { name: /download/i }))
+    http.route(LINKS, {
+      items: [
+        {
+          url: "https://f.test/t/c",
+          expires_at: "2030-01-01T00:00:00Z",
+          digest: null,
+          size: 1,
+        },
+      ],
+    })
+    await userEvent.click(await screen.findByRole("button", { name: /open current file/i }))
+    await vi.waitFor(() =>
+      expect(http.last()?.body).toEqual({
+        items: [{ path: "results/costs.csv", at: "", as: "download" }],
+      }),
+    )
   })
 
   it("shows the producer chip only with onOpenProducer", async () => {

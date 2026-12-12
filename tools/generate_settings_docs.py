@@ -27,6 +27,10 @@ logger = logging.getLogger(__name__)
 # default, so the generated env example actually boots server mode.
 SERVER_TEMPLATE: dict[str, str] = {
     "mode": "server",
+    "app_port": "8000",
+    "base_url": "https://pypsa.example.com",
+    "file_host_url": "https://pypsa-usercontent.example.net",
+    "file_host_keys": '[{"kid": "k1", "secret": "changeme"}]',
     "data_dir": "/var/lib/pypsa-app",
     "database_url": "postgresql://pypsa_app:changeme@localhost:5432/pypsa_app",
     "redis_url": "redis://localhost:6379/0",
@@ -40,9 +44,6 @@ DOCKER_VARS = """
 # Docker Compose
 # --------------
 # These variables are only used by Docker Compose, not by the Python application.
-
-# Application port
-APP_PORT=8000
 
 # PostgreSQL settings (used by postgres container and to build DATABASE_URL)
 POSTGRES_DB=pypsa_app

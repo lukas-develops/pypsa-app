@@ -1,6 +1,6 @@
 """The door to a project's files: the hub tree, whose lazy links fetch on open.
 
-`index` lists the hub tree, `peek` states paths without fetching, `materialize`
+`peek` states paths without fetching, `materialize`
 fetches each lazy link a path names into the hub tier.
 """
 
@@ -8,8 +8,8 @@ from __future__ import annotations
 
 import asyncio
 import posixpath
-from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Any, Literal
+from dataclasses import replace
+from typing import TYPE_CHECKING, Any
 
 from pypsa_app.backend.errors import (
     ConflictError,
@@ -17,10 +17,9 @@ from pypsa_app.backend.errors import (
     NotFoundError,
 )
 from pypsa_app.backend.services.projects.file_state import FileState
-from pypsa_app.backend.services.runs.live import current_run_id, live_run
+from pypsa_app.backend.services.runs.live import current_run_id
 from pypsa_app.backend.workdir.tree import (
     is_lazy_link,
-    list_workdir,
     resolve_visible,
     resolve_workdir_file,
     visible_stat,
@@ -78,22 +77,6 @@ def raise_unless_servable(state: FileState) -> None:
     raise err
 
 
-@dataclass(frozen=True)
-class DoorEntry:
-    name: str
-    path: str
-    kind: Literal["dir", "file"]
-    size: int | None
-
-
-@dataclass(frozen=True)
-class DoorListing:
-    path: str
-    entries: list[DoorEntry]
-    stale: bool
-    run_id: str | None
-
-
 def normalize(path: str) -> str:
     normalized = posixpath.normpath(path)
     return "" if normalized == "." else normalized
@@ -101,19 +84,6 @@ def normalize(path: str) -> str:
 
 def is_beneath(path: str, parent: str) -> bool:
     return parent == "" or path.startswith(parent + "/")
-
-
-def index(db: Session, project: Project, dir: str) -> DoorListing:  # noqa: A002
-    """The children of `dir` in the hub tree, a lazy link a file with its row size."""
-    here = normalize(dir)
-    hub = list_workdir(project, here)
-    live = live_run(db, project)
-    return DoorListing(
-        path=here,
-        entries=[DoorEntry(e.name, e.path, e.kind, e.size) for e in hub],
-        stale=live is not None,
-        run_id=str(live.id) if live else None,
-    )
 
 
 def _lookup(project: Project, path: str) -> Path | None:
@@ -181,6 +151,20 @@ def _stamped(project: Project, state: FileState) -> FileState:
     return replace(state, mtime_ns=mtime_ns)
 
 
+def peek_on_disk(
+    project: Project, paths: list[str], current_run: str | None
+) -> list[FileState]:
+    """`peek` for a caller that already read the live run, so no session is needed."""
+    planned = [
+        s
+        for p in paths
+        for s in _states(project, normalize(p), file_only=True, fetch=False)
+    ]
+    if current_run is not None:
+        planned = _all_live(planned, current_run)
+    return [_stamped(project, s) for s in planned]
+
+
 def peek(db: Session, project: Project, paths: list[str]) -> list[FileState]:
     """A state per path without fetching.
 
@@ -188,15 +172,7 @@ def peek(db: Session, project: Project, paths: list[str]) -> list[FileState]:
     size and `mtime_ns`); under a live run every other path is `live`; anything else
     is `missing`.
     """
-    planned = [
-        s
-        for p in paths
-        for s in _states(project, normalize(p), file_only=True, fetch=False)
-    ]
-    live = current_run_id(db, project)
-    if live is not None:
-        planned = _all_live(planned, live)
-    return [_stamped(project, s) for s in planned]
+    return peek_on_disk(project, paths, current_run_id(db, project))
 
 
 def _materialize(

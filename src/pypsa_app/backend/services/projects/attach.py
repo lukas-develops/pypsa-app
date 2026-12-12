@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING
 from pypsa_app.backend.errors import NotFoundError, UnprocessableError
 from pypsa_app.backend.models import ProjectRole
 from pypsa_app.backend.services.access.policy import require
+from pypsa_app.backend.services.networks.scan import queue_record_conversion
 from pypsa_app.backend.services.runs.live import require_workdir_writable
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.workdir.networks import conversion_staging_root, record_rel_for
@@ -28,12 +29,14 @@ from pypsa_app.backend.workdir.paths import (
     has_workflow,
     project_dir,
 )
+from pypsa_app.backend.workdir.tree import resolve_visible
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from sqlalchemy.orm import Session
 
+    from pypsa_app.backend.models import Project
     from pypsa_app.backend.services.access.policy import Access
 
 __all__ = ["Attached", "SolvedFile", "attach_registered_run", "clone_file"]
@@ -79,8 +82,13 @@ def clone_file(source: Path, dest: Path, *, keep_mtime: bool = False) -> None:
     dest.chmod(_READ_ONLY)
 
 
+def _raise(e: OSError) -> None:
+    raise e
+
+
 def _clone_tree(source: Path, dest: Path) -> None:
-    for folder, _dirs, names in os.walk(source):
+    # An unreadable subfolder raises, so an incomplete record is never published.
+    for folder, _dirs, names in os.walk(source, onerror=_raise):
         target = dest / Path(folder).relative_to(source)
         target.mkdir(parents=True, exist_ok=True)
         for name in names:
@@ -105,13 +113,34 @@ def _shared_root(model: str) -> Path:
     return root
 
 
-def _place(staged: Path, dest: Path) -> None:
+def _place(project: Project, staged: Path, rel: str) -> bool:
+    """Publish `staged` at `rel`, false when a file got there first.
+
+    The destination goes through the workdir guard, so a parent linked out of
+    the project is refused. A file is hard-linked in, which never replaces one
+    a concurrent write placed.
+    """
+    dest = resolve_visible(project, rel, must_exist=False, fetch=False)
     dest.parent.mkdir(parents=True, exist_ok=True)
-    staged.rename(dest)
+    if staged.is_dir():
+        staged.rename(dest)
+        return True
+    try:
+        os.link(staged, dest)
+    except FileExistsError:
+        return False
+    finally:
+        staged.unlink()
+    return True
 
 
 def _attach_network(
-    shared: Path, workdir: Path, staging: Path, file: SolvedFile, out: Attached
+    project: Project,
+    shared: Path,
+    workdir: Path,
+    staging: Path,
+    file: SolvedFile,
+    out: Attached,
 ) -> None:
     rel = _checked(file.path)
     source, dest = shared / rel, workdir / rel
@@ -126,20 +155,29 @@ def _attach_network(
         raise NotFoundError(msg)
     record_rel = record_rel_for(file.path)
     record = shared / record_rel
-    # The record goes in first and the source second, so a scan between the two
-    # renames never finds a source without its record and converts it again.
-    if record.is_dir() and not (workdir / record_rel).exists():
+    # Both are staged before either is published, so the orphan sweep never sees
+    # the record without its source for long. The record goes in first, so a scan
+    # between the two never finds the source alone and converts it again.
+    clone_file(source, staging / "source", keep_mtime=True)
+    if (workdir / record_rel).exists():
+        out.networks.append(record_rel)
+    elif record.is_dir():
         _clone_tree(record, staging / "record")
-        _place(staging / "record", workdir / record_rel)
+        _place(project, staging / "record", record_rel)
         out.networks.append(record_rel)
     else:
         out.unconverted.append(file.path)
-    clone_file(source, staging / "source", keep_mtime=True)
-    _place(staging / "source", dest)
+    if not _place(project, staging / "source", file.path):
+        out.already_there.append(file.path)
 
 
 def _attach_inputs(
-    shared: Path, workdir: Path, staging: Path, patterns: Sequence[str], out: Attached
+    project: Project,
+    shared: Path,
+    workdir: Path,
+    staging: Path,
+    patterns: Sequence[str],
+    out: Attached,
 ) -> None:
     for pattern in patterns:
         _checked(pattern)
@@ -154,8 +192,10 @@ def _attach_inputs(
                     out.already_there.append(rel)
                 continue
             clone_file(source, staging / "input", keep_mtime=True)
-            _place(staging / "input", dest)
-            out.input_files.append(rel)
+            if _place(project, staging / "input", rel):
+                out.input_files.append(rel)
+            else:
+                out.already_there.append(rel)
 
 
 def attach_registered_run(
@@ -186,8 +226,10 @@ def attach_registered_run(
     try:
         staging.mkdir(parents=True)
         for file in files:
-            _attach_network(shared, workdir, staging, file, out)
-        _attach_inputs(shared, workdir, staging, input_patterns, out)
+            _attach_network(project, shared, workdir, staging, file, out)
+        _attach_inputs(project, shared, workdir, staging, input_patterns, out)
     finally:
         shutil.rmtree(staging, ignore_errors=True)
+    if out.unconverted:
+        queue_record_conversion(db, project)
     return out

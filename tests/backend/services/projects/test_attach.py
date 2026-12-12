@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import os
 from typing import TYPE_CHECKING
 
 import pytest
 from sqlalchemy import select
 
+from pypsa_app.backend import jobs
 from pypsa_app.backend.errors import ForbiddenError, NotFoundError, UnprocessableError
 from pypsa_app.backend.models import ProjectRole, RunStatus, User
 from pypsa_app.backend.services.networks.scan import scan
@@ -146,6 +148,50 @@ def test_a_network_without_a_record_is_reported_unconverted(
 
     assert out.unconverted == [other]
     assert (project_dir(project) / other).is_file()
+    assert jobs.open_job(db, "reconcile", project.id) is not None
+
+
+def test_a_retry_reports_the_record_already_placed_as_a_network(
+    db: Session, project: Project, shared: Path
+) -> None:
+    attach_registered_run(db, editor_access(project), MODEL, _solved(shared))
+    (project_dir(project) / SOLVED).unlink()
+
+    out = attach_registered_run(db, editor_access(project), MODEL, _solved(shared))
+
+    assert out.networks == [RECORD]
+    assert out.unconverted == []
+
+
+def test_attach_refuses_a_parent_linked_out_of_the_project(
+    db: Session, project: Project, shared: Path, tmp_path: Path
+) -> None:
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (project_dir(project) / "resources").symlink_to(outside)
+
+    with pytest.raises(ForbiddenError):
+        attach_registered_run(
+            db, editor_access(project), MODEL, [], ["resources/alpha-base/*.geojson"]
+        )
+
+    assert not any(outside.iterdir())
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads a chmod 000 folder")
+def test_an_unreadable_record_folder_is_never_published(
+    db: Session, project: Project, shared: Path
+) -> None:
+    locked = shared / RECORD / "locked"
+    locked.mkdir()
+    locked.chmod(0)
+    try:
+        with pytest.raises(PermissionError):
+            attach_registered_run(db, editor_access(project), MODEL, _solved(shared))
+    finally:
+        locked.chmod(0o755)
+
+    assert not (project_dir(project) / RECORD).exists()
 
 
 def test_attach_refuses_a_shared_file_of_another_size(

@@ -168,8 +168,9 @@ the model checkout (`results/<run>/networks/solved_<year>.nc` with its `.record`
 `resources/<run>/...`) that no project writes. A file counts when it has the size the run entry
 states. `attach_run` (exec family) brings such a run into the project as clones at the same
 paths: each solved file after its record, so the record stays current and nothing converts, and
-the input files of `get_input_figures` that the folder holds. The run's networks then list in
-the project and every chart reads them there.
+the input files of `get_input_figures` that the folder holds. A solved file the folder holds
+without its record is converted in the project, so its charts wait for that. The run's networks
+then list in the project and every chart reads them there.
 
 A method card may name a `script`, a Python file beside the general card (plain file name,
 `^[a-z][a-z0-9_]*\.py$`) that computes the method's answer. It uses numpy and the standard

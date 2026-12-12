@@ -495,7 +495,8 @@ def _input_patterns(knowledge: Knowledge, run: str) -> list[str]:
     """The model's input files worth drawing as globs for one run, in card order."""
     patterns: list[str] = []
     for file in knowledge.input_files():
-        windows = [file.query.get("window", {}).get("file")]
+        window = file.query.get("window")
+        windows = [window.get("file")] if isinstance(window, dict) else []
         for path in (file.path, *(w for w in windows if isinstance(w, str))):
             pattern = _PLACEHOLDER.sub("*", path.replace("{run}", run))
             if pattern not in patterns:

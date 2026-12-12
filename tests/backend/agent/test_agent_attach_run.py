@@ -1,6 +1,7 @@
 """`attach_run`: a registered run's files come into the project's checkout."""
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from pydantic_ai import ModelRetry
@@ -101,3 +102,14 @@ async def test_attach_run_refuses_while_a_run_is_live(
 
     assert f"cancel_run({run.id})" in attached["error"]
     assert not (_project_path(deps) / "results").exists()
+
+
+@pytest.mark.parametrize("window", [None, [-10, 35, 30, 65], {"file": "data/w_{run}.csv"}], ids=["null", "bbox", "file"])
+def test_input_patterns_read_a_window_file_only_from_a_mapping(window: object) -> None:
+    file = SimpleNamespace(path="resources/{run}/base.csv", query={"window": window})
+    knowledge = SimpleNamespace(input_files=lambda: [file])
+
+    patterns = exec_tools._input_patterns(knowledge, "r1")  # type: ignore[arg-type]
+
+    extra = ["data/w_r1.csv"] if isinstance(window, dict) else []
+    assert patterns == ["resources/r1/base.csv", *extra]

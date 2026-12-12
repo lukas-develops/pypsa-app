@@ -9,9 +9,12 @@ import { readString, writeString } from "@/lib/storage"
 
 const DISMISSED_KEY = "pypsa-study-review-dismissed:"
 
-/** What tells one review of a study from the next: a review carries no id of its own. */
+/** A review carries no id, so its whole content is its identity, hashed to keep storage small. */
 function reviewMark(review: NonNullable<StudyView["review"]>): string {
-  return JSON.stringify([review.plain_summary, review.dry_run_ok, (review.findings ?? []).length])
+  const s = JSON.stringify(review)
+  let h = 0
+  for (let i = 0; i < s.length; i++) h = (Math.imul(31, h) + s.charCodeAt(i)) | 0
+  return h.toString(36)
 }
 
 /**

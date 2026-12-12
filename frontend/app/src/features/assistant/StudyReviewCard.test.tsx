@@ -95,6 +95,15 @@ describe("StudyReviewCard", () => {
     expect(screen.getByText("Every change takes effect.")).toBeInTheDocument()
   })
 
+  it("shows a replaced review whose findings changed under the same summary and count", () => {
+    const { rerender } = render(<StudyReviewCard study={STUDY} />)
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss review" }))
+
+    const findings = STUDY.review!.findings!.map((f) => ({ ...f, severity: "blocking" as const }))
+    rerender(<StudyReviewCard study={{ ...STUDY, review: { ...STUDY.review!, findings } }} />)
+    expect(screen.getByText("One change cannot take effect.")).toBeInTheDocument()
+  })
+
   it("keeps another study's review when one is dismissed", () => {
     const { rerender } = render(<StudyReviewCard study={STUDY} />)
     fireEvent.click(screen.getByRole("button", { name: "Dismiss review" }))

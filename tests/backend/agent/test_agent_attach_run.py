@@ -104,7 +104,11 @@ async def test_attach_run_refuses_while_a_run_is_live(
     assert not (_project_path(deps) / "results").exists()
 
 
-@pytest.mark.parametrize("window", [None, [-10, 35, 30, 65], {"file": "data/w_{run}.csv"}], ids=["null", "bbox", "file"])
+@pytest.mark.parametrize(
+    "window",
+    [None, [-10, 35, 30, 65], {"file": "data/w_{run}.csv"}],
+    ids=["null", "bbox", "file"],
+)
 def test_input_patterns_read_a_window_file_only_from_a_mapping(window: object) -> None:
     file = SimpleNamespace(path="resources/{run}/base.csv", query={"window": window})
     knowledge = SimpleNamespace(input_files=lambda: [file])

@@ -18,7 +18,11 @@ from pypsa_app.backend.services.projects.attach import (
 )
 from pypsa_app.backend.services.runs.live import RunInProgressError
 from pypsa_app.backend.settings import settings
-from pypsa_app.backend.workdir.paths import WorkflowNotReadyError, project_dir
+from pypsa_app.backend.workdir.paths import (
+    WorkflowNotReadyError,
+    project_dir,
+    store_dir,
+)
 from pypsa_app.backend.workdir.record import convert_to_record
 from tests.support.git import mark_checkout
 from tests.support.networks import write_nc
@@ -176,6 +180,22 @@ def test_attach_refuses_a_parent_linked_out_of_the_project(
         )
 
     assert not any(outside.iterdir())
+
+
+def test_attach_never_writes_through_a_dangling_link_into_the_store(
+    db: Session, project: Project, shared: Path
+) -> None:
+    target = store_dir() / "objects" / "absent"
+    leaf = project_dir(project) / REGIONS
+    leaf.parent.mkdir(parents=True)
+    leaf.symlink_to(target)
+
+    out = attach_registered_run(
+        db, editor_access(project), MODEL, [], ["resources/alpha-base/*.geojson"]
+    )
+
+    assert out.already_there == [REGIONS]
+    assert not target.exists()
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root reads a chmod 000 folder")

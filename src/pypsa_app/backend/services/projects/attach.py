@@ -117,12 +117,18 @@ def _place(project: Project, staged: Path, rel: str) -> bool:
     """Publish `staged` at `rel`, false when a file got there first.
 
     The destination goes through the workdir guard, so a parent linked out of
-    the project is refused. A file is hard-linked in, which never replaces one
-    a concurrent write placed.
+    the project is refused. The checkout entry is written, never the target of a
+    link already there. A file is hard-linked in, which never replaces one a
+    concurrent write placed.
     """
-    dest = resolve_visible(project, rel, must_exist=False, fetch=False)
+    # The guard vets the resolved parent, but returns a link's target for a leaf
+    # into the store or cache, so the entry is rebuilt from the parent.
+    resolve_visible(project, rel, must_exist=False, fetch=False)
+    dest = (project_dir(project) / rel).parent.resolve() / PurePosixPath(rel).name
     dest.parent.mkdir(parents=True, exist_ok=True)
     if staged.is_dir():
+        if os.path.lexists(dest):
+            return False
         staged.rename(dest)
         return True
     try:
@@ -230,6 +236,8 @@ def attach_registered_run(
         _attach_inputs(project, shared, workdir, staging, input_patterns, out)
     finally:
         shutil.rmtree(staging, ignore_errors=True)
-    if out.unconverted:
+    # Always scanned, so a retry still queues a file an earlier attempt placed
+    # and a stale record already there is caught. The scan opens a job only when due.
+    if files:
         queue_record_conversion(db, project)
     return out

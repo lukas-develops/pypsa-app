@@ -341,12 +341,13 @@ class SessionStudyResponse(BaseModel):
     study: StudyView | None
 
 
-TabKind = Literal["network", "report", "run"]
+TabKind = Literal["network", "report", "run", "inputs"]
 
 
 class TabRef(BaseModel):
     kind: TabKind
-    # The tab's own id, a report uuid, a network record path or a run uuid.
+    # The tab's own id: a report uuid, a network record path, a run uuid or a
+    # run folder.
     id: str = Field(max_length=1024)
 
     @model_validator(mode="after")
@@ -398,11 +399,11 @@ class ChatChartRef(BaseModel):
 
 
 class BoardChartRef(BaseModel):
-    """A figure on a board, by slug or entry id. `scope` is None for the map only."""
+    """A figure on a board, by slug or entry id."""
 
     surface: Literal["board"]
     board: ScopeKind
-    scope: str | None = None
+    scope: str
     entry: str
 
 

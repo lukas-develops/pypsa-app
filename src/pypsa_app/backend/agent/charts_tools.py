@@ -4,6 +4,7 @@
 the presets come from `services/charts/presets.py`.
 """
 
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
@@ -260,7 +261,7 @@ async def place_charts(
             case (None, None, str(), None):
                 kind, scope_id = "compare", str(calls.uuid_arg(compare, "compare"))
             case (None, None, None, str()):
-                kind, scope_id = "inputs", inputs
+                kind, scope_id = "inputs", PurePosixPath(inputs).as_posix()
             case _:
                 msg = "give exactly one of network, run, compare and inputs"
                 raise UnprocessableError(msg)

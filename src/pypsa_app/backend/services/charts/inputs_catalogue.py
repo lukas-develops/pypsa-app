@@ -88,7 +88,8 @@ class _Folders:
 
 def _entry(
     folders: _Folders, file: InputFile, slot: BoardSlot, run: str
-) -> CatalogueEntry:
+) -> tuple[CatalogueEntry, bool]:
+    """The slot's entry, and whether the row's own file is in the project."""
     values = {"run": run, **slot.values}
     path = _fill(file.path, values)
     if _PLACEHOLDER.search(path):
@@ -97,9 +98,13 @@ def _entry(
         path = _fill(path, values)
     title = _fill(slot.title, values)
     role = _fill(slot.shows or file.shows, values)
+    present = not _PLACEHOLDER.search(path) and folders.has(path)
     paths = [_fill(p, values) for p in input_paths(file)]
     if any(_PLACEHOLDER.search(p) or not folders.has(p) for p in paths):
-        return CatalogueEntry(slug=slot.slug, title=title, role=role, skipped="NO_FILE")
+        skipped = CatalogueEntry(
+            slug=slot.slug, title=title, role=role, skipped="NO_FILE"
+        )
+        return skipped, present
     query = _fill_all(file.query, values)
     join = query.get("join")
     raw: dict[str, Any] = {
@@ -109,21 +114,24 @@ def _entry(
     }
     if file.form is not None:
         raw["form"] = file.form
-    return CatalogueEntry(
+    entry = CatalogueEntry(
         slug=slot.slug, title=title, role=role, definition=parse_definition(raw)
     )
+    return entry, present
 
 
 def inputs_catalogue(
     knowledge: Knowledge, run: str, list_files: Callable[[str], list[str]]
-) -> list[CatalogueEntry]:
-    """One entry per board slot of the model's input rows, for the run folder `run`.
+) -> tuple[list[CatalogueEntry], bool]:
+    """One entry per board slot of the model's input rows, for the run folder `run`,
+    and whether the project holds any row's own file for it.
 
     `list_files` gives the file names of a project folder, none for a missing one.
     """
     folders = _Folders(list_files)
-    return [
+    found = [
         _entry(folders, file, slot, run)
         for file in knowledge.input_files()
         for slot in file.board
     ]
+    return [entry for entry, _ in found], any(present for _, present in found)

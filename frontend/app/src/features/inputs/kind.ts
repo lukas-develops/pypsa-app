@@ -29,7 +29,8 @@ export const INPUTS_KIND = {
     (v as { kind?: unknown }).kind === "inputs" &&
     typeof (v as { run?: unknown }).run === "string" &&
     typeof (v as { projectId?: unknown }).projectId === "string",
-  key: (desc) => desc.run,
+  // Run folder names repeat across projects.
+  key: (desc) => `${desc.projectId}/${desc.run}`,
   encodeId: (desc) => encodeUrlPath(desc.run),
   decodeId: (raw, projectId) => {
     const run = safeDecode(raw.endsWith("/") ? raw.slice(0, -1) : raw)

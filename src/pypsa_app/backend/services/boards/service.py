@@ -147,13 +147,13 @@ def _resolve_inputs(db: Session, project: Project, run: str) -> _Resolved:
             return []
         return [e.name for e in listing.entries if e.kind == "file"]
 
-    entries = (
+    entries, present = (
         inputs_catalogue(knowledge_for(project.model_id), posix.as_posix(), list_files)
         if safe
-        else []
+        else ([], False)
     )
     drawn = [e.definition for e in entries if e.definition is not None]
-    if not drawn and (not safe or posix.as_posix() not in _run_folders(db, project)):
+    if not present and (not safe or posix.as_posix() not in _run_folders(db, project)):
         msg = f"Run {run!r} not found."
         raise NotFoundError(msg)
 

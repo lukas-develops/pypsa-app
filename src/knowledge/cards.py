@@ -688,7 +688,13 @@ class Knowledge:
 
     def input_files(self) -> list[InputFile]:
         """The model's input files over every inputs card, sorted by card id."""
-        return [file for card in self.input_cards() for file in card.files]
+        files = [file for card in self.input_cards() for file in card.files]
+        slugs = [slot.slug for file in files for slot in file.board]
+        twice = sorted({slug for slug in slugs if slugs.count(slug) > 1})
+        if twice:
+            msg = f"inputs cards of {self.model} reuse board slugs: {', '.join(twice)}"
+            raise KnowledgeError(msg)
+        return files
 
     def data_quality_cards(self) -> list[DataQuality]:
         """Every country scorecard for the model, sorted by file name."""

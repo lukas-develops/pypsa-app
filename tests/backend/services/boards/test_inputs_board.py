@@ -11,6 +11,7 @@ from pypsa_app.backend.errors import NotFoundError
 from pypsa_app.backend.schemas.boards import PlaceDefinition
 from pypsa_app.backend.services import boards
 from pypsa_app.backend.services.charts.definition import parse_definition
+from pypsa_app.backend.services.networks.records import network_detail
 from pypsa_app.backend.services.networks.scan import scan
 from tests.support.knowledge import FIXTURE_TREE
 from tests.support.networks import stamp_record
@@ -141,6 +142,17 @@ def test_a_slot_whose_window_file_is_missing_is_skipped(
     assert "factor-wind" in {e.slug for e in board.skipped}
 
 
+def test_a_run_folder_with_only_undrawable_inputs_has_a_board_of_skips(
+    db: Session, project: Project, editor: Access
+) -> None:
+    put_file(project, f"resources/{RUN}/factor_wind.nc")
+
+    board = _board(db, editor)
+
+    assert board.figures == []
+    assert "factor-wind" in {e.slug for e in board.skipped}
+
+
 def test_an_open_placeholder_takes_the_first_file_in_name_order(
     db: Session, project: Project, editor: Access
 ) -> None:
@@ -179,7 +191,9 @@ def test_a_run_with_a_solved_network_and_no_inputs_has_a_board_of_skips(
 
     board = _board(db, editor)
 
-    assert [e.run_folder for e in scan(db, project, live=False).entries] == [RUN]
+    [listed] = scan(db, project, live=False).entries
+    assert listed.run_folder == RUN
+    assert network_detail(db, editor, listed.path).run_folder == RUN
     assert board.figures == []
     assert len(board.skipped) == 4
 

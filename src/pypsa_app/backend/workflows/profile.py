@@ -118,3 +118,10 @@ def run_folder(pattern: re.Pattern[str] | None, path: str | None) -> str | None:
     if found is None:
         return None
     return found.groupdict().get("run_dir", "").strip("/") or None
+
+def retrieved_rows(project: "Project") -> tuple[str, ...]:
+    """The project's retrieved roots as relative path prefixes, from its profile."""
+    profile = profile_for_project(project)
+    if profile is None:
+        return ()
+    return tuple(root.strip("/") for root in profile.retrieved_inputs)

@@ -17,7 +17,7 @@ describe("history semantics", () => {
   const store = () => useTabStore.getState()
   const DESCS: Record<TabKindId, TabDescriptor> = {
     inputs: { kind: "inputs", run: "base", projectId: "p1" },
-    map: { kind: "map", projectId: "p1" },
+    map: { kind: "map", projectId: "p1", mapId: "m1" },
     network: { kind: "network", path: "n0", projectId: "p1" },
     report: { kind: "report", reportId: "r0", projectId: "p1" },
     run: { kind: "run", runId: "r0", projectId: "p1" },

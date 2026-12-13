@@ -111,7 +111,14 @@ def check_reference(
     if reference is not None:
         _check_named(reference, runs, workflow_sha, in_project, verdict)
     folder = (run_dir or "").strip("/")
-    if folder and folder in {run.id for run in runs.runs()}:
+    if not folder:
+        return verdict
+    try:
+        taken = {run.id for run in runs.runs()}
+    except KnowledgeError as e:
+        verdict.fail("run-registry-unreadable", f"registered runs: {e}")
+        return verdict
+    if folder in taken:
         verdict.fail(
             "run-name-taken",
             f"the run would write to the folder of the registered run "

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from knowledge import KnowledgeError
 from pypsa_app.backend.services.study.checks.reference import (
     check_reference,
     first_file,
@@ -13,6 +14,7 @@ from tests.support.knowledge import fixture_knowledge
 from tests.support.study import fail_codes
 
 if TYPE_CHECKING:
+    from knowledge.runs import RunEntry
     from pypsa_app.backend.schemas.study import Verdict
 
 SOLVED = "results/alpha-base/networks/solved_2030.nc"
@@ -85,6 +87,17 @@ def test_a_run_may_not_write_to_a_registered_runs_folder() -> None:
     # The folder is taken whether or not the bundle names a reference.
     assert fail_codes(_check(None, run_dir="alpha-variant/")) == ["run-name-taken"]
     assert not _check(None, run_dir="").failed
+
+
+def test_an_unreadable_run_registry_fails_the_folder_check() -> None:
+    class Broken:
+        def runs(self) -> list[RunEntry]:
+            raise KnowledgeError("malformed")
+
+    verdict = check_reference(
+        None, runs=Broken(), workflow_sha=None, in_project=bool, run_dir="mine/"
+    )  # type: ignore[arg-type]
+    assert fail_codes(verdict) == ["run-registry-unreadable"]
 
 
 def test_the_reference_config_is_the_runs_config_mapping() -> None:

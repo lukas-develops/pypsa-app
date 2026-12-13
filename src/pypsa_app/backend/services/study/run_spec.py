@@ -8,6 +8,7 @@ lists are empty, so only an invocation's own entries count.
 
 from __future__ import annotations
 
+import posixpath
 import re
 from copy import deepcopy
 from dataclasses import dataclass
@@ -45,13 +46,18 @@ def effective_config(
     present installed config, then the overlay.
     """
     cfg: dict[str, Any] = {}
-    default = first_present(workdir, layout.defaults)
-    if default is not None:
-        cfg = yaml.safe_load((workdir / default).read_text()) or {}
-    installed = first_present(workdir, layout.installed)
-    if installed is not None:
-        cfg = deep_merge(cfg, yaml.safe_load((workdir / installed).read_text()) or {})
+    for rel in (
+        first_present(workdir, layout.defaults),
+        first_present(workdir, layout.installed),
+    ):
+        if rel is not None:
+            cfg = deep_merge(cfg, _mapping(yaml.safe_load((workdir / rel).read_text())))
     return deep_merge(cfg, yaml.safe_load(overlay_text) or {})
+
+
+def _mapping(doc: Any) -> dict[str, Any]:
+    """`doc` when a mapping, else empty (the gate warns `config-default-shape`)."""
+    return doc if isinstance(doc, dict) else {}
 
 
 def _run_dir(cfg: Mapping[str, Any], keys: Sequence[str]) -> str:
@@ -180,7 +186,9 @@ def run_folder(
     if profile is None:
         return ""
     cfg = effective_config(workdir, yaml.safe_dump(dict(overlay)), profile.config)
-    return _run_dir(cfg, profile.run.run_dir)
+    folder = _run_dir(cfg, profile.run.run_dir)
+    # `./a` and `b/../a` name the same folder as `a`.
+    return f"{posixpath.normpath(folder)}/" if folder else ""
 
 
 def build_run_spec(

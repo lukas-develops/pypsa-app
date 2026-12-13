@@ -199,8 +199,32 @@ def test_a_variation_of_a_variation_raises(tree: Path) -> None:
         },
     )
 
+    kb = Registry.open(tree).knowledge("alpha")
     with pytest.raises(KnowledgeError, match="itself a variation"):
-        Registry.open(tree).knowledge("alpha").config("second")
+        kb.config("second")
+    with pytest.raises(KnowledgeError, match="itself a variation"):
+        kb.config_mapping("second")
+
+
+def test_a_config_based_on_itself_raises(tree: Path) -> None:
+    doc = {"id": "loop", "title": "L", "description": "d", "based_on": "loop"}
+    _write(tree, "configs/loop.yaml", {**doc, "changes": [CHANGE]})
+
+    with pytest.raises(KnowledgeError, match="itself a variation"):
+        Registry.open(tree).knowledge("alpha").config_mapping("loop")
+
+
+def test_a_year_change_replaces_the_roots_int_key(tree: Path) -> None:
+    _write(
+        tree, "configs/yr.yaml", {**ROOT, "id": "yr", "config": {"co2": {2030: 120}}}
+    )
+    change = {"key": "co2.2030", "value": 90, "why": "cheaper"}
+    variation = {"id": "yv", "title": "Y", "description": "d", "based_on": "yr"}
+    _write(tree, "configs/yv.yaml", {**variation, "changes": [change]})
+
+    assert Registry.open(tree).knowledge("alpha").config_mapping("yv") == {
+        "co2": {2030: 90}
+    }
 
 
 def test_an_invalid_entry_names_the_card_and_field(tree: Path) -> None:

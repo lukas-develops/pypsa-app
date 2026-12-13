@@ -14,6 +14,7 @@ from pypsa_app.backend.services.study.run_spec import (
     build_run_spec,
     effective_config,
     render_templates,
+    run_folder,
     run_targets,
     verify_pairs,
 )
@@ -389,3 +390,15 @@ def test_build_run_spec_without_a_profile_uses_the_invocation_only(
     assert yaml.safe_load(spec.config_text) == {"run": {"name": "z"}}
     assert spec.targets == ["out/z.nc"]
     assert spec.verify == [VerifyNetwork(stage="solved", path="out/z.nc")]
+
+
+@pytest.mark.parametrize("name", ["alpha", "./alpha", "other/../alpha"])
+def test_the_run_folder_is_canonical(tmp_path: Path, name: str) -> None:
+    assert run_folder(tmp_path, _eur(), {"run": {"name": name}}) == "alpha/"
+
+
+def test_a_non_mapping_default_config_is_skipped(tmp_path: Path) -> None:
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "config.default.yaml").write_text("[one, two]\n")
+
+    assert run_folder(tmp_path, _eur(), {"run": {"name": "a"}}) == "a/"

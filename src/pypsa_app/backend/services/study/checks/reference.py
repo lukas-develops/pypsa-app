@@ -21,8 +21,8 @@ class RunResolver(Protocol):
         """One registered run, raising `KnowledgeError`."""
         ...
 
-    def runs(self) -> list[RunEntry]:
-        """Every registered run of the model."""
+    def run_names(self) -> list[str]:
+        """Every registered run's name, its results folder."""
         ...
 
     def config_mapping(self, slug: str) -> dict[str, Any]:
@@ -113,12 +113,7 @@ def check_reference(
     folder = (run_dir or "").strip("/")
     if not folder:
         return verdict
-    try:
-        taken = {run.id for run in runs.runs()}
-    except KnowledgeError as e:
-        verdict.fail("run-registry-unreadable", f"registered runs: {e}")
-        return verdict
-    if folder in taken:
+    if folder in runs.run_names():
         verdict.fail(
             "run-name-taken",
             f"the run would write to the folder of the registered run "

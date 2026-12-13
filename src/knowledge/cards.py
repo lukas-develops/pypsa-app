@@ -767,6 +767,11 @@ class Knowledge:
 
         return [self._entry(RunEntry, "runs", path) for path in self._entries("runs")]
 
+    def run_names(self) -> list[str]:
+        """Every registered run's name, from the file names alone (a card's id
+        is its file name), so one malformed card does not hide the others."""
+        return [path.stem for path in self._entries("runs")]
+
     def run(self, name: str) -> "RunEntry":
         """One run entry by its name, the folder under the checkout's `results/`."""
         from knowledge.runs import RunEntry  # noqa: PLC0415

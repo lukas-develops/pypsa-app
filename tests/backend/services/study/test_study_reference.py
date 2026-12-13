@@ -2,19 +2,21 @@
 
 from __future__ import annotations
 
+import shutil
 from typing import TYPE_CHECKING
 
-from knowledge import KnowledgeError
+from knowledge import Registry
 from pypsa_app.backend.services.study.checks.reference import (
     check_reference,
     first_file,
     reference_config,
 )
-from tests.support.knowledge import fixture_knowledge
+from tests.support.knowledge import FIXTURE_TREE, fixture_knowledge
 from tests.support.study import fail_codes
 
 if TYPE_CHECKING:
-    from knowledge.runs import RunEntry
+    from pathlib import Path
+
     from pypsa_app.backend.schemas.study import Verdict
 
 SOLVED = "results/alpha-base/networks/solved_2030.nc"
@@ -89,15 +91,22 @@ def test_a_run_may_not_write_to_a_registered_runs_folder() -> None:
     assert not _check(None, run_dir="").failed
 
 
-def test_an_unreadable_run_registry_fails_the_folder_check() -> None:
-    class Broken:
-        def runs(self) -> list[RunEntry]:
-            raise KnowledgeError("malformed")
+def test_a_malformed_unrelated_run_card_does_not_block_the_folder_check(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "knowledge"
+    shutil.copytree(FIXTURE_TREE, root)
+    (root / "models" / "alpha" / "runs" / "broken.yaml").write_text("id: [\n")
+    kb = Registry.open(root).knowledge("alpha")
 
-    verdict = check_reference(
-        None, runs=Broken(), workflow_sha=None, in_project=bool, run_dir="mine/"
-    )  # type: ignore[arg-type]
-    assert fail_codes(verdict) == ["run-registry-unreadable"]
+    def check(run_dir: str) -> Verdict:
+        return check_reference(
+            None, runs=kb, workflow_sha=None, in_project=bool, run_dir=run_dir
+        )
+
+    assert not check("mine/").failed
+    # A malformed card still reserves its folder.
+    assert fail_codes(check("broken/")) == ["run-name-taken"]
 
 
 def test_the_reference_config_is_the_runs_config_mapping() -> None:

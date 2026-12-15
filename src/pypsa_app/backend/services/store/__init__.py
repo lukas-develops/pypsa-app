@@ -8,7 +8,6 @@ from pypsa_app.backend.services.store.gc import (
 from pypsa_app.backend.services.store.pending import pending_upload_live
 from pypsa_app.backend.services.store.pointers import (
     lookup_pointer,
-    object_location,
     write_pointer,
 )
 from pypsa_app.backend.services.store.snapshots import (
@@ -16,6 +15,7 @@ from pypsa_app.backend.services.store.snapshots import (
     current_files,
     publish_snapshot,
     read_snapshot,
+    sign_snapshot,
 )
 from pypsa_app.backend.services.store.uploads import (
     complete_upload,
@@ -31,11 +31,11 @@ __all__ = [
     "complete_upload",
     "current_files",
     "lookup_pointer",
-    "object_location",
     "pending_upload_live",
     "publish_snapshot",
     "read_snapshot",
     "request_part_urls",
     "request_upload",
+    "sign_snapshot",
     "write_pointer",
 ]

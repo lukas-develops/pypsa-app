@@ -30,6 +30,7 @@ from pypsa_app.backend.api.deps.run_token import (
     StoreCaller,
     require_run_token,
     require_run_token_or_session,
+    require_store_reader,
     require_store_upload,
 )
 
@@ -56,6 +57,7 @@ __all__ = [
     "require_run",
     "require_run_token",
     "require_run_token_or_session",
+    "require_store_reader",
     "require_store_upload",
     "resolve_body_project",
 ]

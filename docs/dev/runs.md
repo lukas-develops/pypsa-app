@@ -171,9 +171,8 @@ environment.
 
 The wrapper ships two plugins into the control dir: the logger plugin in `plugin/` and the
 storage plugin `snakemake_storage_plugin_pypsa_app` in `storage-plugin/`
-(stdlib plus the Snakemake interface packages). When the
-workflow environment already imports a plugin, the wrapper removes its shipped dir and leaves
-it off `PYTHONPATH`. It then probes `StorageRegistry.cache_storage_provider`. A Snakemake without
+(stdlib plus the Snakemake interface packages). The wrapper always puts the shipped dir on
+`PYTHONPATH`, then probes `StorageRegistry.cache_storage_provider`. A Snakemake without
 it runs with no output cache, writes no `output-cache/` entry and prints one console line. With
 it, the wrapper exports `SNAKEMAKE_OUTPUT_CACHE=pypsa-app://` and passes `--cache`,
 `--local-storage-prefix` (a per-job dir under the tier root's `storage/`) and

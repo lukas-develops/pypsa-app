@@ -7,6 +7,7 @@ import json
 import os
 import stat
 import subprocess
+import sys
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -188,6 +189,121 @@ def test_an_existing_bundle_gets_its_use_recorded(
     assert use_record(tier, digest).stat().st_mtime > old + 86400
 
 
+class SigningSpy:
+    """A store that records the paths each sign call asks for."""
+
+    def __init__(self, inner: HttpStore) -> None:
+        self.inner = inner
+        self.signed: list[list[str]] = []
+
+    def sign(self, version: int, paths: list[str], *, bundle: bool = False):
+        self.signed.append(list(paths))
+        return self.inner.sign(version, paths, bundle=bundle)
+
+    def fetch(self, digest: str, dest: Path, source=None) -> None:
+        self.inner.fetch(digest, dest, source)
+
+
+def _seed_tier(store: HttpStore, snap: Snapshot, tier: Path, path: str) -> None:
+    row = next(f for f in snap.files if f.path == path)
+    source = store.sign(snap.header.version, [path]).files[path]
+    fetch_blob(store, tier, row.hash, row.size, source)
+
+
+def _seed_bundle(store: HttpStore, snap: Snapshot, tier: Path) -> None:
+    assert snap.header.bundle_hash
+    source = store.sign(snap.header.version, [], bundle=True).bundle
+    fetch_blob(store, tier, snap.header.bundle_hash, None, source)
+
+
+def test_materialise_signs_only_the_missing_files(
+    published: Path, tmp_path: Path, store: HttpStore
+) -> None:
+    snap = store.snapshot(None)
+    assert snap is not None
+    tier = tmp_path / "dst-tier"
+    _seed_tier(store, snap, tier, "config.yaml")
+    spy = SigningSpy(store)
+
+    materialise(snap, tmp_path / "dst", tier, spy)  # type: ignore[arg-type]
+
+    asked = [p for batch in spy.signed for p in batch]
+    assert asked
+    assert "config.yaml" not in asked
+    assert "results/net.nc" in asked
+
+
+def test_more_missing_files_than_a_batch_sign_in_several_calls(
+    published: Path, tmp_path: Path, store: HttpStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sys.modules[materialise.__module__], "SIGN_BATCH", 2)
+    snap = store.snapshot(None)
+    assert snap is not None
+    tier = tmp_path / "dst-tier"
+    _seed_tier(store, snap, tier, "config.yaml")
+    spy = SigningSpy(store)
+
+    materialise(snap, tmp_path / "dst", tier, spy)  # type: ignore[arg-type]
+
+    files = [b for b in spy.signed if b]
+    assert len(files) > 1
+    assert all(len(b) <= 2 for b in files)
+    assert all("config.yaml" not in b for b in files)
+    assert (tmp_path / "dst" / "results/net.nc").read_bytes() == b"network bytes"
+
+
+def test_an_expired_batch_is_signed_again_once(
+    published: Path, tmp_path: Path, store: HttpStore, api: FakeStoreApi
+) -> None:
+    snap = store.snapshot(None)
+    assert snap is not None
+    tier = tmp_path / "dst-tier"
+    _seed_bundle(store, snap, tier)
+    spy = SigningSpy(store)
+    api.expire_next = 1
+
+    materialise(snap, tmp_path / "dst", tier, spy)  # type: ignore[arg-type]
+
+    assert api.expire_next == 0
+    assert len(spy.signed) == 2  # the files, then the one expired file again
+    assert len(spy.signed[1]) == 1
+    assert (tmp_path / "dst" / "results/net.nc").read_bytes() == b"network bytes"
+
+
+def test_a_second_expiry_fails_without_another_signing(
+    published: Path, tmp_path: Path, store: HttpStore, api: FakeStoreApi
+) -> None:
+    snap = store.snapshot(None)
+    assert snap is not None
+    tier = tmp_path / "dst-tier"
+    _seed_bundle(store, snap, tier)
+    api.expire_next = 10_000
+
+    with pytest.raises(StoreError, match="expired twice"):
+        materialise(snap, tmp_path / "dst", tier, store)
+
+
+def test_a_missing_optional_blob_stays_absent(
+    published: Path, tmp_path: Path, store: HttpStore, api: FakeStoreApi
+) -> None:
+    snap = store.snapshot(None)
+    assert snap is not None
+    digest = sha(b"network bytes")
+    api.chunks.pop(digest, None)
+    api.blobs.pop(digest, None)
+
+    materialise(
+        snap,
+        tmp_path / "dst",
+        tmp_path / "dst-tier",
+        store,
+        optional=lambda row: row.path == "results/net.nc",
+    )
+
+    assert not (tmp_path / "dst" / "results/net.nc").exists()
+    assert (tmp_path / "dst" / "config.yaml").exists()
+
+
 def test_a_tampered_blob_is_refused(
     published: Path, tmp_path: Path, store: HttpStore, api: FakeStoreApi
 ) -> None:
@@ -278,9 +394,12 @@ class CountingStore:
         self.inner = inner
         self.fetches: list[str] = []
 
-    def fetch(self, digest: str, dest: Path) -> None:
+    def sign(self, version: int, paths: list[str], *, bundle: bool = False):
+        return self.inner.sign(version, paths, bundle=bundle)
+
+    def fetch(self, digest: str, dest: Path, source=None) -> None:
         self.fetches.append(digest)
-        self.inner.fetch(digest, dest)
+        self.inner.fetch(digest, dest, source)
 
 
 def _first(published: Path, tmp_path: Path, store: HttpStore):
@@ -407,7 +526,8 @@ def test_a_lazy_row_is_a_dangling_link_that_walk_carries_forward(
     assert rows["results/net.nc"].size == len(b"network bytes")
     assert rows["results/net.nc"].mtime_ns == 1_600_000_003 * SECOND
     assert not use_record(tier, digest).exists()
-    fetch_blob(store, tier, digest, len(b"network bytes"))
+    source = store.sign(snap.header.version, ["results/net.nc"]).files["results/net.nc"]
+    fetch_blob(store, tier, digest, len(b"network bytes"), source)
     assert net.read_bytes() == b"network bytes"
 
 

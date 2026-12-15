@@ -386,35 +386,27 @@ class TestBuildWrapperScriptWithCache:
             in script
         )
 
-    def test_probes_the_capability_and_the_installed_plugin(self):
+    def test_probes_the_capability_and_the_shipped_plugin(self):
         script = self._build()
         assert (
             "import snakemake.api; from snakemake.storage import StorageRegistry; "
             "StorageRegistry.cache_storage_provider; "
             "import snakemake_storage_plugin_pypsa_app" in script
         )
-        assert (
-            'PYTHONPATH="$ORIG_PYTHONPATH" "${PIXI_RUN[@]}"' in script
-            or 'PYTHONPATH="$ORIG_PYTHONPATH" /opt/pixi run --no-install python -c '
-            '"import snakemake_storage_plugin_pypsa_app"'
-            in script
-        )
+        assert "ORIG_PYTHONPATH" not in script
 
     def test_capability_probe_output_goes_to_the_console_log(self):
         script = self._build()
         probe = next(line for line in script.splitlines() if "StorageRegistry" in line)
         assert probe.endswith('>> "$CTL/stdout.log" 2>&1; then')
 
-    def test_installed_plugin_removes_the_shipped_dir_else_prepends_it(self):
+    def test_the_shipped_plugin_is_always_prepended_and_never_removed(self):
         script = self._build()
-        assert 'rm -rf "$CTL/storage-plugin"' in script
         assert (
             'export PYTHONPATH="$CTL/storage-plugin${PYTHONPATH:+:$PYTHONPATH}"'
             in script
         )
-        assert script.index('rm -rf "$CTL/storage-plugin"') < script.index(
-            'export PYTHONPATH="$CTL/storage-plugin'
-        )
+        assert 'rm -rf "$CTL/storage-plugin"' not in script
 
     def test_without_site_tier_there_is_no_storage_plugin_handling(self):
         script = self._build(site_tier=None)
@@ -524,9 +516,9 @@ class TestCacheCapabilityRunsThroughBash:
             "the cache to a storage plugin" in console
         )
 
-    def test_installed_plugin_removes_the_shipped_dir(self, tmp_path: Path) -> None:
+    def test_the_shipped_plugin_dir_is_kept(self, tmp_path: Path) -> None:
         control_dir, _ = self._run(tmp_path, cache_capable=True)
-        assert not (control_dir / "storage-plugin").exists()
+        assert (control_dir / "storage-plugin").exists()
 
 
 class TestBuildWrapperScriptWithHeartbeat:

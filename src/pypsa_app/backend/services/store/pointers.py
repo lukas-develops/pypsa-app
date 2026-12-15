@@ -9,7 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.bucket import require_bucket
-from pypsa_app.backend.bucket.client import Bucket, BucketUnavailableError, ChunkList
+from pypsa_app.backend.bucket.client import Bucket, BucketUnavailableError
 from pypsa_app.backend.errors import (
     ConflictError,
     NotFoundError,
@@ -20,13 +20,18 @@ from pypsa_app.backend.models import (
     StoreName,
     StoreNamespace,
     StorePointer,
-    StoreSnapshot,
     StoreTier,
 )
 from pypsa_app.backend.models.base import utcnow
-from pypsa_app.backend.schemas.store import PointerResponse, PointerWritten, StoreFile
+from pypsa_app.backend.schemas.store import (
+    PointerResponse,
+    PointerWritten,
+    SignedFile,
+    StoreFile,
+)
 from pypsa_app.backend.services.store import index
 from pypsa_app.backend.services.store.pending import claim_digests, clear_pending
+from pypsa_app.backend.services.store.signing import sign_blob
 
 MAX_NAME = 255
 _TOUCH_EVERY = timedelta(hours=1)
@@ -114,7 +119,12 @@ def lookup_pointer(db: Session, name: str) -> PointerResponse:
     created = min(r.created_at for r in rows)
     files = _files(name, rows)
     _touch(db, rows)
-    return PointerResponse(files=files, created_at=created)
+    bucket = require_bucket()
+    signed = [
+        SignedFile(path=f.path, **sign_blob(bucket, f.hash, f.size).model_dump())
+        for f in files
+    ]
+    return PointerResponse(files=signed, created_at=created)
 
 
 def write_pointer(
@@ -195,40 +205,3 @@ def _same_or_conflict(
         msg = "the name already points at other files"
         raise ConflictError(msg)
     return False
-
-
-def is_published(db: Session, digest: str) -> bool:
-    """Whether a public cache pointer, a snapshot file or a snapshot bundle names it."""
-    public = db.scalar(
-        select(StorePointer.id)
-        .where(StorePointer.tier == StoreTier.PUBLIC, StorePointer.hash == digest)
-        .limit(1)
-    )
-    if public is not None:
-        return True
-    bundle = db.scalar(
-        select(StoreSnapshot.id).where(StoreSnapshot.bundle_hash == digest).limit(1)
-    )
-    return bundle is not None
-
-
-def object_location(db: Session, digest: str) -> str | ChunkList:
-    """Where a blob a public pointer names is read from, 404 otherwise.
-
-    A presigned GET for a single object, the chunk list for a chunked one.
-    """
-    named = is_published(db, digest)
-    bucket = require_bucket()
-    if not named:
-        msg = "no such object"
-        raise NotFoundError(msg)
-    if bucket.head(digest) is not None:
-        return bucket.presign_get(digest)
-    chunks = bucket.chunk_list(digest)
-    if chunks is None:
-        msg = "no such object"
-        raise NotFoundError(msg)
-    if any(bucket.head(part.hash) is None for part in chunks.parts):
-        msg = "a part of the object is missing"
-        raise NotFoundError(msg)
-    return chunks

@@ -5,7 +5,6 @@ echo $$ > "$CTL/pid"
 HEARTBEAT_PID=$!
 export TMPDIR="$CTL/tmp"
 mkdir -p "$TMPDIR"
-ORIG_PYTHONPATH="${PYTHONPATH:-}"
 export PYTHONPATH="$CTL/plugin${PYTHONPATH:+:$PYTHONPATH}"
 if ! /opt/pixi install >> "$CTL/stdout.log" 2>&1; then
     printf '%s\n' 'pixi install failed for the workflow environment (see the run log)' > "$CTL/reason"
@@ -35,11 +34,7 @@ if [ -e "$GIT_WD/.git" ] && GIT_SHA="$(GIT_CONFIG_COUNT=3 GIT_CONFIG_KEY_0=core.
     [ -n "$(GIT_CONFIG_COUNT=3 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=false GIT_CONFIG_KEY_1=core.hooksPath GIT_CONFIG_VALUE_1=/dev/null GIT_CONFIG_KEY_2=credential.helper GIT_CONFIG_VALUE_2='' git -C "$GIT_WD" status --porcelain -- . ':(exclude).pypsa-app' 2>/dev/null)" ] && GIT_DIRTY=true
     printf '{"sha": "%s", "dirty": %s}' "$GIT_SHA" "$GIT_DIRTY" > "$CTL/git.json"
 fi
-if PYTHONPATH="$ORIG_PYTHONPATH" /opt/pixi run --no-install python -c "import snakemake_storage_plugin_pypsa_app" >/dev/null 2>&1; then
-    rm -rf "$CTL/storage-plugin"
-else
-    export PYTHONPATH="$CTL/storage-plugin${PYTHONPATH:+:$PYTHONPATH}"
-fi
+export PYTHONPATH="$CTL/storage-plugin${PYTHONPATH:+:$PYTHONPATH}"
 if /opt/pixi run --no-install python -c 'import snakemake.api; from snakemake.storage import StorageRegistry; StorageRegistry.cache_storage_provider; import snakemake_storage_plugin_pypsa_app' >> "$CTL/stdout.log" 2>&1; then
     mkdir -p /tier/objects /tier/index /tier/storage/job-1
     export SNAKEMAKE_OUTPUT_CACHE=pypsa-app://

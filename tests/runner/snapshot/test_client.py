@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from runner.plugin.pypsa_app_snapshot import Producer, StoreError, publish
+from runner.plugin.pypsa_app_snapshot import Producer, Source, StoreError, publish
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -68,7 +68,7 @@ def test_a_timeout_while_fetching_is_a_store_error(
 
     monkeypatch.setattr(urllib.request, "urlopen", boom)
     with pytest.raises(StoreError):
-        store.fetch(GOOD, tmp_path / "out")
+        store.fetch(GOOD, tmp_path / "out", Source(url="http://bucket/blob"))
 
 
 def test_repro_a_rate_limited_chunked_completion_is_retried(
@@ -183,3 +183,35 @@ def test_unsafe_entries_are_refused(
     api.snapshots[store.project_id][-1]["entries"] = [entry]
     with pytest.raises(StoreError):
         store.snapshot(None)
+
+
+def test_a_fetch_without_a_source_is_a_missing_blob(
+    store: HttpStore, tmp_path: Path
+) -> None:
+    from runner.plugin.pypsa_app_snapshot import BlobMissing
+
+    with pytest.raises(BlobMissing):
+        store.fetch(GOOD, tmp_path / "out", None)
+
+
+def test_sign_returns_urls_for_published_files_and_none_for_absent_blobs(
+    workdir: Path, tier: Path, store: HttpStore, api: FakeStoreApi
+) -> None:
+    _publish_one(workdir, tier, store)
+    snap = store.snapshot(None)
+    assert snap is not None
+    version = snap.header.version
+
+    signed = store.sign(version, ["a.txt"])
+    assert signed.files["a.txt"] is not None
+    assert signed.bundle is None
+    del api.blobs[GOOD]
+    assert store.sign(version, ["a.txt"]).files["a.txt"] is None
+
+
+def test_an_unknown_path_is_a_store_error_without_a_signed_url(
+    workdir: Path, tier: Path, store: HttpStore
+) -> None:
+    _publish_one(workdir, tier, store)
+    with pytest.raises(StoreError):
+        store.sign(1, ["nope"])

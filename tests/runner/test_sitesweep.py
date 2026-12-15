@@ -579,7 +579,7 @@ def test_fetch_blob_and_place_record_a_use(tmp_path):
     d = hashlib.sha256(data).hexdigest()
 
     class Fake:
-        def fetch(self, digest, dest):
+        def fetch(self, digest, dest, source=None):
             dest.write_bytes(data)
 
     tier = tmp_path / "tier"

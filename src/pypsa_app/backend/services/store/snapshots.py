@@ -32,14 +32,17 @@ from pypsa_app.backend.models import (
     StoreTier,
 )
 from pypsa_app.backend.schemas.store import (
+    SignedFile,
     SnapshotEntry,
     SnapshotFile,
     SnapshotPublish,
     SnapshotPublished,
     SnapshotResponse,
+    SnapshotUrls,
 )
 from pypsa_app.backend.services.store import index
 from pypsa_app.backend.services.store.pending import claim_digests, clear_pending
+from pypsa_app.backend.services.store.signing import sign_blob
 from pypsa_app.backend.services.store.tier import BlobTier
 from runner.plugin.pypsa_app_snapshot.rules import (
     climbs_after_name,
@@ -828,6 +831,45 @@ def commit_proposal(
     return SnapshotPublished(
         version=version, written=True, merged=merged, conflicts=conflicts
     )
+
+
+def sign_snapshot(
+    db: Session,
+    bucket: Bucket,
+    project_id: uuid.UUID,
+    version: int,
+    paths: Sequence[str],
+    *,
+    bundle: bool,
+) -> SnapshotUrls:
+    """Presigned GETs for the requested files of one version, and its bundle."""
+    snapshot = _header(db, project_id, version)
+    if snapshot is None:
+        msg = "no such snapshot"
+        raise NotFoundError(msg)
+    rows = {
+        r.key: r
+        for r in db.scalars(
+            select(StorePointer).where(
+                StorePointer.namespace == StoreNamespace.SNAPSHOT,
+                StorePointer.snapshot_id == snapshot.id,
+                StorePointer.key.in_(paths),
+            )
+        )
+    }
+    for path in paths:
+        if path not in rows:
+            msg = f"no such file in the snapshot: {path!r}"
+            raise UnprocessableError(msg)
+    files = [
+        SignedFile(path=p, **sign_blob(bucket, rows[p].hash, rows[p].size).model_dump())
+        for p in dict.fromkeys(paths)
+    ]
+    signed_bundle = None
+    if bundle and snapshot.bundle_hash is not None:
+        size = bucket.head_blob(snapshot.bundle_hash) or 0
+        signed_bundle = sign_blob(bucket, snapshot.bundle_hash, size)
+    return SnapshotUrls(files=files, bundle=signed_bundle)
 
 
 def read_snapshot(

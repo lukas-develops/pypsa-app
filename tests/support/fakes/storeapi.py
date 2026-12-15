@@ -70,6 +70,8 @@ class FakeStoreApi(urllib.request.BaseHandler):
         self.snapshots: dict[str, list[dict[str, Any]]] = {}
         # The conflicts a proposal's response lists.
         self.conflicts: list[str] = []
+        # Makes the next N bucket GETs answer 403 as an expired presigned URL does.
+        self.expire_next = 0
 
     def published(self, digest: str) -> bool:
         """Whether a pointer names the blob, as the real server's public tier does."""
@@ -157,11 +159,35 @@ class FakeStoreApi(urllib.request.BaseHandler):
                 return self._reply(req, 400, raw=b"<Code>BadDigest</Code>")
             self.blobs[digest] = body
             return self._reply(req, 200)
+        if self.expire_next > 0:
+            self.expire_next -= 1
+            return self._reply(req, 403, raw=b"<Message>Request has expired</Message>")
         if digest in self.blobs:
             return self._reply(
                 req, 200, raw=self.tamper.get(digest, self.blobs[digest])
             )
         return self._reply(req, 404)
+
+    def sign(self, digest: str, size: int) -> dict[str, Any]:
+        """The `SignedBlob` of a blob: a url, parts when chunked, nulls when absent."""
+        signed: dict[str, Any] = {
+            "hash": digest,
+            "size": size,
+            "url": None,
+            "parts": None,
+        }
+        if digest in self.chunks:
+            signed["parts"] = [
+                {
+                    "hash": h,
+                    "size": len(self.blobs.get(h, b"")),
+                    "url": f"http://{self.host}/s3/{h}",
+                }
+                for h in self.chunks[digest][1]
+            ]
+        elif digest in self.blobs:
+            signed["url"] = f"http://{self.host}/s3/{digest}"
+        return signed
 
     def _api(
         self,
@@ -172,20 +198,16 @@ class FakeStoreApi(urllib.request.BaseHandler):
         body: bytes,
     ) -> addinfourl:
         if method == "GET" and rest.startswith("pointers/"):
+            if auth != f"Bearer {self.token}":
+                return self._reply(req, 401, {"detail": "token"})
             name = rest.removeprefix("pointers/")
             if name not in self.pointers:
                 return self._reply(req, 404)
-            return self._reply(
-                req, 200, {"files": self.pointers[name], "created_at": "2026-01-01"}
-            )
-        if method == "GET" and rest.startswith("objects/"):
-            digest = rest.removeprefix("objects/")
-            if self.blob_size(digest) is None or not self.published(digest):
-                return self._reply(req, 404)
-            if digest in self.chunks:
-                return self._reply(req, 200, raw=self.blob_bytes(digest))
-            location = f"http://{self.host}/s3/{digest}"
-            return self._reply(req, 307, headers={"Location": location})
+            files = [
+                {"path": f["path"], **self.sign(f["hash"], f["size"])}
+                for f in self.pointers[name]
+            ]
+            return self._reply(req, 200, {"files": files, "created_at": "2026-01-01"})
         if method in ("PUT", "POST") and auth != f"Bearer {self.token}":
             return self._reply(req, 401, {"detail": "token"})
         if rest.startswith("projects/"):
@@ -271,6 +293,10 @@ class FakeStoreApi(urllib.request.BaseHandler):
         history = self.snapshots.setdefault(project, [])
         if method == "POST" and not tail:
             return self._publish_snapshot(req, history, json.loads(body))
+        version, _, action = tail.partition("/")
+        if method == "POST" and action == "urls":
+            found = next((s for s in history if str(s["version"]) == version), None)
+            return self._snapshot_urls(req, found, json.loads(body))
         if method != "GET":
             return self._reply(req, 404)
         if tail == "current":
@@ -280,6 +306,26 @@ class FakeStoreApi(urllib.request.BaseHandler):
         if found is None:
             return self._reply(req, 404)
         return self._reply(req, 200, {"project_id": project, **found})
+
+    def _snapshot_urls(
+        self, req: urllib.request.Request, snapshot: dict[str, Any] | None, body: dict
+    ) -> addinfourl:
+        """Mirror the backend: 404 unknown version, 422 naming the first bad path."""
+        if snapshot is None:
+            return self._reply(req, 404)
+        by_path = {f["path"]: f for f in snapshot["files"]}
+        for path in body["paths"]:
+            if path not in by_path:
+                return self._reply(req, 422, {"detail": f"unknown path: {path}"})
+        files = [
+            {"path": p, **self.sign(by_path[p]["hash"], by_path[p]["size"])}
+            for p in body["paths"]
+        ]
+        bundle = None
+        if body.get("bundle"):
+            digest = snapshot["bundle_hash"]
+            bundle = self.sign(digest, self.blob_size(digest) or 0)
+        return self._reply(req, 200, {"files": files, "bundle": bundle})
 
     def _publish_snapshot(
         self, req: urllib.request.Request, history: list[dict[str, Any]], body: dict

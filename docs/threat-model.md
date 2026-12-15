@@ -62,7 +62,11 @@ a snapshot version: proposals are taken only from live or pending runs. A run
 token publishes snapshots only as proposals: the direct numbered publish is
 refused for it. A run's
 code can read its own token, so the scope is the limit: it cannot read private
-data or act as a user, and the store reads need no credential. The shared cache
+data or act as a user, and every store read needs a run token or a session. The hub checks it on the name
+(snapshot paths per project, cache keys for any authenticated caller) and returns short-lived
+presigned URLs, so a digest alone grants nothing. The shared cache is readable by any
+authenticated caller of the instance, and on shared-tier sites the cluster filesystem sits
+outside this guarantee (#1005). The shared cache
 is not isolated between users: any run can write the first-writer-wins public
 pointer for a cache key, and other users' runs then reuse it. Blob hashes are
 verified on read, but the name-to-blob mapping is trusted, so a poisoned key

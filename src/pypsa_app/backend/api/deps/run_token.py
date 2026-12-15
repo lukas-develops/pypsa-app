@@ -57,16 +57,9 @@ class StoreCaller:
     access: Access | None = None
 
 
-def require_run_token_or_session(
-    request: Request,
-    db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User | None, Depends(get_current_user_optional)],
+def _store_caller(
+    request: Request, db: Session, user: User | None, role: ProjectRole
 ) -> StoreCaller:
-    """A run token resolved against the path's project, else a session.
-
-    A token for another project is 403. A session needs viewer on the path's
-    project to read and editor to write.
-    """
     path_project = request.path_params.get("project_id")
     path_id = UUID(str(path_project)) if path_project is not None else None
     if request.headers.get("Authorization"):
@@ -78,10 +71,34 @@ def require_run_token_or_session(
     if path_id is None:
         return StoreCaller(None, None, user)
     access = resolve_body_project(db, user, path_id, request=request)
-    require(
-        access, ProjectRole.VIEWER if request.method == "GET" else ProjectRole.EDITOR
-    )
+    require(access, role)
     return StoreCaller(path_id, None, user, access)
+
+
+def require_run_token_or_session(
+    request: Request,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User | None, Depends(get_current_user_optional)],
+) -> StoreCaller:
+    """A run token resolved against the path's project, else a session.
+
+    A token for another project is 403. A session needs viewer on the path's
+    project to read and editor to write.
+    """
+    role = ProjectRole.VIEWER if request.method == "GET" else ProjectRole.EDITOR
+    return _store_caller(request, db, user, role)
+
+
+def require_store_reader(
+    request: Request,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User | None, Depends(get_current_user_optional)],
+) -> StoreCaller:
+    """Like ``require_run_token_or_session`` but a session needs only viewer.
+
+    For POST routes that only read.
+    """
+    return _store_caller(request, db, user, ProjectRole.VIEWER)
 
 
 def require_store_upload(

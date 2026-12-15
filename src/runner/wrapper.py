@@ -209,13 +209,12 @@ def build_wrapper_script(  # noqa: PLR0913 keyword-only knobs of one builder
     `control_dir` and `pixi_path` are expected absolute; every interpolated
     value is `shlex.quote`d, including each `snakemake_args` entry.
     `--rerun-incomplete` is always appended after them. With `site_tier` set,
-    the script first resolves the storage plugin (an importable copy removes the
-    shipped one, else the shipped dir joins `PYTHONPATH`), then probes whether
-    the workflow's Snakemake can bind the output cache to it. On success it
-    creates the tier's `objects` and `index` subdirs and this run's own
+    the script first puts the shipped storage plugin dir on `PYTHONPATH`, then
+    probes whether the workflow's Snakemake can bind the output cache to it. On
+    success it creates the tier's `objects` and `index` subdirs and this run's own
     `storage/<job_id>` subdir, exports `SNAKEMAKE_OUTPUT_CACHE` as the plugin
-    query (an env export so it also reaches a remote SSH shell, which runner's
-    own environment never does), inserts the `tier_args` after the logger args and
+    query (an env export so it also reaches a remote SSH shell, which runner's own
+    environment never does), inserts the `tier_args` after the logger args and
     before `--configfile`; otherwise it logs one console line and runs with no
     cache flags. It also puts `--rerun-incomplete` ahead of the caller's args so a
     trailing `-- <targets>` stays last, and removes the per-job storage subdir
@@ -354,13 +353,8 @@ def build_wrapper_script(  # noqa: PLR0913 keyword-only knobs of one builder
         tier_flags = " ".join(shlex.quote(arg) for arg in tier_args(site_tier, job_id))
         cache_args_part = ' "${CACHE_ARGS[@]}"'
         cache_setup = (
-            f'if PYTHONPATH="$ORIG_PYTHONPATH" {pixi_run} python -c '
-            f'"import {STORAGE_MODULE}" >/dev/null 2>&1; then\n'
-            f'    rm -rf "$CTL/{STORAGE_PLUGIN_DIR}"\n'
-            "else\n"
-            f'    export PYTHONPATH="$CTL/{STORAGE_PLUGIN_DIR}'
+            f'export PYTHONPATH="$CTL/{STORAGE_PLUGIN_DIR}'
             '${PYTHONPATH:+:$PYTHONPATH}"\n'
-            "fi\n"
             f"if {pixi_run} python -c {shlex.quote(CAPABILITY_PROBE)} "
             f'>> "$CTL/{CONSOLE_LOG}" 2>&1; then\n'
             f"    mkdir -p {objects} {index} {storage_prefix}\n"
@@ -400,7 +394,6 @@ CTL={ctl}
 echo $$ > "$CTL/{PID_FILE}"
 {heartbeat_setup}export TMPDIR="$CTL/{TMP_DIR}"
 mkdir -p "$TMPDIR"
-ORIG_PYTHONPATH="${{PYTHONPATH:-}}"
 export PYTHONPATH="$CTL/{PLUGIN_DIR}${{PYTHONPATH:+:$PYTHONPATH}}"
 {setup_block}{probe_block}{site_setup}{cache_setup}{unlock_line}
 {snakemake_line} \\

@@ -8,11 +8,13 @@ once the joined parts hash to the blob's sha256.
 import hashlib
 import uuid
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.bucket import require_bucket
 from pypsa_app.backend.bucket.client import Bucket, ChunkList, Part
 from pypsa_app.backend.errors import UnprocessableError
+from pypsa_app.backend.models import StorePointer, StoreSnapshot, StoreTier
 from pypsa_app.backend.schemas.store import (
     UploadChunked,
     UploadComplete,
@@ -23,7 +25,6 @@ from pypsa_app.backend.schemas.store import (
     UploadSingle,
 )
 from pypsa_app.backend.services.store.pending import record_pending
-from pypsa_app.backend.services.store.pointers import is_published
 from pypsa_app.backend.settings import settings
 
 _PUBLISHED = "a public pointer names this object at another size"
@@ -55,6 +56,24 @@ def _check_part_layout(size: int, hashes: list[str]) -> None:
         raise UnprocessableError(msg)
 
 
+def _is_referenced(db: Session, digest: str) -> bool:
+    """Whether a public cache pointer or a snapshot bundle names the digest.
+
+    Only upload dedup uses this, it never decides who may read a blob.
+    """
+    public = db.scalar(
+        select(StorePointer.id)
+        .where(StorePointer.tier == StoreTier.PUBLIC, StorePointer.hash == digest)
+        .limit(1)
+    )
+    if public is not None:
+        return True
+    bundle = db.scalar(
+        select(StoreSnapshot.id).where(StoreSnapshot.bundle_hash == digest).limit(1)
+    )
+    return bundle is not None
+
+
 def request_upload(
     db: Session, req: UploadRequest, run_id: uuid.UUID | None = None
 ) -> UploadPresent | UploadSingle | UploadChunked:
@@ -68,7 +87,7 @@ def request_upload(
         if not record_pending(db, bucket, [req.hash], run_id, check=[req.hash]):
             return UploadPresent()
         stored = None
-    if stored is not None and is_published(db, req.hash):
+    if stored is not None and _is_referenced(db, req.hash):
         raise UnprocessableError(_PUBLISHED)
     part_size = settings.store_part_size
     if req.size > part_size:
@@ -136,7 +155,7 @@ def _complete_chunked(
     existing = bucket.head_blob(digest)
     if existing == size:
         return UploadPresent()
-    if existing is not None and is_published(db, digest):
+    if existing is not None and _is_referenced(db, digest):
         raise UnprocessableError(_PUBLISHED)
     if _joined_digest(bucket, parts) != digest:
         msg = "the parts do not hash to the declared sha256"

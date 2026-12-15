@@ -76,6 +76,14 @@ class Unreachable(Exception):  # noqa: N818
     """The store did not answer as the contract says."""
 
 
+class NeedsToken(Unreachable):
+    """The hub answered 401 or 403: the run has no valid token for the store."""
+
+
+class UrlExpired(Exception):  # noqa: N818
+    """A presigned bucket URL was refused (a 403), which is how an expiry looks."""
+
+
 class Refused(Exception):  # noqa: N818
     """A healthy store refused this request (a 422), so only this output is skipped."""
 
@@ -89,6 +97,22 @@ class Entry:
     path: str
     hash: str
     size: int
+    # Presigned GETs from a lookup: one `url`, or `parts` of (url, hash, size).
+    url: str | None = None
+    parts: tuple[tuple[str, str, int], ...] | None = None
+
+
+def _entry(f: dict[str, Any]) -> Entry:
+    parts = f.get("parts")
+    return Entry(
+        f["path"],
+        f["hash"],
+        int(f["size"]),
+        url=f.get("url"),
+        parts=None
+        if parts is None
+        else tuple((p["url"], p["hash"], int(p["size"])) for p in parts),
+    )
 
 
 def _hostname(host: str) -> str:
@@ -169,6 +193,10 @@ class StoreClient:
             raise Refused(msg)
         if status not in expected:
             msg = f"{method} {url}: unexpected status {status}"
+            if status in (HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN) and (
+                url.startswith(self.base)
+            ):
+                raise NeedsToken(msg)
             raise Unreachable(msg)
         return _Response(status, payload, hdrs)
 
@@ -176,44 +204,48 @@ class StoreClient:
         resp = self._request(
             "GET",
             f"{self.base}/pointers/{name}",
+            auth=True,
             expected=(HTTPStatus.OK, HTTPStatus.NOT_FOUND),
         )
         if resp.status == HTTPStatus.NOT_FOUND:
             return None
         try:
-            return [
-                Entry(f["path"], f["hash"], int(f["size"]))
-                for f in resp.json()["files"]
-            ]
+            return [_entry(f) for f in resp.json()["files"]]
         except (KeyError, TypeError, ValueError) as e:
             msg = f"malformed pointer for {name}"
             raise Unreachable(msg) from e
 
-    def fetch(self, digest: str, dest: Path) -> None:
-        """Download the blob `digest` to `dest`, sending no credential.
-
-        Network failures raise `Unreachable`, local file errors stay `OSError`.
-        """
+    def fetch(self, entry: Entry, dest: Path) -> None:
+        """Download the blob of `entry` to `dest` from its presigned URLs."""
+        if entry.parts is not None:
+            urls = [part[0] for part in entry.parts]
+        elif entry.url is not None:
+            urls = [entry.url]
+        else:
+            msg = f"the store holds no blob {entry.hash}"
+            raise BlobMissing(msg)
         with dest.open("wb") as out:
-            for chunk in self._blob_chunks(digest):
-                out.write(chunk)
+            for url in urls:
+                for chunk in self._blob_chunks(url):
+                    out.write(chunk)
 
-    def _blob_chunks(self, digest: str) -> Iterator[bytes]:
-        request = urllib.request.Request(  # noqa: S310
-            f"{self.base}/objects/{digest}", headers={"User-Agent": USER_AGENT}
-        )
+    def _blob_chunks(self, url: str) -> Iterator[bytes]:
+        request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})  # noqa: S310
         try:
             with urllib.request.urlopen(request, timeout=TIMEOUT) as resp:  # noqa: S310
                 while chunk := resp.read(_CHUNK):
                     yield chunk
         except urllib.error.HTTPError as e:
             if e.code == HTTPStatus.NOT_FOUND:
-                msg = f"GET objects/{digest}: not found"
+                msg = f"GET {url}: not found"
                 raise BlobMissing(msg) from e
-            msg = f"GET objects/{digest}: unexpected status {e.code}"
+            if e.code == HTTPStatus.FORBIDDEN:
+                msg = f"GET {url}: refused, the URL has probably expired"
+                raise UrlExpired(msg) from e
+            msg = f"GET {url}: unexpected status {e.code}"
             raise Unreachable(msg) from e
         except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
-            msg = f"GET objects/{digest}: {e}"
+            msg = f"GET {url}: {e}"
             raise Unreachable(msg) from e
 
     def upload(self, digest: str, size: int, source: Path) -> None:

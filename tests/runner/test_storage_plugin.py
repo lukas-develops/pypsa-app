@@ -37,10 +37,13 @@ from runner.plugin.snakemake_storage_plugin_pypsa_app import (
 )
 from runner.plugin.snakemake_storage_plugin_pypsa_app.remote import (
     USER_AGENT,
+    BlobMissing,
     Entry,
+    NeedsToken,
     Refused,
     StoreClient,
     Unreachable,
+    UrlExpired,
     base_url,
 )
 from tests.support.fakes.storeapi import FakeStoreApi
@@ -349,7 +352,6 @@ def test_remote_file_hit_lands_in_local_tier(remote, api, root, tmp_path, run) -
         f"{_digest(b'remote payload')} 14\n"
     )
     assert not list((root / "tmp").iterdir())
-    assert all(auth is None for _m, _p, auth in api.calls("GET", "/api/v1/store/obj"))
     assert all(auth is None for _m, _p, auth in api.calls("GET", "/s3/"))
 
 
@@ -521,7 +523,8 @@ def test_a_cached_output_above_the_part_size_is_published_in_parts(
     assert api.checksums == expected
     assert api.pointers[f"{KEY}.nc"] == [{"path": "", "hash": digest, "size": 10}]
     fetched = tmp_path / "fetched"
-    StoreClient(api.host, TOKEN).fetch(digest, fetched)
+    (entry,) = StoreClient(api.host, TOKEN).lookup(f"{KEY}.nc")
+    StoreClient(api.host, TOKEN).fetch(entry, fetched)
     assert fetched.read_bytes() == data
 
     # A second upload of the same blob negotiates present and sends no parts.
@@ -587,7 +590,9 @@ def test_server_error_is_unreachable(api, tmp_path) -> None:
     with pytest.raises(Unreachable):
         client.lookup(KEY)
     with pytest.raises(Unreachable):
-        client.fetch(_digest(b"x"), tmp_path / "x")
+        client.fetch(
+            Entry("", _digest(b"x"), 1, url=f"http://{api.host}/s3/x"), tmp_path / "x"
+        )
 
 
 def test_missing_blob_is_a_miss_not_offline(remote, api, root, tmp_path, run) -> None:
@@ -601,13 +606,145 @@ def test_missing_blob_is_a_miss_not_offline(remote, api, root, tmp_path, run) ->
     assert _retrieve(remote, f"{OTHER_KEY}.nc", tmp_path / "wd" / "b.nc", run, api.host)
 
 
-def test_fetch_follows_the_redirect_without_credentials(api, tmp_path) -> None:
-    digest = api.add_file("n", b"data")
-    StoreClient(api.host, TOKEN).fetch(digest, tmp_path / "x")
+def test_lookup_sends_the_token(api) -> None:
+    api.add_file("n", b"data")
+
+    assert StoreClient(api.host, TOKEN).lookup("n") is not None
+
+    assert api.calls("GET", "/api/v1/store/pointers/")[0][2] == f"Bearer {TOKEN}"
+
+
+def test_fetch_follows_a_whole_blob_url_without_credentials(api, tmp_path) -> None:
+    api.add_file("n", b"data")
+    client = StoreClient(api.host, TOKEN)
+    (entry,) = client.lookup("n")
+
+    client.fetch(entry, tmp_path / "x")
 
     assert (tmp_path / "x").read_bytes() == b"data"
-    assert [m for m, _p, _a in api.requests] == ["GET", "GET"]
-    assert all(auth is None for _m, _p, auth in api.requests)
+    assert all(auth is None for _m, _p, auth in api.calls("GET", "/s3/"))
+    assert len(api.calls("GET", "/s3/")) == 1
+
+
+def test_fetch_joins_chunk_parts_in_order(api, tmp_path) -> None:
+    parts = [b"aaaa", b"bbbb", b"cc"]
+    hashes = [_digest(p) for p in parts]
+    for h, p in zip(hashes, parts, strict=True):
+        api.blobs[h] = p
+    whole = b"".join(parts)
+    api.chunks[_digest(whole)] = (len(whole), hashes)
+    api.pointers["n"] = [{"path": "", "hash": _digest(whole), "size": len(whole)}]
+    client = StoreClient(api.host, TOKEN)
+    (entry,) = client.lookup("n")
+
+    client.fetch(entry, tmp_path / "x")
+
+    assert (tmp_path / "x").read_bytes() == whole
+    assert [p for _m, p, _a in api.calls("GET", "/s3/")] == [f"/s3/{h}" for h in hashes]
+
+
+def test_an_entry_without_url_or_parts_is_missing(api, tmp_path) -> None:
+    digest = api.add_file("n", b"gone")
+    del api.blobs[digest]
+    client = StoreClient(api.host, TOKEN)
+    (entry,) = client.lookup("n")
+
+    with pytest.raises(BlobMissing):
+        client.fetch(entry, tmp_path / "x")
+
+
+def test_a_bucket_404_is_a_missing_blob(api, tmp_path) -> None:
+    api.add_file("n", b"data")
+    client = StoreClient(api.host, TOKEN)
+    (entry,) = client.lookup("n")
+    api.blobs.clear()
+
+    with pytest.raises(BlobMissing):
+        client.fetch(entry, tmp_path / "x")
+
+
+def test_an_expired_url_raises_url_expired(api, tmp_path) -> None:
+    api.add_file("n", b"data")
+    client = StoreClient(api.host, TOKEN)
+    (entry,) = client.lookup("n")
+    api.expire_next = 1
+
+    with pytest.raises(UrlExpired):
+        client.fetch(entry, tmp_path / "x")
+
+
+@pytest.mark.parametrize("token", [None, "wrong"])
+def test_a_refused_token_logs_once_and_goes_offline(
+    api, root, tmp_path, run, caplog, token
+) -> None:
+    api.add_file(f"{KEY}.nc", b"data")
+    api.add_file(f"{OTHER_KEY}.nc", b"data")
+    provider = _provider(root, tmp_path / "prefix", token=token)
+    caplog.set_level(logging.WARNING, logger="test")
+
+    assert not _retrieve(provider, f"{KEY}.nc", tmp_path / "wd" / "a.nc", run, api.host)
+    seen = len(api.requests)
+    assert not _retrieve(
+        provider, f"{OTHER_KEY}.nc", tmp_path / "wd" / "b.nc", run, api.host
+    )
+
+    warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert warnings == [
+        (
+            "the shared store needs a token, using the local tier only: "
+            f"GET http://{api.host}/api/v1/store/pointers/{KEY}.nc: "
+            "unexpected status 401"
+        )
+    ]
+    assert len(api.requests) == seen
+
+
+def test_a_forbidden_lookup_needs_a_token(api, tmp_path) -> None:
+    api.fail = 403
+    with pytest.raises(NeedsToken):
+        StoreClient(api.host, TOKEN).lookup(KEY)
+
+
+def test_one_expired_url_triggers_one_relookup(
+    remote, api, root, tmp_path, run
+) -> None:
+    api.add_file(f"{KEY}.nc", b"payload")
+    api.expire_next = 1
+
+    assert _retrieve(remote, f"{KEY}.nc", tmp_path / "wd" / "a.nc", run, api.host)
+
+    assert len(api.calls("GET", "/api/v1/store/pointers/")) == 2
+    assert _blob(root, b"payload").exists()
+    assert not remote.offline
+
+
+def test_two_expired_urls_in_a_row_go_offline(remote, api, root, tmp_path, run) -> None:
+    api.add_file(f"{KEY}.nc", b"payload")
+    api.expire_next = 2
+
+    assert not _retrieve(remote, f"{KEY}.nc", tmp_path / "wd" / "a.nc", run, api.host)
+
+    assert remote.offline
+    assert len(api.calls("GET", "/api/v1/store/pointers/")) == 2
+    assert not _blob(root, b"payload").exists()
+
+
+def test_a_chunked_blob_lands_whole_in_the_local_tier(
+    remote, api, root, tmp_path, run
+) -> None:
+    parts = [b"aaaa", b"bbbb", b"cc"]
+    hashes = [_digest(p) for p in parts]
+    for h, p in zip(hashes, parts, strict=True):
+        api.blobs[h] = p
+    whole = b"".join(parts)
+    api.chunks[_digest(whole)] = (len(whole), hashes)
+    api.pointers[f"{KEY}.nc"] = [
+        {"path": "", "hash": _digest(whole), "size": len(whole)}
+    ]
+
+    assert _retrieve(remote, f"{KEY}.nc", tmp_path / "wd" / "a.nc", run, api.host)
+
+    assert _blob(root, whole).read_bytes() == whole
 
 
 def test_pointer_conflict_returns_false(api) -> None:
@@ -682,10 +819,11 @@ def test_complete_size_mismatch_is_a_refusal(api, tmp_path) -> None:
 
 
 def test_local_disk_errors_are_not_outages(api, tmp_path) -> None:
-    digest = api.add_file("n", b"data")
+    api.add_file("n", b"data")
     client = StoreClient(api.host, TOKEN)
+    (entry,) = client.lookup("n")
     with pytest.raises(OSError):  # noqa: PT011
-        client.fetch(digest, tmp_path / "missing-dir" / "x")
+        client.fetch(entry, tmp_path / "missing-dir" / "x")
     api.upload_body = None
     with pytest.raises(OSError):  # noqa: PT011
         client.upload(_digest(b"x"), 1, tmp_path / "absent")

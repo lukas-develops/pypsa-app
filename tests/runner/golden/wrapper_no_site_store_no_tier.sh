@@ -5,7 +5,6 @@ echo $$ > "$CTL/pid"
 HEARTBEAT_PID=$!
 export TMPDIR="$CTL/tmp"
 mkdir -p "$TMPDIR"
-ORIG_PYTHONPATH="${PYTHONPATH:-}"
 export PYTHONPATH="$CTL/plugin${PYTHONPATH:+:$PYTHONPATH}"
 if ! /opt/pixi install >> "$CTL/stdout.log" 2>&1; then
     printf '%s\n' 'pixi install failed for the workflow environment (see the run log)' > "$CTL/reason"

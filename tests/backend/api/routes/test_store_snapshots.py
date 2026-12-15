@@ -14,6 +14,7 @@ from moto import mock_aws
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from pypsa_app.backend.api.deps.auth import get_current_user_optional
 from pypsa_app.backend.api.routes.store import router as store_router
 from pypsa_app.backend.bucket import client as bucket_client
 from pypsa_app.backend.bucket.client import Bucket, BucketUnavailableError
@@ -377,30 +378,43 @@ def test_an_editor_session_uploads_with_a_body_project(
     assert bare.status_code == 422
 
 
-def test_a_snapshot_blob_is_downloadable_through_objects(
+def test_a_snapshot_blob_stays_present_and_is_not_served_by_hash(
     client: TestClient, project: Project, editor: dict[str, str]
 ) -> None:
     entry = _entry("a", b"payload")
     client.post(_url(project), json=_body(1, [entry]), headers=editor)
 
-    res = client.get(f"/store/objects/{entry['hash']}")
+    again = client.post(
+        "/store/uploads",
+        json={
+            "hash": entry["hash"],
+            "size": entry["size"],
+            "project_id": str(project.id),
+        },
+        headers=editor,
+    )
 
-    assert res.status_code == 307
+    assert again.json() == {"state": "present"}
+    assert client.get(f"/store/objects/{entry['hash']}").status_code == 404
 
 
-def test_a_snapshot_bundle_is_downloadable_through_objects(
+def test_a_snapshot_bundle_stays_on_upload(
     client: TestClient, project: Project, editor: dict[str, str]
 ) -> None:
     entry = _entry("a", b"payload")
-    bundle, _size = _put_blob(b"git bundle bytes")
+    bundle, size = _put_blob(b"git bundle bytes")
     posted = client.post(
         _url(project), json=_body(1, [entry], bundle_hash=bundle), headers=editor
     )
     assert posted.status_code == 200
 
-    res = client.get(f"/store/objects/{bundle}")
+    wrong = client.post(
+        "/store/uploads",
+        json={"hash": bundle, "size": size + 1, "project_id": str(project.id)},
+        headers=editor,
+    )
 
-    assert res.status_code == 307
+    assert wrong.status_code == 422
 
 
 def test_a_missing_bundle_is_422_naming_the_bundle(
@@ -1647,3 +1661,128 @@ def test_a_held_subtree_wins_over_a_proposed_file_above_it_on_a_stale_proposal(
 
     assert res.status_code == 200
     assert set(_current_rows(client, project, auth)) == {"a", "b", "d/empty"}
+
+
+def _urls(project: Project) -> str:
+    return _url(project, "/1/urls")
+
+
+def _published(
+    client: TestClient, project: Project, editor: dict[str, str], **kw: object
+) -> dict[str, str]:
+    files = [_entry("a.txt", b"a"), _entry("d/b.txt", b"bb"), _entry("c", b"ccc")]
+    res = client.post(_url(project), json=_body(1, files, **kw), headers=editor)
+    assert res.status_code == 200
+    return {f["path"]: f["hash"] for f in files}
+
+
+def test_snapshot_urls_need_a_credential(
+    client: TestClient, app: FastAPI, project: Project, editor: dict[str, str]
+) -> None:
+    _published(client, project, editor)
+    app.dependency_overrides[get_current_user_optional] = lambda: None
+
+    res = client.post(_urls(project), json={"paths": ["a.txt"]})
+
+    assert res.status_code == 401
+
+
+def test_snapshot_urls_refuse_another_projects_run_token(
+    client: TestClient, db: Session, project: Project, editor: dict[str, str]
+) -> None:
+    _published(client, project, editor)
+    other = Project(name="other", workflow_sha="sha1")
+    db.add(other)
+    db.commit()
+
+    res = client.post(
+        _urls(project), json={"paths": ["a.txt"]}, headers=_token(db, other)[0]
+    )
+
+    assert res.status_code == 403
+
+
+def test_snapshot_urls_hide_the_project_from_a_session_without_viewer(
+    client: TestClient,
+    app: FastAPI,
+    db: Session,
+    project: Project,
+    editor: dict[str, str],
+) -> None:
+    _published(client, project, editor)
+    authenticate_as(app, add_user(db))
+
+    res = client.post(_urls(project), json={"paths": ["a.txt"]})
+
+    # The access policy answers 404 for a non-member, hiding the project.
+    assert res.status_code == 404
+
+
+def test_a_viewer_session_gets_only_the_requested_paths(
+    client: TestClient,
+    app: FastAPI,
+    db: Session,
+    project: Project,
+    editor: dict[str, str],
+) -> None:
+    hashes = _published(client, project, editor)
+    viewer = add_user(db)
+    add_member(db, project, viewer, ProjectRole.VIEWER)
+    authenticate_as(app, viewer)
+
+    res = client.post(_urls(project), json={"paths": ["d/b.txt", "c"]})
+
+    assert res.status_code == 200
+    body = res.json()
+    assert {f["path"] for f in body["files"]} == {"d/b.txt", "c"}
+    assert all(f["hash"] == hashes[f["path"]] and f["url"] for f in body["files"])
+    assert body["bundle"] is None
+
+
+def test_the_projects_run_token_gets_urls(
+    client: TestClient, db: Session, project: Project, editor: dict[str, str]
+) -> None:
+    _published(client, project, editor)
+
+    res = client.post(
+        _urls(project), json={"paths": ["a.txt"]}, headers=_token(db, project)[0]
+    )
+
+    assert res.status_code == 200
+    assert [f["path"] for f in res.json()["files"]] == ["a.txt"]
+
+
+def test_an_unknown_path_is_422_naming_it(
+    client: TestClient, project: Project, editor: dict[str, str]
+) -> None:
+    _published(client, project, editor)
+
+    res = client.post(_urls(project), json={"paths": ["a.txt", "nope", "nada"]})
+
+    assert res.status_code == 422
+    assert "nope" in res.text
+
+
+def test_an_unknown_version_is_404(
+    client: TestClient, project: Project, editor: dict[str, str]
+) -> None:
+    _published(client, project, editor)
+
+    res = client.post(_url(project, "/9/urls"), json={"paths": []})
+
+    assert res.status_code == 404
+
+
+def test_bundle_true_signs_the_bundle(
+    client: TestClient, project: Project, editor: dict[str, str]
+) -> None:
+    digest, size = _put_blob(b"bundle-bytes")
+    _published(client, project, editor, bundle_hash=digest)
+
+    res = client.post(_urls(project), json={"paths": [], "bundle": True})
+
+    assert res.status_code == 200
+    bundle = res.json()["bundle"]
+    assert (bundle["hash"], bundle["size"]) == (digest, size)
+    assert bundle["url"]
+    assert res.json()["files"] == []

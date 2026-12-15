@@ -21,8 +21,42 @@ class PointerWrite(BaseModel):
     files: list[StoreFile] = Field(min_length=1)
 
 
+class PartUrl(BaseModel):
+    hash: Digest
+    size: int = Field(ge=0)
+    url: str
+
+
+class SignedBlob(BaseModel):
+    """A blob with presigned GETs: one ``url``, or ``parts`` for a chunked blob.
+
+    Both are null when the bucket does not hold the blob.
+    """
+
+    hash: Digest
+    size: int = Field(ge=0)
+    url: str | None = None
+    parts: list[PartUrl] | None = None
+
+
+class SignedFile(SignedBlob):
+    path: str = Field(max_length=512)
+
+
+class SnapshotUrlRequest(BaseModel):
+    """The files of one snapshot version to presign, and optionally its bundle."""
+
+    paths: list[str] = Field(max_length=1000)
+    bundle: bool = False
+
+
+class SnapshotUrls(BaseModel):
+    files: list[SignedFile]
+    bundle: SignedBlob | None = None
+
+
 class PointerResponse(BaseModel):
-    files: list[StoreFile]
+    files: list[SignedFile]
     created_at: datetime
 
 

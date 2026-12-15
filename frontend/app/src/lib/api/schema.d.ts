@@ -2115,26 +2115,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/store/objects/{digest}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Object
-         * @description Redirect to a presigned GET of a published blob, or stream a chunked one.
-         */
-        get: operations["get_object_api_v1_store_objects__digest__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/store/pointers/{name}": {
         parameters: {
             query?: never;
@@ -2144,7 +2124,7 @@ export interface paths {
         };
         /**
          * Get Pointer
-         * @description The files a store name points at.
+         * @description The files a store name points at, each with a presigned GET.
          */
         get: operations["get_pointer_api_v1_store_pointers__name__get"];
         /**
@@ -2213,6 +2193,26 @@ export interface paths {
         get: operations["get_snapshot_api_v1_store_projects__project_id__snapshots__version__get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/store/projects/{project_id}/snapshots/{version}/urls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Snapshot Urls
+         * @description Presigned GETs for the requested files of one version, and its bundle.
+         */
+        post: operations["post_snapshot_urls_api_v1_store_projects__project_id__snapshots__version__urls_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5389,6 +5389,15 @@ export interface components {
             /** Part */
             part: components["schemas"]["TextPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["CloneRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["ChartRefPart"] | components["schemas"]["CompactionPart"] | components["schemas"]["AskPart"] | components["schemas"]["AnswerPart"];
         };
+        /** PartUrl */
+        PartUrl: {
+            /** Hash */
+            hash: string;
+            /** Size */
+            size: number;
+            /** Url */
+            url: string;
+        };
         /**
          * PasswordChangeRequest
          * @description Body for a signed-in user changing their own password.
@@ -5425,7 +5434,7 @@ export interface components {
              */
             created_at: string;
             /** Files */
-            files: components["schemas"]["StoreFile"][];
+            files: components["schemas"]["SignedFile"][];
         };
         /** PointerWrite */
         PointerWrite: {
@@ -6696,6 +6705,35 @@ export interface components {
             member_lookup: boolean;
         };
         /**
+         * SignedBlob
+         * @description A blob with presigned GETs: one ``url``, or ``parts`` for a chunked blob.
+         *
+         *     Both are null when the bucket does not hold the blob.
+         */
+        SignedBlob: {
+            /** Hash */
+            hash: string;
+            /** Parts */
+            parts?: components["schemas"]["PartUrl"][] | null;
+            /** Size */
+            size: number;
+            /** Url */
+            url?: string | null;
+        };
+        /** SignedFile */
+        SignedFile: {
+            /** Hash */
+            hash: string;
+            /** Parts */
+            parts?: components["schemas"]["PartUrl"][] | null;
+            /** Path */
+            path: string;
+            /** Size */
+            size: number;
+            /** Url */
+            url?: string | null;
+        };
+        /**
          * SnapshotEntry
          * @description An empty folder or an in-project symlink of a snapshot, no blob behind it.
          */
@@ -6829,6 +6867,25 @@ export interface components {
             run_id: string | null;
             /** Version */
             version: number;
+        };
+        /**
+         * SnapshotUrlRequest
+         * @description The files of one snapshot version to presign, and optionally its bundle.
+         */
+        SnapshotUrlRequest: {
+            /**
+             * Bundle
+             * @default false
+             */
+            bundle: boolean;
+            /** Paths */
+            paths: string[];
+        };
+        /** SnapshotUrls */
+        SnapshotUrls: {
+            bundle?: components["schemas"]["SignedBlob"] | null;
+            /** Files */
+            files: components["schemas"]["SignedFile"][];
         };
         /**
          * SnapshotWindow
@@ -11643,35 +11700,6 @@ export interface operations {
             };
         };
     };
-    get_object_api_v1_store_objects__digest__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                digest: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            307: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     get_pointer_api_v1_store_pointers__name__get: {
         parameters: {
             query?: never;
@@ -11823,6 +11851,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SnapshotResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_snapshot_urls_api_v1_store_projects__project_id__snapshots__version__urls_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SnapshotUrlRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SnapshotUrls"];
                 };
             };
             /** @description Validation Error */

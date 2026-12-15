@@ -1,4 +1,4 @@
-"""The store API over moto: pointers, the object redirect, uploads."""
+"""The store API over moto: pointers with signed urls, uploads."""
 
 import base64
 import hashlib
@@ -110,6 +110,10 @@ def _file(digest: str, size: int, path: str = "") -> dict[str, object]:
     return {"path": path, "hash": digest, "size": size}
 
 
+def _plain(f: dict[str, object]) -> dict[str, object]:
+    return {k: f[k] for k in ("path", "hash", "size")}
+
+
 def test_lookup_404(client: TestClient) -> None:
     assert client.get("/store/pointers/missing.nc").status_code == 404
 
@@ -127,7 +131,7 @@ def test_file_pointer_round_trip(
     assert put.status_code == 200
     assert put.json() == {"written": True}
     body = got.json()
-    assert body["files"] == [_file(digest, size)]
+    assert [_plain(f) for f in body["files"]] == [_file(digest, size)]
     assert body["created_at"]
 
 
@@ -146,7 +150,7 @@ def test_tree_pointer_round_trip(
     )
     got = client.get("/store/pointers/tree").json()
 
-    assert sorted(got["files"], key=lambda f: f["path"]) == sorted(
+    assert sorted((_plain(f) for f in got["files"]), key=lambda f: f["path"]) == sorted(
         files, key=lambda f: f["path"]
     )
 
@@ -269,7 +273,7 @@ def test_conflicting_rewrite_is_409_and_identical_is_not_written(
     assert same.status_code == 200
     assert same.json() == {"written": False}
     assert other.status_code == 409
-    assert client.get(url).json()["files"] == [_file(a, sa)]
+    assert [_plain(f) for f in client.get(url).json()["files"]] == [_file(a, sa)]
 
 
 def test_pointer_write_leaves_an_index_object(
@@ -335,7 +339,59 @@ def test_bucket_failure_on_the_index_rolls_back_with_503(
     assert client.get("/store/pointers/k.nc").status_code == 404
 
 
-def test_object_redirects_for_a_named_hash_without_a_credential(
+def test_lookup_without_a_credential_is_401(
+    app: FastAPI, client: TestClient, bkt: Bucket, auth: dict[str, str]
+) -> None:
+    digest, size = _put_blob(bkt, b"payload")
+    client.put(
+        "/store/pointers/k.nc", json={"files": [_file(digest, size)]}, headers=auth
+    )
+    anonymous(app)
+
+    assert client.get("/store/pointers/k.nc").status_code == 401
+    assert client.get("/store/pointers/missing.nc").status_code == 401
+
+
+def test_lookup_with_an_expired_token_is_401(
+    app: FastAPI, client: TestClient, db: Session
+) -> None:
+    settings_override(
+        mode="server",
+        database_url="postgresql://x/y",
+        redis_url="redis://localhost:6379/0",
+        run_token_grace=0,
+    )
+    done = _run(db, RunStatus.COMPLETED, completed_at=utcnow() - timedelta(hours=1))
+    token = mint_run_token(db, done.id)
+    db.commit()
+    anonymous(app)
+
+    r = client.get("/store/pointers/k.nc", headers={"Authorization": f"Bearer {token}"})
+
+    assert r.status_code == 401
+
+
+def test_lookup_signs_a_url_for_a_run_token_of_any_project(
+    app: FastAPI, client: TestClient, bkt: Bucket, auth: dict[str, str], db: Session
+) -> None:
+    digest, size = _put_blob(bkt, b"payload")
+    client.put(
+        "/store/pointers/k.nc", json={"files": [_file(digest, size)]}, headers=auth
+    )
+    anonymous(app)
+    other = mint_run_token(db, _run(db).id)
+    db.commit()
+
+    r = client.get("/store/pointers/k.nc", headers={"Authorization": f"Bearer {other}"})
+
+    assert r.status_code == 200
+    (f,) = r.json()["files"]
+    assert f["parts"] is None
+    assert f"objects/{digest}" in f["url"]
+    assert "Signature" in f["url"]
+
+
+def test_lookup_signs_a_url_for_a_session(
     client: TestClient, bkt: Bucket, auth: dict[str, str]
 ) -> None:
     digest, size = _put_blob(bkt, b"payload")
@@ -343,15 +399,20 @@ def test_object_redirects_for_a_named_hash_without_a_credential(
         "/store/pointers/k.nc", json={"files": [_file(digest, size)]}, headers=auth
     )
 
-    r = client.get(f"/store/objects/{digest}")
+    (f,) = client.get("/store/pointers/k.nc").json()["files"]
 
-    assert r.status_code == 307
-    assert f"objects/{digest}" in r.headers["location"]
-    assert "Signature" in r.headers["location"]
+    assert f["parts"] is None
+    assert f"objects/{digest}" in f["url"]
 
 
-def test_object_is_404_for_an_unnamed_hash(client: TestClient, bkt: Bucket) -> None:
-    digest, _ = _put_blob(bkt, b"orphan")
+def test_the_object_route_is_not_mounted(
+    client: TestClient, bkt: Bucket, auth: dict[str, str]
+) -> None:
+    digest, size = _put_blob(bkt, b"payload")
+    client.put(
+        "/store/pointers/k.nc", json={"files": [_file(digest, size)]}, headers=auth
+    )
+
     assert client.get(f"/store/objects/{digest}").status_code == 404
 
 
@@ -515,7 +576,7 @@ def test_completion_with_parts_of_other_bytes_is_422(
 
 
 @pytest.mark.usefixtures("small_parts")
-def test_completed_chunked_blob_is_present_and_streams(
+def test_completed_chunked_blob_is_present_and_lists_its_parts(
     client: TestClient, auth: dict[str, str], db: Session, bkt: Bucket
 ) -> None:
     data = bytes(range(25))
@@ -535,10 +596,12 @@ def test_completed_chunked_blob_is_present_and_streams(
     assert again.json() == {"state": "present"}
     assert reparts.json() == {"urls": [None, None, None]}
     _publish(client, auth, digest, len(data))
-    got = client.get(f"/store/objects/{digest}")
-    assert got.status_code == 200
-    assert got.content == data
-    assert got.headers["content-length"] == str(len(data))
+    (f,) = client.get("/store/pointers/pub.nc").json()["files"]
+    assert f["url"] is None
+    assert [(p["hash"], p["size"]) for p in f["parts"]] == [
+        (h, min(PART, len(data) - i * PART)) for i, h in enumerate(hashes)
+    ]
+    assert all(f"objects/{p['hash']}" in p["url"] for p in f["parts"])
 
 
 @pytest.mark.usefixtures("small_parts")
@@ -555,19 +618,6 @@ def test_completing_over_an_existing_chunked_blob_keeps_its_chunk_list(
 
     assert done.json() == {"state": "present"}
     assert bkt.chunk_list(digest) == before
-
-
-@pytest.mark.usefixtures("small_parts")
-def test_chunked_blob_with_a_missing_part_is_404(
-    client: TestClient, auth: dict[str, str], bkt: Bucket
-) -> None:
-    data = bytes(range(25))
-    digest, hashes = _put_parts(client, auth, data)
-    _complete(client, auth, digest, len(data), hashes)
-    _publish(client, auth, digest, len(data))
-    bkt._client.delete_object(Bucket=NAME, Key=f"objects/{hashes[1]}")
-
-    assert client.get(f"/store/objects/{digest}").status_code == 404
 
 
 @pytest.mark.usefixtures("small_parts")
@@ -589,7 +639,6 @@ def test_completion_from_another_project_keeps_a_published_chunk(
 
     assert r.status_code == 422
     assert bkt.head(hashes[1]) == PART
-    assert client.get(f"/store/objects/{digest}").status_code != 404
 
 
 @pytest.mark.usefixtures("small_parts")
@@ -752,7 +801,8 @@ def test_racing_file_and_tree_writers_of_one_name_second_gets_409(
         r = client.put("/store/pointers/x", json=bodies[second], headers=auth)
 
     assert r.status_code == 409
-    assert client.get("/store/pointers/x").json()["files"] == bodies[first]["files"]
+    got = client.get("/store/pointers/x").json()["files"]
+    assert [_plain(f) for f in got] == bodies[first]["files"]
 
 
 def test_racing_identical_rewrite_is_not_written(
@@ -854,7 +904,8 @@ def test_a_blob_of_identical_parts_completes(
 
     assert r.json() == {"state": "present"}
     _publish(client, auth, digest, len(data))
-    assert client.get(f"/store/objects/{digest}").content == data
+    (f,) = client.get("/store/pointers/pub.nc").json()["files"]
+    assert [p["hash"] for p in f["parts"]] == hashes
 
 
 @pytest.mark.usefixtures("small_parts")

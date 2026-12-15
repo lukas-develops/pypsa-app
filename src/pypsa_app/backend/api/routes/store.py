@@ -1,11 +1,10 @@
-"""The shared content store API: pointers, object redirects and uploads."""
+"""The shared content store API: pointers, uploads and snapshots."""
 
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request
 from fastapi import Path as PathParam
-from fastapi.responses import RedirectResponse, Response, StreamingResponse
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import (
@@ -13,20 +12,21 @@ from pypsa_app.backend.api.deps import (
     get_db,
     require_run_token,
     require_run_token_or_session,
+    require_store_reader,
     require_store_upload,
 )
 from pypsa_app.backend.api.ratelimit import enforce_expensive
 from pypsa_app.backend.bucket import require_bucket
-from pypsa_app.backend.bucket.client import ChunkList
 from pypsa_app.backend.errors import ForbiddenError
 from pypsa_app.backend.schemas.store import (
-    Digest,
     PointerResponse,
     PointerWrite,
     PointerWritten,
     SnapshotPublish,
     SnapshotPublished,
     SnapshotResponse,
+    SnapshotUrlRequest,
+    SnapshotUrls,
     UploadChunked,
     UploadComplete,
     UploadParts,
@@ -44,8 +44,12 @@ Name = Annotated[str, PathParam(max_length=255)]
 
 
 @router.get("/pointers/{name}")
-def get_pointer(name: Name, db: Annotated[Session, Depends(get_db)]) -> PointerResponse:
-    """The files a store name points at."""
+def get_pointer(
+    name: Name,
+    db: Annotated[Session, Depends(get_db)],
+    _caller: Annotated[StoreCaller, Depends(require_run_token_or_session)],
+) -> PointerResponse:
+    """The files a store name points at, each with a presigned GET."""
     return store.lookup_pointer(db, name)
 
 
@@ -58,25 +62,6 @@ def put_pointer(
 ) -> PointerWritten:
     """Record a pointer for a run, first writer wins."""
     return store.write_pointer(db, name, body.files, grant.run_id)
-
-
-@router.get(
-    "/objects/{digest}",
-    response_class=RedirectResponse,
-    status_code=307,
-)
-def get_object(
-    digest: Annotated[Digest, PathParam()], db: Annotated[Session, Depends(get_db)]
-) -> Response:
-    """Redirect to a presigned GET of a published blob, or stream a chunked one."""
-    location = store.object_location(db, digest)
-    if isinstance(location, ChunkList):
-        return StreamingResponse(
-            require_bucket().iter_blob(digest),
-            media_type="application/octet-stream",
-            headers={"Content-Length": str(location.size)},
-        )
-    return RedirectResponse(location, status_code=307)
 
 
 @router.post("/uploads")
@@ -161,3 +146,17 @@ def get_snapshot(
 ) -> SnapshotResponse:
     """One version of the project's snapshots."""
     return store.read_snapshot(db, project_id, version)
+
+
+@router.post("/projects/{project_id}/snapshots/{version}/urls")
+def post_snapshot_urls(
+    project_id: UUID,
+    version: int,
+    body: SnapshotUrlRequest,
+    db: Annotated[Session, Depends(get_db)],
+    caller: Annotated[StoreCaller, Depends(require_store_reader)],  # noqa: ARG001 the gate
+) -> SnapshotUrls:
+    """Presigned GETs for the requested files of one version, and its bundle."""
+    return store.sign_snapshot(
+        db, require_bucket(), project_id, version, body.paths, bundle=body.bundle
+    )

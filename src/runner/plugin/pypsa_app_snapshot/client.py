@@ -96,6 +96,34 @@ class BlobMissing(StoreError):  # noqa: N818
     """The store holds no blob for the hash."""
 
 
+class UrlExpired(StoreError):  # noqa: N818
+    """A presigned bucket URL was refused (a 403), which is how an expiry looks."""
+
+
+@dataclass(frozen=True)
+class Source:
+    """Where a blob's bytes are: a presigned `url`, or `parts` of (url, hash, size)."""
+
+    url: str | None = None
+    parts: tuple[tuple[str, str, int], ...] | None = None
+
+
+@dataclass(frozen=True)
+class Signed:
+    """The sources a sign call returned, None for a blob the bucket lacks."""
+
+    files: dict[str, Source | None] = field(default_factory=dict)
+    bundle: Source | None = None
+
+
+def _source(blob: dict[str, Any]) -> Source | None:
+    parts = blob.get("parts")
+    if parts is not None:
+        return Source(parts=tuple((p["url"], p["hash"], int(p["size"])) for p in parts))
+    url = blob.get("url")
+    return None if url is None else Source(url=url)
+
+
 @dataclass(frozen=True)
 class FileRow:
     path: str
@@ -183,7 +211,10 @@ class SnapshotStore(Protocol):
         held: Sequence[str] = (),
     ) -> Published: ...
     def snapshot(self, version: int | None) -> Snapshot | None: ...
-    def fetch(self, digest: str, dest: Path) -> None: ...
+    def sign(
+        self, version: int, paths: list[str], *, bundle: bool = False
+    ) -> Signed: ...
+    def fetch(self, digest: str, dest: Path, source: Source | None = None) -> None: ...
 
 
 def parse_snapshot(resp: dict[str, Any]) -> Snapshot:
@@ -226,7 +257,21 @@ class RowsFileStore:
             raise StoreError(msg)
         return parse_snapshot(resp)
 
-    def fetch(self, digest: str, dest: Path) -> None:  # noqa: ARG002
+    def sign(
+        self,
+        version: int,  # noqa: ARG002
+        paths: list[str],  # noqa: ARG002
+        *,
+        bundle: bool = False,  # noqa: ARG002
+    ) -> Signed:
+        return Signed()
+
+    def fetch(
+        self,
+        digest: str,
+        dest: Path,  # noqa: ARG002
+        source: Source | None = None,  # noqa: ARG002
+    ) -> None:
         msg = f"blob {digest} is not in the site tier"
         raise BlobMissing(msg)
 
@@ -520,23 +565,50 @@ class HttpStore:
             return None
         return parse_snapshot(self._json(payload))
 
-    def fetch(self, digest: str, dest: Path) -> None:
-        """Download the blob `digest` to `dest`, sending no credential."""
-        request = urllib.request.Request(  # noqa: S310
-            f"{self.base}/objects/{digest}", headers={"User-Agent": USER_AGENT}
+    def sign(self, version: int, paths: list[str], *, bundle: bool = False) -> Signed:
+        """Presigned sources for `paths` of snapshot `version`, and its bundle."""
+        _status, payload = self._request(
+            "POST",
+            f"{self.base}/projects/{self.project_id}/snapshots/{version}/urls",
+            body={"paths": paths, "bundle": bundle},
         )
+        resp = self._json(payload)
         try:
-            with (
-                urllib.request.urlopen(request, timeout=TIMEOUT) as resp,  # noqa: S310
-                dest.open("wb") as out,
-            ):
+            files = {f["path"]: _source(f) for f in resp["files"]}
+            blob = resp.get("bundle")
+            return Signed(files, None if blob is None else _source(blob))
+        except (KeyError, TypeError, ValueError) as e:
+            msg = "malformed sign response"
+            raise StoreError(msg) from e
+
+    def fetch(self, digest: str, dest: Path, source: Source | None = None) -> None:
+        """Download blob `digest` from its presigned `source`, no credential sent."""
+        if source is None:
+            msg = f"the store holds no blob {digest}"
+            raise BlobMissing(msg)
+        urls = [p[0] for p in source.parts] if source.parts else [source.url]
+        with dest.open("wb") as out:
+            for url in urls:
+                if url is None:
+                    msg = f"the store holds no blob {digest}"
+                    raise BlobMissing(msg)
+                self._download(digest, url, out)
+
+    @staticmethod
+    def _download(digest: str, url: str, out: BinaryIO) -> None:
+        # Errors name the digest only: the URL's query carries the signature.
+        request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})  # noqa: S310
+        try:
+            with urllib.request.urlopen(request, timeout=TIMEOUT) as resp:  # noqa: S310
                 while chunk := resp.read(_CHUNK):
                     out.write(chunk)
         except urllib.error.HTTPError as e:
-            msg = f"GET objects/{digest}: status {e.code}"
+            msg = f"GET blob {digest}: status {e.code}"
             if e.code == HTTPStatus.NOT_FOUND:
                 raise BlobMissing(msg) from e
+            if e.code == HTTPStatus.FORBIDDEN:
+                raise UrlExpired(msg) from e
             raise StoreError(msg) from e
         except (urllib.error.URLError, http.client.HTTPException, OSError) as e:
-            msg = f"GET objects/{digest}: {e}"
+            msg = f"GET blob {digest}: {type(e).__name__}"
             raise StoreError(msg) from e

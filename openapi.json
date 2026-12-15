@@ -7998,6 +7998,31 @@
     "title": "PartFrame",
     "type": "object"
    },
+   "PartUrl": {
+    "properties": {
+     "hash": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Hash",
+      "type": "string"
+     },
+     "size": {
+      "minimum": 0.0,
+      "title": "Size",
+      "type": "integer"
+     },
+     "url": {
+      "title": "Url",
+      "type": "string"
+     }
+    },
+    "required": [
+     "hash",
+     "size",
+     "url"
+    ],
+    "title": "PartUrl",
+    "type": "object"
+   },
    "PasswordChangeRequest": {
     "description": "Body for a signed-in user changing their own password.",
     "properties": {
@@ -8065,7 +8090,7 @@
      },
      "files": {
       "items": {
-       "$ref": "#/components/schemas/StoreFile"
+       "$ref": "#/components/schemas/SignedFile"
       },
       "title": "Files",
       "type": "array"
@@ -11305,6 +11330,103 @@
     "title": "SharingCapabilities",
     "type": "object"
    },
+   "SignedBlob": {
+    "description": "A blob with presigned GETs: one ``url``, or ``parts`` for a chunked blob.\n\nBoth are null when the bucket does not hold the blob.",
+    "properties": {
+     "hash": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Hash",
+      "type": "string"
+     },
+     "parts": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/PartUrl"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Parts"
+     },
+     "size": {
+      "minimum": 0.0,
+      "title": "Size",
+      "type": "integer"
+     },
+     "url": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Url"
+     }
+    },
+    "required": [
+     "hash",
+     "size"
+    ],
+    "title": "SignedBlob",
+    "type": "object"
+   },
+   "SignedFile": {
+    "properties": {
+     "hash": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Hash",
+      "type": "string"
+     },
+     "parts": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/PartUrl"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Parts"
+     },
+     "path": {
+      "maxLength": 512,
+      "title": "Path",
+      "type": "string"
+     },
+     "size": {
+      "minimum": 0.0,
+      "title": "Size",
+      "type": "integer"
+     },
+     "url": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Url"
+     }
+    },
+    "required": [
+     "hash",
+     "size",
+     "path"
+    ],
+    "title": "SignedFile",
+    "type": "object"
+   },
    "SnapshotEntry": {
     "description": "An empty folder or an in-project symlink of a snapshot, no blob behind it.",
     "properties": {
@@ -11713,6 +11835,55 @@
      "entries"
     ],
     "title": "SnapshotResponse",
+    "type": "object"
+   },
+   "SnapshotUrlRequest": {
+    "description": "The files of one snapshot version to presign, and optionally its bundle.",
+    "properties": {
+     "bundle": {
+      "default": false,
+      "title": "Bundle",
+      "type": "boolean"
+     },
+     "paths": {
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 1000,
+      "title": "Paths",
+      "type": "array"
+     }
+    },
+    "required": [
+     "paths"
+    ],
+    "title": "SnapshotUrlRequest",
+    "type": "object"
+   },
+   "SnapshotUrls": {
+    "properties": {
+     "bundle": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/SignedBlob"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "files": {
+      "items": {
+       "$ref": "#/components/schemas/SignedFile"
+      },
+      "title": "Files",
+      "type": "array"
+     }
+    },
+    "required": [
+     "files"
+    ],
+    "title": "SnapshotUrls",
     "type": "object"
    },
    "SnapshotWindow": {
@@ -20418,46 +20589,9 @@
     ]
    }
   },
-  "/api/v1/store/objects/{digest}": {
-   "get": {
-    "description": "Redirect to a presigned GET of a published blob, or stream a chunked one.",
-    "operationId": "get_object_api_v1_store_objects__digest__get",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "digest",
-      "required": true,
-      "schema": {
-       "pattern": "^[0-9a-f]{64}$",
-       "title": "Digest",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "307": {
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Get Object",
-    "tags": [
-     "store"
-    ]
-   }
-  },
   "/api/v1/store/pointers/{name}": {
    "get": {
-    "description": "The files a store name points at.",
+    "description": "The files a store name points at, each with a presigned GET.",
     "operationId": "get_pointer_api_v1_store_pointers__name__get",
     "parameters": [
      {
@@ -20697,6 +20831,69 @@
      }
     },
     "summary": "Get Snapshot",
+    "tags": [
+     "store"
+    ]
+   }
+  },
+  "/api/v1/store/projects/{project_id}/snapshots/{version}/urls": {
+   "post": {
+    "description": "Presigned GETs for the requested files of one version, and its bundle.",
+    "operationId": "post_snapshot_urls_api_v1_store_projects__project_id__snapshots__version__urls_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "version",
+      "required": true,
+      "schema": {
+       "title": "Version",
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SnapshotUrlRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SnapshotUrls"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Post Snapshot Urls",
     "tags": [
      "store"
     ]

@@ -328,7 +328,8 @@ backend is logged and does not stop the others.
 
 When a bucket is configured (`STORE_BUCKET_*`), the app serves a second tier over HTTP under
 `/api/v1/store`, and the storage plugin reads and writes it. Blobs sit flat at `objects/<hash>`
-in the bucket, and a pointer maps a name to blobs. Reads need no credential. Pointer writes and
+in the bucket, and a pointer maps a name to blobs. Reads need a run token or a session, are checked
+on the name, and return presigned URLs, so a digest alone grants nothing. Pointer writes and
 uploads need the run's bearer token (`Authorization: Bearer <token>`), which is valid while the
 run is live and for `RUN_TOKEN_GRACE` seconds after. A snapshot proposal also needs the token's run
 to be live or pending publish. Without a bucket the routes do not exist.
@@ -338,9 +339,9 @@ relative POSIX paths without `..`. Hashes are lowercase hex sha256.
 
 | Route | Answer |
 | --- | --- |
-| `GET /store/pointers/{name}` | `200 {"files": [{"path", "hash", "size"}], "created_at"}`, or `404`. A file is one entry with path `""`, a tree one entry per file. |
+| `GET /store/pointers/{name}` | Bearer (any live run token) or session, else `401`. `200 {"files": [{"path", "hash", "size", "url", "parts"}], "created_at"}`, or `404`. A file is one entry with path `""`, a tree one entry per file. `url` is a presigned GET when the bucket holds the blob, `parts` (`[{"hash", "size", "url"}]` in order) when it is chunked, both `null` when it holds neither. URLs are signed per request. |
+| `POST /store/projects/{id}/snapshots/{version}/urls` | Viewer session or the project's run token, else `401` or `403`. Body `{"paths": [...], "bundle": bool}`, at most 1000 paths. `200 {"files": [{"path", "hash", "size", "url", "parts"}], "bundle"}` with one presigned entry per requested path and the bundle's `{"hash", "size", "url", "parts"}` when asked; `404` when the version does not exist; `422` on a path the version does not hold. URLs are signed per request. |
 | `PUT /store/pointers/{name}` | Bearer. Body `{"files": [...]}`. `200 {"written": bool}`; `401` on a missing, unknown or expired token; `422` when a hash is absent from the bucket or its size differs; `409` when the name exists with other files (first writer wins, an identical rewrite gives `written=false`). |
-| `GET /store/objects/{hash}` | `307` with `Location` a presigned GET when a public pointer names the hash and the bucket holds it, else `404`. |
 | `POST /store/uploads` | Bearer or session. Body `{"hash", "size"}`. `{"state": "present"}` when the bucket holds the blob, `{"state": "single", "url"}` for a blob up to `STORE_PART_SIZE`, or `{"state": "chunked", "part_size"}` above it. |
 | `POST /store/uploads/parts` | Bearer or session. Body `{"hash", "size", "parts": ["<sha256>", ...]}`. `{"urls": [url | null]}`, one presigned PUT per part, `null` where the part is already in the bucket. |
 | `POST /store/uploads/complete` | Bearer. Body `{"hash", "size"}`. `200 {"state": "present"}`; `422`, with the object deleted, when the bucket's size differs. |
@@ -350,8 +351,8 @@ PUT to `objects/<sha256>`. A larger blob is chunked in two steps: the first call
 `chunked{part_size}`, the client hashes each part, and `POST /store/uploads/parts` returns a presigned PUT
 for each part. A presigned PUT needs the part's checksum up front, which is why negotiation takes
 two steps. Each part is an ordinary `objects/<part sha256>` blob, and `complete` verifies the parts,
-streams them once to check that they join to the blob's sha256, and writes the chunk list. Until #643, `GET /store/objects/{hash}` streams a chunked blob through
-the api instead of redirecting. Each URL signs `x-amz-checksum-sha256`, so the PUT must send that
+streams them once to check that they join to the blob's sha256, and writes the chunk list.
+Each URL signs `x-amz-checksum-sha256`, so the PUT must send that
 header with the base64 of the raw sha256 digest, and the bucket refuses bytes that do not hash to
 the name they are stored under. The bucket must enforce the header: Garage ≥ 1.0 and AWS S3 do.
 Pointer writes record the writing run and the tier `public`.

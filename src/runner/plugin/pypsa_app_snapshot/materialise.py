@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, BinaryIO, Literal
 
 from . import gitbundle
-from .client import BlobMissing, StoreError
+from .client import BlobMissing, StoreError, UrlExpired
 from .rules import (
     OLD_MTIME_NS,
     holds_excluded,
@@ -36,11 +36,12 @@ from .walk import (
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from .client import EntryRow, FileRow, Header, Snapshot, SnapshotStore
+    from .client import EntryRow, FileRow, Header, Snapshot, SnapshotStore, Source
 
 _DEFAULT_MODE = 0o644
 _LINK_ENTRY = 5
 _CHUNK = 1 << 20
+SIGN_BATCH = 256
 
 
 @dataclass(frozen=True)
@@ -54,15 +55,21 @@ class Materialised:
     refused: tuple[str, ...] = ()
 
 
-def fetch_blob(store: SnapshotStore, tier: Path, digest: str, size: int | None) -> None:
-    """Download a blob into the tier, verified whole, stamped `OLD_MTIME_NS`."""
+def fetch_blob(
+    store: SnapshotStore,
+    tier: Path,
+    digest: str,
+    size: int | None,
+    source: Source | None = None,
+) -> None:
+    """Download a blob into the tier from its signed `source` and verify it."""
     dest = tier_object(tier, digest)
     dest.parent.mkdir(parents=True, exist_ok=True)
     fd, name = tempfile.mkstemp(dir=dest.parent, prefix=".fetch-")
     os.close(fd)
     tmp = Path(name)
     try:
-        store.fetch(digest, tmp)
+        store.fetch(digest, tmp, source)
         if (size is not None and tmp.stat().st_size != size) or hash_file(
             tmp
         ) != digest:
@@ -76,7 +83,7 @@ def fetch_blob(store: SnapshotStore, tier: Path, digest: str, size: int | None) 
         tmp.unlink(missing_ok=True)
 
 
-def _fetch_missing(
+def _fetch_missing(  # noqa: PLR0913
     store: SnapshotStore,
     tier: Path,
     blobs: dict[str, int | None],
@@ -84,31 +91,75 @@ def _fetch_missing(
     jobs: int,
     optional: set[str],
     paths: dict[str, str],
+    *,
+    version: int | None,
 ) -> int:
-    """Fetch the blobs the tier lacks. A blob in `optional` may be missing from the
-    store, any other miss raises `BlobMissing` naming its path."""
+    """Fetch the blobs the tier lacks, signing each batch just before fetching."""
     missing = {d: n for d, n in blobs.items() if not tier_object(tier, d).exists()}
+    digests = list(missing)
     done = 0
     if progress:
         progress(0, len(missing))
     with ThreadPoolExecutor(max_workers=max(1, jobs)) as pool:
-        futures = [
-            pool.submit(fetch_blob, store, tier, d, n) for d, n in missing.items()
-        ]
-        for digest, future in zip(missing, futures, strict=True):
-            try:
-                future.result()
-            except (BlobMissing, FileNotFoundError) as exc:
-                if digest in optional:
-                    continue
-                if not isinstance(exc, BlobMissing):
-                    raise
-                msg = f"blob {digest} for {paths[digest]} is not in the site tier"
-                raise BlobMissing(msg) from exc
-            done += 1
-            if progress:
-                progress(done, len(missing))
+        for start in range(0, len(digests), SIGN_BATCH):
+            batch = digests[start : start + SIGN_BATCH]
+            errors = _fetch_batch(store, tier, pool, missing, batch, paths, version)
+            expired = [d for d in batch if isinstance(errors.get(d), UrlExpired)]
+            if expired:
+                again = _fetch_batch(
+                    store, tier, pool, missing, expired, paths, version
+                )
+                for d in expired:
+                    retry = again.get(d)
+                    if isinstance(retry, UrlExpired):
+                        msg = f"blob {d} for {paths[d]}: the signed URL expired twice"
+                        raise StoreError(msg) from retry
+                    if retry is None:
+                        del errors[d]
+                    else:
+                        errors[d] = retry
+            for digest in batch:
+                exc = errors.get(digest)
+                if exc is not None:
+                    if digest in optional and isinstance(
+                        exc, (BlobMissing, FileNotFoundError)
+                    ):
+                        continue
+                    if not isinstance(exc, BlobMissing):
+                        raise exc
+                    msg = f"blob {digest} for {paths[digest]} is not in the site tier"
+                    raise BlobMissing(msg) from exc
+                done += 1
+                if progress:
+                    progress(done, len(missing))
     return done
+
+
+def _fetch_batch(
+    store: SnapshotStore,
+    tier: Path,
+    pool: ThreadPoolExecutor,
+    sizes: dict[str, int | None],
+    batch: list[str],
+    paths: dict[str, str],
+    version: int | None,
+) -> dict[str, Exception]:
+    """Sign `batch` and fetch it on `pool`; the failure of each blob that failed."""
+    sources: dict[str, Source | None] = {}
+    if version is not None:
+        signed = store.sign(version, [paths[d] for d in batch])
+        sources = {d: signed.files.get(paths[d]) for d in batch}
+    futures = {
+        d: pool.submit(fetch_blob, store, tier, d, sizes[d], sources.get(d))
+        for d in batch
+    }
+    errors: dict[str, Exception] = {}
+    for digest, future in futures.items():
+        try:
+            future.result()
+        except (StoreError, FileNotFoundError) as exc:
+            errors[digest] = exc
+    return errors
 
 
 def fetch_lazy(
@@ -141,11 +192,16 @@ def fetch_lazy(
             del links[path]
     blobs: dict[str, int | None] = {entry[3]: entry[1] for entry in links.values()}
     paths: dict[str, str] = {}
+    required: set[str] = set()
     for path, entry in links.items():
         if optional is None or not optional(path):
+            if entry[3] not in required:
+                paths[entry[3]] = path
+            required.add(entry[3])
+        else:
             paths.setdefault(entry[3], path)
     return adopted + _fetch_missing(
-        store, tier, blobs, None, jobs, set(blobs) - set(paths), paths
+        store, tier, blobs, None, jobs, set(blobs) - required, paths, version=None
     )
 
 
@@ -459,12 +515,15 @@ def _place_entries(
     return other, sorted(e.path for e in pending)
 
 
-def _ensure_bundle(store: SnapshotStore, tier: Path, digest: str) -> int:
+def _ensure_bundle(
+    store: SnapshotStore, tier: Path, digest: str, version: int | None
+) -> int:
     """Make the bundle `digest` present in the tier, recording its use; 1 if fetched."""
     if tier_object(tier, digest).exists():
         touch_use(tier, digest)
         return 0
-    fetch_blob(store, tier, digest, None)
+    source = None if version is None else store.sign(version, [], bundle=True).bundle
+    fetch_blob(store, tier, digest, None, source)
     return 1
 
 
@@ -477,7 +536,7 @@ def _restore_git(
     if not header.bundle_hash:
         return set(), {}, 0
     bundle = tier_object(tier, header.bundle_hash)
-    fetched = _ensure_bundle(store, tier, header.bundle_hash)
+    fetched = _ensure_bundle(store, tier, header.bundle_hash, header.version)
     tracked = gitbundle.restore(workdir, bundle, header.origin_url, header.pinned_ref)
     links = {
         path: target
@@ -617,10 +676,20 @@ def materialise(  # noqa: PLR0913
         elif not (not copy and lazy is not None and lazy(row)):
             blobs[row.hash] = row.size
             if optional is None or not optional(row):
+                if row.hash not in required:
+                    paths[row.hash] = row.path
                 required.add(row.hash)
+            else:
                 paths.setdefault(row.hash, row.path)
     fetched += _fetch_missing(
-        store, tier, blobs, progress, jobs, set(blobs) - required, paths
+        store,
+        tier,
+        blobs,
+        progress,
+        jobs,
+        set(blobs) - required,
+        paths,
+        version=header.version,
     )
 
     absent = _absent(plan, blobs, tier, lazy)

@@ -66,7 +66,9 @@ from runner.plugin.pypsa_app_snapshot import (
     Producer,
     Published,
     PublishResult,
+    Signed,
     Snapshot,
+    Source,
     StoreError,
     Upload,
     fetch_blob,
@@ -247,7 +249,21 @@ class HubStore:
             ],
         )
 
-    def fetch(self, digest: str, dest: Path) -> None:
+    def sign(
+        self,
+        version: int,  # noqa: ARG002
+        paths: list[str],  # noqa: ARG002
+        *,
+        bundle: bool = False,  # noqa: ARG002
+    ) -> Signed:
+        return Signed()
+
+    def fetch(
+        self,
+        digest: str,
+        dest: Path,
+        source: Source | None = None,  # noqa: ARG002
+    ) -> None:
         with content_store().open(digest) as src, dest.open("wb") as out:
             shutil.copyfileobj(src, out)
 

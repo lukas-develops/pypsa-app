@@ -45,7 +45,15 @@ from snakemake_interface_storage_plugins.storage_provider import (
     StorageQueryValidationResult,
 )
 
-from .remote import BlobMissing, Entry, Refused, StoreClient, Unreachable
+from .remote import (
+    BlobMissing,
+    Entry,
+    NeedsToken,
+    Refused,
+    StoreClient,
+    Unreachable,
+    UrlExpired,
+)
 
 if TYPE_CHECKING:
     from snakemake_interface_storage_plugins.io import IOCacheStorageInterface
@@ -178,7 +186,11 @@ class StorageProvider(StorageProviderBase):
         if not self.offline:
             self.offline = True
             # Snakemake's logger prints the message without applying %-args.
-            msg = f"the shared store is unreachable, using the local tier only: {error}"
+            if isinstance(error, NeedsToken):
+                reason = "needs a token"
+            else:
+                reason = "is unreachable"
+            msg = f"the shared store {reason}, using the local tier only: {error}"
             self.logger.warning(msg)
 
     @classmethod
@@ -353,22 +365,20 @@ class StorageObject(StorageObjectRead, StorageObjectWrite):
             if not entries or not self._entries_valid(entries):
                 return False
             scratch.mkdir(parents=True, exist_ok=True)
-            for entry in entries:
-                if self._blob_present(entry.hash):
-                    continue
-                temp = scratch / f"{uuid.uuid4().hex}.part"
-                temps.append(temp)
-                client.fetch(entry.hash, temp)
-                if _digest_of(temp) != (entry.hash, entry.size):
+            try:
+                complete = self._fetch_missing(client, entries, scratch, temps)
+            except UrlExpired:
+                # The URLs were signed per lookup, so one fresh lookup renews them.
+                entries = client.lookup(self._name())
+                if not entries or not self._entries_valid(entries):
                     return False
-                temp.chmod(0o444)
-                blob = provider.blob_path(entry.hash)
-                blob.parent.mkdir(parents=True, exist_ok=True)
-                temp.replace(blob)
+                complete = self._fetch_missing(client, entries, scratch, temps)
+            if not complete:
+                return False
             self._write_local_pointer(entries)
         except (BlobMissing, Refused):
             return False
-        except Unreachable as e:
+        except (Unreachable, UrlExpired) as e:
             provider.go_offline(e)
             return False
         except OSError:
@@ -377,6 +387,29 @@ class StorageObject(StorageObjectRead, StorageObjectWrite):
             for temp in temps:
                 with contextlib.suppress(OSError):
                     temp.unlink()
+        return True
+
+    def _fetch_missing(
+        self,
+        client: StoreClient,
+        entries: list[Entry],
+        scratch: Path,
+        temps: list[Path],
+    ) -> bool:
+        """Fetch the blobs not yet local, False when one fails its hash or size."""
+        provider = self.provider
+        for entry in entries:
+            if self._blob_present(entry.hash):
+                continue
+            temp = scratch / f"{uuid.uuid4().hex}.part"
+            temps.append(temp)
+            client.fetch(entry, temp)
+            if _digest_of(temp) != (entry.hash, entry.size):
+                return False
+            temp.chmod(0o444)
+            blob = provider.blob_path(entry.hash)
+            blob.parent.mkdir(parents=True, exist_ok=True)
+            temp.replace(blob)
         return True
 
     @staticmethod

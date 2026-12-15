@@ -5,7 +5,6 @@ echo $$ > "$CTL/pid"
 HEARTBEAT_PID=$!
 export TMPDIR="$CTL/tmp"
 mkdir -p "$TMPDIR"
-ORIG_PYTHONPATH="${PYTHONPATH:-}"
 export PYTHONPATH="$CTL/plugin${PYTHONPATH:+:$PYTHONPATH}"
 if ! /opt/pixi install >> "$CTL/stdout.log" 2>&1; then
     printf '%s\n' 'pixi install failed for the workflow environment (see the run log)' > "$CTL/reason"
@@ -23,11 +22,7 @@ CACHE_ARGS=()
 LOGGER_ARGS=(
     --logger pypsa-app --logger-pypsa-app-events "$CTL/events.jsonl"
 )
-if PYTHONPATH="$ORIG_PYTHONPATH" /opt/pixi run --no-install python -c "import snakemake_storage_plugin_pypsa_app" >/dev/null 2>&1; then
-    rm -rf "$CTL/storage-plugin"
-else
-    export PYTHONPATH="$CTL/storage-plugin${PYTHONPATH:+:$PYTHONPATH}"
-fi
+export PYTHONPATH="$CTL/storage-plugin${PYTHONPATH:+:$PYTHONPATH}"
 if /opt/pixi run --no-install python -c 'import snakemake.api; from snakemake.storage import StorageRegistry; StorageRegistry.cache_storage_provider; import snakemake_storage_plugin_pypsa_app' >> "$CTL/stdout.log" 2>&1; then
     mkdir -p /tier/objects /tier/index /tier/storage/job-1
     export SNAKEMAKE_OUTPUT_CACHE=pypsa-app://h:1

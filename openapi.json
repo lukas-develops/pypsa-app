@@ -13729,6 +13729,7 @@
     "properties": {
      "amount": {
       "exclusiveMinimum": 0.0,
+      "maximum": 1000000000000000.0,
       "title": "Amount",
       "type": "integer"
      },
@@ -13813,6 +13814,7 @@
      "monthly_credit": {
       "anyOf": [
        {
+        "maximum": 1000000000000000.0,
         "minimum": 0.0,
         "type": "integer"
        },

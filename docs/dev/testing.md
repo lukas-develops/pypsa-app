@@ -162,6 +162,11 @@ cold-open time re-records `open.first_views.small` and `open.first_views.scale` 
 Apple M1 Pro, under the usual `max(0.02, 3 x p95)` rule in `budgets.py`, because those budgets
 include datarecord's owner-map fold on the first attribute read, about 0.3 s on a cold small open.
 
+The Scale suite (`make test-scale`, `tests/recordstats/test_scale.py`) follows the same rule from now
+on. A re-recorded metric budget is `max(0.02, 3 x t)`, t being the higher of two runs on the M1 Pro
+of the time the test asserts on (the fastest of its repeats, the `seconds` junit property). Only
+budgets over in the nightly get re-recorded.
+
 ## Redundancy
 
 `tools/coverage_redundancy.py` nominates tests whose branch coverage other tests already provide, and

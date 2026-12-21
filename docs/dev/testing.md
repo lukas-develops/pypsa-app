@@ -55,7 +55,7 @@ and the digest and be bumped within 30 days; a pin that has to last longer shoul
 
 ## Sharding
 
-The PR tier targets about 15 minutes wall across four shards; a test over about 30 s on its own
+The PR tier targets about 15 minutes wall across five shards; a test over about 30 s on its own
 carries `slow`. `PYPSA_APP_TEST_SHARD=i/n` reproduces shard `i` of `n` of the PR run locally.
 
 ## KVM

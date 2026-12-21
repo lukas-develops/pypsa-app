@@ -8,45 +8,50 @@ import {
   FolderOpen,
   FolderPlus,
   House,
-  Library,
-  Map as MapIcon,
+  PanelRight,
+  LayoutGrid,
   MessageSquare,
   Monitor,
   Moon,
   Plus,
-  Rows2,
   Settings,
   Shield,
   Sun,
-  Table,
   X,
 } from "lucide-react"
 import type { QueryClient } from "@tanstack/react-query"
 import type { ComponentType } from "react"
+import { KEYS } from "@/lib/keys"
 import { createProjectReport } from "@/lib/api/queries"
 import { openHome } from "@/features/home"
 import { openSettings, showDialog } from "@/lib/stores/dialogs"
 import {
+  activeSlice,
   descOf,
+  refOf,
   kindOf,
-  focusedPane,
+  focusedGroup,
+  focusedRef,
+  canNewGroup,
+  newGroupFromFocused,
+  openInNewGroup,
   isStageEmpty,
   openTab,
   setFocusedFields,
+  toggleInspector,
   showChat,
+  toggleChatHidden,
   useLayoutStore,
+  type TabActionCtx,
   type TabDescriptor,
   type TabKind,
 } from "@/workspace"
-import { listPanes, type Edge, type SurfaceRef } from "@/workspace/layout/model"
+import { refKey, type SurfaceRef } from "@/workspace/layout/model"
 import { closeSurface } from "@/workspace/stage/close"
-import { resolveDrop } from "@/workspace/stage/resolve-drop"
 import { resolveSurface, type ResolvedSurface } from "@/workspace/stage/surface"
 import { useThemeStore } from "@/lib/theme"
 
 export interface CommandCtx {
-  /** Set to the record path when the focused workspace tab is a network. */
-  networkPath?: string
   /** Runs are enabled on this deployment. */
   runsEnabled?: boolean
   /** The administration surface is meaningful — there are other accounts to manage. */
@@ -57,9 +62,11 @@ export interface CommandCtx {
   localFiles?: boolean
   /** False, or no active project, opens Import network without a project so the dialog creates one. */
   canEditActiveProject?: boolean
-  /** Pane the palette was opened for (a pane's plus); opens go there instead of the default pane. */
-  paneId?: string
-  /** Open commands go beside the target pane instead of into it (Mod+Enter, Alt+click). */
+  /** Below `md`, where the frame shows chat and editor one at a time and ignores `chatHidden`. */
+  isMobile?: boolean
+  /** Group the palette was opened for (a group's plus); opens go there instead of the focused group. */
+  groupId?: string
+  /** Open commands go into a new group beside the target instead of into it (Mod+Enter, Alt+click). */
   beside?: boolean
   /** Route navigation, supplied by the palette (commands have no hook scope). */
   navigate: (to: string) => void
@@ -69,52 +76,35 @@ export interface CommandCtx {
   queryClient: QueryClient
 }
 
-/** Opens a surface: beside the target pane when asked, else in the pane the bar is scoped to, else the default target. */
+/** Opens a surface: in a new group beside the target when asked, else in the group the bar is scoped to, else the focused one. */
 const openFromPalette = (desc: TabDescriptor, c: CommandCtx) => {
-  if (c.beside) useLayoutStore.getState().openBeside(desc)
-  else openTab(desc, { paneId: c.paneId })
+  if (c.beside) openInNewGroup(desc, c.groupId)
+  else openTab(desc, { groupId: c.groupId })
 }
 
 const activeProject = () => useLayoutStore.getState().activeProjectId
 
-/** The focused pane and its active tab, which the Editor commands act on. */
+/** The focused group and its active tab, which the Editor commands act on. */
 const focusedTab = () => {
   const s = useLayoutStore.getState()
-  const pane = focusedPane(s)
-  const tab = pane?.tabs[pane.active]
-  return { s, pane, tab, index: pane?.active ?? -1 }
+  const group = focusedGroup(s)
+  const tab = group?.tabs[group.active]
+  return { s, group, tab, index: group?.active ?? -1 }
 }
 
 const moveFocusedTab = (delta: number) => {
-  const { s, pane, tab, index } = focusedTab()
-  if (!pane || !tab) return
+  const { s, group, tab, index } = focusedTab()
+  if (!group || !tab) return
   const to = index + delta
-  if (to < 0 || to >= pane.tabs.length) return
-  s.move(tab.ref, pane.id, to)
-}
-
-/** Whether splitting the focused pane's active tab off to `edge` changes the stage. */
-const canSplit = (edge: Edge) => {
-  const { s, pane, tab } = focusedTab()
-  const layout = s.activeProjectId && s.projects[s.activeProjectId]?.history.present
-  if (!pane || !tab || !layout) return false
-  return (
-    resolveDrop(
-      layout,
-      { type: "pill", ref: tab.ref },
-      { type: "edge", paneId: pane.id, edge },
-      null,
-    ) !== null
-  )
-}
-
-const splitFocused = (edge: Edge) => {
-  const { s, pane, tab } = focusedTab()
-  if (pane && tab) s.split(tab.ref, pane.id, edge)
+  if (to < 0 || to >= group.tabs.length) return
+  s.move(tab.ref, group.id, to)
 }
 
 /** Group of the open surfaces, listed first on an empty query. */
 export const ON_STAGE = "On stage"
+
+/** Group of the focused tab's own actions, listed right after On stage. */
+export const TAB_ACTIONS = "Actions"
 
 export interface Command {
   id: string
@@ -195,9 +185,9 @@ export const commands: Command[] = [
   },
   {
     id: "nav.library",
-    label: "Library",
+    label: "Open Project",
     group: "Navigation",
-    icon: Library,
+    icon: LayoutGrid,
     enabled: (c) => inWorkspace(c),
     run: (c) => {
       const projectId = activeProject()
@@ -206,7 +196,7 @@ export const commands: Command[] = [
   },
   {
     id: "nav.activity",
-    label: "Activity",
+    label: "Open Runs",
     group: "Navigation",
     icon: Activity,
     enabled: (c) => inWorkspace(c),
@@ -239,21 +229,13 @@ export const commands: Command[] = [
   },
 
   {
-    id: "view.map",
-    label: "View: Map",
+    id: "chat.toggle",
+    label: "Toggle chat",
     group: "View",
-    icon: MapIcon,
-    // Nothing to draw a map of outside a focused network tab.
-    enabled: (c) => !!c.networkPath,
-    run: () => setFocusedFields({ section: "map" }),
-  },
-  {
-    id: "view.tables",
-    label: "View: Tables",
-    group: "View",
-    icon: Table,
-    enabled: (c) => !!c.networkPath,
-    run: () => setFocusedFields({ section: "tables" }),
+    icon: MessageSquare,
+    shortcut: KEYS.chat,
+    enabled: (c) => inWorkspace(c) && !c.isMobile && !useLayoutStore.getState().chatOnly,
+    run: () => toggleChatHidden(),
   },
   {
     id: "editor.close",
@@ -282,26 +264,19 @@ export const commands: Command[] = [
     icon: ArrowRightToLine,
     enabled: (c) => {
       if (!inWorkspace(c)) return false
-      const { pane, tab, index } = focusedTab()
-      return !!pane && !!tab && index < pane.tabs.length - 1
+      const { group, tab, index } = focusedTab()
+      return !!group && !!tab && index < group.tabs.length - 1
     },
     run: () => moveFocusedTab(1),
   },
   {
-    id: "editor.splitRight",
-    label: "Split editor right",
+    id: "editor.newGroup",
+    label: "Open in new group",
     group: "Editor",
     icon: Columns2,
-    enabled: (c) => inWorkspace(c) && canSplit("right"),
-    run: () => splitFocused("right"),
-  },
-  {
-    id: "editor.splitDown",
-    label: "Split editor down",
-    group: "Editor",
-    icon: Rows2,
-    enabled: (c) => inWorkspace(c) && canSplit("bottom"),
-    run: () => splitFocused("bottom"),
+    shortcut: KEYS.newGroup,
+    enabled: (c) => inWorkspace(c) && !c.isMobile && canNewGroup(),
+    run: () => newGroupFromFocused(),
   },
   {
     id: "theme.toggle",
@@ -358,23 +333,53 @@ export function entityCommands(
   })
 }
 
-/** Make an open surface active and its pane the target, as On stage and its commands do. */
-export function activateOnStage(paneId: string, ref: SurfaceRef) {
+/** Make an open surface active and its group the target, as On stage and its commands do. */
+export function activateOnStage(ref: SurfaceRef) {
   const s = useLayoutStore.getState()
   s.activate(ref)
-  s.touchPane(paneId)
   // Below md the chat may fill the frame, so bring the stage back for the pick to show.
   s.showEditor()
 }
 
-/** One command per open surface, activating it and making its pane the target. */
+/** Group of the surfaces the focused tab can be compared with, shown under that name. */
+const COMPARE_WITH = "Compare with…"
+
+/** One "Compare with" command per other open surface, opening a compare with the focused tab in its group. */
+export function compareCommands(): Command[] {
+  const state = useLayoutStore.getState()
+  const projectId = state.activeProjectId
+  const present = projectId ? state.projects[projectId]?.history.present : undefined
+  const ref = focusedRef(state)
+  const focused = projectId && ref ? descOf(ref, projectId) : null
+  if (!projectId || !present || !focused || focused.kind === "compare") return []
+  return present.groups.flatMap((group) =>
+    group.tabs.flatMap((t): Command[] => {
+      const other = descOf(t.ref, projectId)
+      if (!other || other.kind === "compare" || refKey(t.ref) === refKey(ref!)) return []
+      const surface = resolveSurface(t.ref as SurfaceRef, projectId)
+      return [
+        {
+          id: `compare.${t.ref.kind}.${t.ref.id}`,
+          label: surface.token,
+          group: COMPARE_WITH,
+          icon: Columns2,
+          surface,
+          run: (c) =>
+            openTab({ kind: "compare", projectId, a: focused, b: other }, { groupId: c.groupId }),
+        },
+      ]
+    }),
+  )
+}
+
+/** One command per open surface, activating it and making its group the target. */
 export function stageCommands(): Command[] {
   const state = useLayoutStore.getState()
   const projectId = state.activeProjectId
   const present = projectId ? state.projects[projectId]?.history.present : undefined
   if (!projectId || !present) return []
-  return listPanes(present).flatMap((pane) =>
-    pane.tabs.map((t): Command => {
+  return present.groups.flatMap((group) =>
+    group.tabs.map((t): Command => {
       const surface = resolveSurface(t.ref as SurfaceRef, projectId)
       return {
         id: `stage.${t.ref.kind}.${t.ref.id}`,
@@ -382,7 +387,7 @@ export function stageCommands(): Command[] {
         group: ON_STAGE,
         surface,
         icon: surface.desc ? (kindOf(surface.desc) as TabKind).Icon : undefined,
-        run: () => activateOnStage(pane.id, t.ref as SurfaceRef),
+        run: () => activateOnStage(t.ref as SurfaceRef),
       }
     }),
   )
@@ -412,6 +417,50 @@ export function sessionCommands(
       showChat()
     },
   }))
+}
+
+/** The focused tab's commands: the kind's actions, a Show per other section, and Toggle inspector. */
+export function tabCommands(desc: TabDescriptor | null, ctx: TabActionCtx): Command[] {
+  if (!desc) return []
+  const kind = kindOf(desc)
+  const own: Command[] = (kind.actions?.(desc, ctx) ?? []).map((a) => ({
+    id: `tab.${kind.id}.${a.id}`,
+    label: a.label,
+    group: TAB_ACTIONS,
+    icon: a.icon,
+    run: () => a.run(),
+  }))
+
+  const raw = activeSlice(useLayoutStore.getState())?.viewState[refKey(refOf(desc))]?.fields.section
+  // The palette has the explorer row, not the tab's entity, so a default that reads the entity stays unknown.
+  const current = kind.sections.some((s) => s.id === raw) ? raw : kind.defaultSection(undefined)
+  const shows: Command[] =
+    kind.sections.length > 1
+      ? kind.sections
+          .filter((s) => s.id !== current)
+          .map((s) => ({
+            id: `tab.section.${s.id}`,
+            label: `Show ${s.label}`,
+            group: TAB_ACTIONS,
+            icon: kind.Icon,
+            run: () => setFocusedFields({ section: s.id }),
+          }))
+      : []
+
+  const inspector: Command[] = kind.inspector.length
+    ? [
+        {
+          id: "tab.inspector",
+          label: "Toggle inspector",
+          group: TAB_ACTIONS,
+          icon: PanelRight,
+          shortcut: KEYS.inspector,
+          enabled: (c) => !c.isMobile,
+          run: () => toggleInspector(),
+        },
+      ]
+    : []
+  return [...own, ...shows, ...inspector]
 }
 
 /** The commands the given context allows, grouped, dynamic groups first. */

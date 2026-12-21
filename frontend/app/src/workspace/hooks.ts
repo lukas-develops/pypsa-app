@@ -13,24 +13,27 @@ import {
   type TabKindId,
 } from "./kinds"
 import { rendererOf } from "./registry"
-import { listPanes } from "./layout/model"
+import { listTabs } from "./layout/model"
 import { activeSlice, descOf, focusedRef, useLayoutStore } from "./layout/store"
 import type { ScratchPatch, TabEntry } from "./types"
 
 /**
  * The tab a piece of editor content belongs to. Content components read their
- * per-tab state through this, never the active tab, which in a split view
- * may be another group's.
+ * per-tab state through this, never the active tab, which may be
+ * another group's.
  */
 export interface TabContextValue {
-  /** The pane showing this tab. */
-  paneId: string
+  /** The group showing this tab. */
+  groupId: string
   /** The surface's descriptor and its view state, keyed by `refKey`. */
   entry: TabEntry
   /** Patch this tab's view fields. They are browser-only and never reach the URL. */
   setFields: (patch: FieldPatch) => void
   /** Merge a patch (an object, or an updater of the current slot) into one scratch slot of this tab. */
   setScratch: (section: ScratchSection, patch: ScratchPatch) => void
+  /** In-memory values the tab's content publishes for its inspector, by name. */
+  bridge: Readonly<Record<string, unknown>>
+  setBridge: (name: string, value: unknown) => void
 }
 
 export const TabContext = createContext<TabContextValue | null>(null)
@@ -39,6 +42,13 @@ export function useTabEntry(): TabContextValue {
   const ctx = useContext(TabContext)
   if (!ctx) throw new Error("useTabEntry must be used inside an editor group's content")
   return ctx
+}
+
+/** A live value shared between a tab's content and its inspector sections, in memory only. */
+export function useTabBridge<T>(name: string): [T | undefined, (v: T | undefined) => void] {
+  const { bridge, setBridge } = useTabEntry()
+  const set = useCallback((v: T | undefined) => setBridge(name, v), [setBridge, name])
+  return [bridge[name] as T | undefined, set]
 }
 
 /** This tab's descriptor, narrowed to `kind`. Throws when the tab is of another kind. */
@@ -54,7 +64,7 @@ export function useProjectId(): string | undefined {
 }
 
 /**
- * The focused tab's descriptor: the active tab of the pane last interacted with.
+ * The focused tab's descriptor: the active tab of the group last interacted with.
  * Undefined when nothing is open or the surface cannot be resolved.
  */
 export function useFocusedDescriptor(): TabDescriptor | undefined {
@@ -71,19 +81,17 @@ export function useFocusedDescriptor(): TabDescriptor | undefined {
   )
 }
 
-/** The descriptors of every surface on the active project's stage, panes in layout order. Placeholders are left out. */
+/** The descriptors of every surface on the active project's stage, groups left to right. Placeholders are left out. */
 export function useOpenDescriptors(): TabDescriptor[] {
   const projectId = useLayoutStore((s) => s.activeProjectId)
   const layout = useLayoutStore((s) => activeSlice(s)?.history.present)
   return useMemo(
     () =>
       projectId && layout
-        ? listPanes(layout).flatMap((p) =>
-            p.tabs.flatMap((t) => {
-              const desc = descOf(t.ref, projectId)
-              return desc ? [desc] : []
-            }),
-          )
+        ? listTabs(layout).flatMap((t) => {
+            const desc = descOf(t.ref, projectId)
+            return desc ? [desc] : []
+          })
         : [],
     [projectId, layout],
   )

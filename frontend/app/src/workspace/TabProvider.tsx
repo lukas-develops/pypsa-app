@@ -1,4 +1,4 @@
-import { useCallback, useMemo, type ReactNode } from "react"
+import { useCallback, useMemo, useState, type ReactNode } from "react"
 import { tabKey, type FieldPatch } from "./codec"
 import { TabContext, type TabContextValue } from "./hooks"
 import type { ScratchSection, TabDescriptor } from "./kinds"
@@ -13,11 +13,11 @@ const NO_STATE: TabState = { fields: {}, scratch: {} }
  * state lives in the layout store, keyed by surface, so it survives a move.
  */
 export function TabProvider({
-  paneId,
+  groupId,
   desc,
   children,
 }: {
-  paneId: string
+  groupId: string
   desc: TabDescriptor
   children: ReactNode
 }) {
@@ -33,15 +33,25 @@ export function TabProvider({
       useLayoutStore.getState().setScratch(ref, section, patch),
     [ref],
   )
+  const [bridge, setBridgeState] = useState<Record<string, unknown>>({})
+  const setBridge = useCallback((name: string, v: unknown) => {
+    setBridgeState((b) => {
+      if (Object.is(b[name], v)) return b
+      const { [name]: _, ...rest } = b
+      return v === undefined ? rest : { ...rest, [name]: v }
+    })
+  }, [])
   const value = useMemo<TabContextValue>(
     () => ({
-      paneId,
+      groupId,
       // The entry key stays the attention key (`tabKey`), not the layout's surface key.
       entry: { key: tabKey(desc), desc, state: state ?? NO_STATE },
       setFields,
       setScratch,
+      bridge,
+      setBridge,
     }),
-    [paneId, desc, state, setFields, setScratch],
+    [groupId, desc, state, setFields, setScratch, bridge, setBridge],
   )
   return <TabContext.Provider value={value}>{children}</TabContext.Provider>
 }

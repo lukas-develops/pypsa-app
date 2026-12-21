@@ -5921,7 +5921,7 @@
     ]
    },
    "LayoutAdd": {
-    "description": "A surface the turn opened in a new pane beside or below an anchor.",
+    "description": "A surface the turn opened in the main or side group.",
     "properties": {
      "anchor": {
       "anyOf": [
@@ -5933,12 +5933,12 @@
        }
       ]
      },
-     "edge": {
+     "slot": {
       "enum": [
-       "right",
-       "bottom"
+       "main",
+       "side"
       ],
-      "title": "Edge",
+      "title": "Slot",
       "type": "string"
      },
      "surface": {
@@ -5947,7 +5947,7 @@
     },
     "required": [
      "surface",
-     "edge"
+     "slot"
     ],
     "title": "LayoutAdd",
     "type": "object"
@@ -5993,16 +5993,6 @@
       "title": "Active",
       "type": "integer"
      },
-     "continues": {
-      "anyOf": [
-       {
-        "$ref": "#/components/schemas/StageSurface"
-       },
-       {
-        "type": "null"
-       }
-      ]
-     },
      "tabs": {
       "items": {
        "$ref": "#/components/schemas/StageSurface"
@@ -6026,21 +6016,14 @@
     "type": "object"
    },
    "LayoutPart": {
-    "description": "The stage the assistant wants.\n\n`adds` is set while the turn only opened panes, so the browser can apply\nthem without touching the user's layout.",
+    "description": "The stage the assistant wants.\n\n`adds` lists what the turn opened, so the browser can apply it without\nreplacing the user's layout.",
     "properties": {
      "adds": {
-      "anyOf": [
-       {
-        "items": {
-         "$ref": "#/components/schemas/LayoutAdd"
-        },
-        "type": "array"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Adds"
+      "items": {
+       "$ref": "#/components/schemas/LayoutAdd"
+      },
+      "title": "Adds",
+      "type": "array"
      },
      "layout": {
       "discriminator": {
@@ -6076,6 +6059,7 @@
     "required": [
      "type",
      "layout",
+     "adds",
      "lines"
     ],
     "title": "LayoutPart",
@@ -9977,21 +9961,6 @@
       "description": "Compute backend that executes this run. Required when more than one backend is active.",
       "title": "Backend Id"
      },
-     "callback_url": {
-      "anyOf": [
-       {
-        "format": "uri",
-        "maxLength": 2083,
-        "minLength": 1,
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "Webhook POSTed when the run settles, as a Standard Webhooks style `run.settled` event with `webhook-id` and `webhook-timestamp` headers. Delivery is at-least-once and retried for about 19 hours, so deduplicate on `webhook-id`; a 410 stops retries. Host must match the allowed callback domains setting.",
-      "title": "Callback Url"
-     },
      "configfile": {
       "anyOf": [
        {
@@ -10630,17 +10599,6 @@
      },
      "backend": {
       "$ref": "#/components/schemas/BackendPublicResponse"
-     },
-     "callback_url": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Callback Url"
      },
      "cancelled_for_budget": {
       "default": false,
@@ -12354,22 +12312,7 @@
    "StageChild": {
     "properties": {
      "node": {
-      "discriminator": {
-       "mapping": {
-        "pane": "#/components/schemas/StagePane",
-        "split": "#/components/schemas/StageSplit"
-       },
-       "propertyName": "type"
-      },
-      "oneOf": [
-       {
-        "$ref": "#/components/schemas/StagePane"
-       },
-       {
-        "$ref": "#/components/schemas/StageSplit"
-       }
-      ],
-      "title": "Node"
+      "$ref": "#/components/schemas/StagePane"
      },
      "size": {
       "maximum": 100.0,
@@ -12416,21 +12359,19 @@
     "type": "object"
    },
    "StageSplit": {
+    "description": "The row of groups, one pane each.",
     "properties": {
      "children": {
       "items": {
        "$ref": "#/components/schemas/StageChild"
       },
-      "maxItems": 4,
+      "maxItems": 3,
       "minItems": 2,
       "title": "Children",
       "type": "array"
      },
      "dir": {
-      "enum": [
-       "h",
-       "v"
-      ],
+      "const": "h",
       "title": "Dir",
       "type": "string"
      },
@@ -14925,7 +14866,7 @@
   },
   "/api/v1/admin/runs/{run_id}": {
    "delete": {
-    "description": "Delete any run (admin only), recording an active run's completion callback.",
+    "description": "Delete any run (admin only), settling an active one CANCELLED first.",
     "operationId": "delete_run_admin_api_v1_admin_runs__run_id__delete",
     "parameters": [
      {
@@ -20199,7 +20140,7 @@
   },
   "/api/v1/runs/{run_id}": {
    "delete": {
-    "description": "Delete a run: settle it CANCELLED if still active, then remove the row.\n\nA run settled here records its completion callback (status ``CANCELLED``) in the\noutbox, so the row may already be gone when the listener receives it. A 503\nleaves the row in place when the backend could not remove the job, so the\ndelete can be retried.",
+    "description": "Delete a run: settle it CANCELLED if still active, then remove the row.\n\nA 503 leaves the row in place when the backend could not remove the job, so the\ndelete can be retried.",
     "operationId": "delete_run_api_v1_runs__run_id__delete",
     "parameters": [
      {

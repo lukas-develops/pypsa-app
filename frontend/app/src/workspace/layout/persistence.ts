@@ -9,14 +9,14 @@ import {
 } from "../kinds"
 import { rendererOf } from "../registry"
 import type { TabState } from "../types"
+import { fromTree, parseStoredTree } from "./legacy"
+import { isString, parseTab } from "./parse-tab"
 import {
   EMPTY_LAYOUT,
-  MAX_PANES,
   RECENT_CAP,
-  listPanes,
   normalize,
+  type Group,
   type Layout,
-  type Node,
   type SurfaceRef,
   type Tab,
 } from "./model"
@@ -29,43 +29,30 @@ export interface StoredProject {
   recent: SurfaceRef[]
 }
 
-const isString = (v: unknown): v is string => typeof v === "string" && v !== ""
-
-function parseTab(raw: unknown): Tab | null {
-  if (!isRecord(raw) || !isRecord(raw.ref)) return null
-  const { kind, id } = raw.ref
-  if (!isString(kind) || typeof id !== "string") return null
-  return { ref: { kind, id }, pinned: raw.pinned === true, byAssistant: raw.byAssistant === true }
+function parseGroup(raw: unknown): Group | null {
+  if (!isRecord(raw) || !Array.isArray(raw.tabs)) return null
+  const tabs = raw.tabs.map(parseTab)
+  if (tabs.some((t) => t === null)) return null
+  // A group without a size is a malformed layout, as in the legacy tree parser.
+  if (typeof raw.size !== "number" || !Number.isFinite(raw.size)) return null
+  return {
+    id: "",
+    tabs: tabs as Tab[],
+    active: typeof raw.active === "number" && Number.isInteger(raw.active) ? raw.active : 0,
+    size: raw.size,
+  }
 }
 
-function parseNode(raw: unknown): Node | null {
-  if (!isRecord(raw) || !isString(raw.id)) return null
-  if (raw.type === "pane") {
-    if (!Array.isArray(raw.tabs)) return null
-    const tabs = raw.tabs.map(parseTab)
-    if (tabs.some((t) => t === null)) return null
-    const active = typeof raw.active === "number" && Number.isInteger(raw.active) ? raw.active : 0
-    return { type: "pane", id: raw.id, tabs: tabs as Tab[], active }
-  }
-  if (raw.type === "split" && (raw.dir === "h" || raw.dir === "v") && Array.isArray(raw.children)) {
-    const children: { node: Node; size: number }[] = []
-    for (const c of raw.children) {
-      const node = isRecord(c) ? parseNode(c.node) : null
-      if (!node || !isRecord(c) || typeof c.size !== "number" || !Number.isFinite(c.size))
-        return null
-      children.push({ node, size: c.size })
-    }
-    return { type: "split", id: raw.id, dir: raw.dir, children }
-  }
-  return null
-}
-
-/** A stored layout, or the empty one when it is malformed or holds more than four panes. */
+/** A stored layout (groups, or a legacy tree), or the empty one when it is malformed. */
 function parseStoredLayout(raw: unknown): Layout {
-  const node = isRecord(raw) ? parseNode(raw.root) : null
-  if (!node) return EMPTY_LAYOUT
-  const layout = normalize({ root: node })
-  return listPanes(layout).length > MAX_PANES ? EMPTY_LAYOUT : layout
+  if (!isRecord(raw)) return EMPTY_LAYOUT
+  if (Array.isArray(raw.groups)) {
+    const groups = raw.groups.map(parseGroup)
+    if (groups.some((g) => g === null)) return EMPTY_LAYOUT
+    return normalize({ groups: groups as Group[] })
+  }
+  const tree = parseStoredTree(raw.root)
+  return tree ? fromTree(tree) : EMPTY_LAYOUT
 }
 
 /** Declared fields only, string values through `normalizeField`, so defaults and empties fall out. */
@@ -105,6 +92,7 @@ function parseViewState(raw: unknown, projectId: string): Record<string, TabStat
     out[key] = {
       fields: parseFields(desc as TabDescriptor, value.fields),
       scratch: parseScratch(desc as TabDescriptor, value.scratch),
+      ...(value.inspector === true && { inspector: true as const }),
     }
   }
   return out
@@ -114,16 +102,29 @@ function parseViewState(raw: unknown, projectId: string): Record<string, TabStat
 export interface FrameState {
   /** Per resizable surface id, its react-resizable-panels layout. Opaque here. */
   sizes: Record<string, unknown>
+  /** Whether the desktop chat column is collapsed to nothing. Persisted. */
+  chatHidden: boolean
   mobileView: "editor" | "chat"
+  /** The most groups the stage holds at this viewport width. Not persisted. */
+  maxGroups: 2 | 3
+  /** The stage's width in px, null until measured. Not persisted. */
+  stageWidth: number | null
 }
 
-export const DEFAULT_FRAME: FrameState = { sizes: {}, mobileView: "editor" }
+export const DEFAULT_FRAME: FrameState = {
+  sizes: {},
+  chatHidden: false,
+  mobileView: "editor",
+  maxGroups: 3,
+  stageWidth: null,
+}
 
 /** The persisted half of a frame. Fields failing their type check fall back to the default. */
-export function parseFrame(raw: unknown): Pick<FrameState, "sizes"> {
+export function parseFrame(raw: unknown): Pick<FrameState, "sizes" | "chatHidden"> {
   const p = isRecord(raw) ? raw : {}
   return {
     sizes: isRecord(p.sizes) ? p.sizes : {},
+    chatHidden: p.chatHidden === true,
   }
 }
 
@@ -149,7 +150,7 @@ export function parseStoredProject(raw: unknown, projectId: string): StoredProje
 
 export function parseStoredWorkspace(raw: unknown): {
   projects: Record<string, StoredProject>
-  frame: Pick<FrameState, "sizes">
+  frame: Pick<FrameState, "sizes" | "chatHidden">
 } {
   const source = isRecord(raw) && isRecord(raw.projects) ? raw.projects : {}
   const projects: Record<string, StoredProject> = {}

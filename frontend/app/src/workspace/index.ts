@@ -1,5 +1,5 @@
 /**
- * The workspace engine: the one stage of panes and tabs. The layout store is
+ * The workspace engine: the one stage of groups and tabs. The layout store is
  * the source of truth, the URL hash projects it, and `UrlSync` is the only writer.
  *
  * Two doors open a tab. `tabHref` builds the link for anything a user may
@@ -9,7 +9,7 @@
  * Kind cycle rule: `kinds.ts` imports each `features/<kind>/kind.ts` deep; a
  * `kind.ts` imports `@/workspace` as types only and lazy-loads its renderers.
  */
-export { KINDS, kindOf, type TabDescriptor, type TabKindId } from "./kinds"
+export { KINDS, kindOf, type SingleDescriptor, type TabDescriptor, type TabKindId } from "./kinds"
 export { renderers } from "./registry"
 
 export type {
@@ -19,6 +19,7 @@ export type {
   FieldDef,
   RowMenuItem,
   ScratchDef,
+  TabActionCtx,
   TabKind,
 } from "./types"
 export { tabHref, tabKey } from "./codec"
@@ -27,7 +28,15 @@ export { markUnseen, observe, show, unseenLabels, useUnseen, useUnseenMap } from
 export { openReportIds, viewContext } from "./view-context"
 export { layoutCallbacks, watchSession } from "./assistant-layout/controller"
 export { focusedReportId } from "./assistant-layout/wire"
-export { openTab, showChat } from "./actions"
+export {
+  canNewGroup,
+  newGroupFromFocused,
+  openInNewGroup,
+  openTab,
+  showChat,
+  toggleChatHidden,
+  toggleInspector,
+} from "./actions"
 export { DEFAULT_FRAME } from "./layout/persistence"
 export type { TabEntry, TabState } from "./types"
 export {
@@ -38,6 +47,7 @@ export {
   useProjectId,
   useScratch,
   useSetFields,
+  useTabBridge,
   useTabEntry,
   useTabField,
 } from "./hooks"
@@ -47,8 +57,9 @@ export {
   canRedo,
   canUndo,
   descOf,
-  focusedPane,
+  focusedGroup,
   focusedRef,
+  inspectorOpen,
   isStageEmpty,
   refOf,
   useLayoutStore,

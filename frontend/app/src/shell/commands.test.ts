@@ -5,10 +5,11 @@
  * shows the user an action the server will refuse.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { KEYS } from "@/lib/keys"
 import { stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
-import { DEFAULT_FRAME, focusedPane, useLayoutStore } from "@/workspace"
-import { resetLayoutStore, stageKeys } from "@/workspace/layout/test-support"
-import { listPanes } from "@/workspace/layout/model"
+import { DEFAULT_FRAME, focusedGroup, useLayoutStore, type TabActionCtx } from "@/workspace"
+import { KINDS } from "@/workspace/kinds"
+import { resetLayoutStore, seedTabs, stageKeys } from "@/workspace/layout/test-support"
 import { activeSlice } from "@/workspace/layout/store"
 import {
   commands,
@@ -16,9 +17,15 @@ import {
   entityCommands,
   projectCommands,
   sessionCommands,
+  tabCommands,
+  TAB_ACTIONS,
   type CommandCtx,
 } from "./commands"
 import { LIBRARY_KINDS } from "@/features/library"
+
+const MAP = { kind: "map", mapId: "m1", projectId: "p1" } as const
+const MAP_REF = { kind: "map", id: "m1" }
+const groupsNow = () => activeSlice(useLayoutStore.getState())!.history.present.groups
 
 const explorerKind = (id: string) => LIBRARY_KINDS.find((k) => k.id === id)!
 
@@ -27,7 +34,6 @@ const ids = (groups: [string, { id: string }[]][]) =>
 const navigate = () => {}
 /** Every gate open, so a command missing from this list is one that is gated. */
 const FULL: CommandCtx = {
-  networkPath: "networks/n1.record",
   runsEnabled: true,
   canAdminister: true,
   inWorkspace: true,
@@ -90,7 +96,10 @@ describe("groupedCommands", () => {
 
   it("lists New project first in Create and navigates to the new-project route", () => {
     const create = groupedCommands(FULL).find(([name]) => name === "Create")?.[1] ?? []
-    expect(create[0]).toMatchObject({ id: "create.project", label: "New project" })
+    expect(create[0]).toMatchObject({
+      id: "create.project",
+      label: "New project",
+    })
     const navigate = vi.fn()
     create[0].run({ ...FULL, navigate })
     expect(navigate).toHaveBeenCalledWith("/projects/new")
@@ -98,7 +107,7 @@ describe("groupedCommands", () => {
 
   it("disables editor and view commands outside a project workspace", () => {
     const outside = ids(groupedCommands({ ...FULL, inWorkspace: false }))
-    for (const id of ["editor.close", "editor.splitRight"]) {
+    for (const id of ["editor.close", "editor.newGroup"]) {
       expect(outside).not.toContain(id)
     }
   })
@@ -114,7 +123,7 @@ describe("groupedCommands", () => {
     expect(addressing).toEqual([])
   })
 
-  it("offers Home, Library and Activity in a workspace only", () => {
+  it("offers Home, Project and Runs in a workspace only", () => {
     const names = ["nav.home", "nav.library", "nav.activity"]
     expect(ids(groupedCommands(FULL))).toEqual(expect.arrayContaining(names))
     const outside = ids(groupedCommands({ ...FULL, inWorkspace: false }))
@@ -130,14 +139,13 @@ describe("groupedCommands", () => {
     expect(commands.find((c) => c.id === "panel.runs")).toBeUndefined()
   })
 
-  it("lists no chat toggle, in a workspace with or without tabs", () => {
+  it("lists no panel.chat toggle, in a workspace with or without tabs", () => {
     useLayoutStore.getState().setActiveProject("p1")
     expect(ids(groupedCommands(FULL))).not.toContain("panel.chat")
 
     useLayoutStore.getState().open({ kind: "network", path: "n1", projectId: "p1" })
     const all = ids(groupedCommands(FULL))
     expect(all).not.toContain("panel.chat")
-    expect(commands.some((c) => c.label === "Toggle chat")).toBe(false)
   })
 
   it("appends dynamic commands into their group", () => {
@@ -247,7 +255,7 @@ describe("dynamic command builders", () => {
     expect(routes).toEqual([])
   })
 
-  it("opens into the pane the palette is scoped to", () => {
+  it("opens into the group the palette is scoped to", () => {
     const [cmd] = entityCommands(
       explorerKind("network"),
       [{ path: "n1", name: "Grid", state: "ready" }],
@@ -256,40 +264,103 @@ describe("dynamic command builders", () => {
     resetLayoutStore()
     useLayoutStore.getState().setActiveProject("p1")
     useLayoutStore.getState().open({ kind: "report", reportId: "r1", projectId: "p1" })
-    useLayoutStore.getState().split({ kind: "map", id: "m1" }, "p1", "right")
-    cmd.run({ ...FULL, paneId: "p2" })
-    const panes = listPanes(activeSlice(useLayoutStore.getState())!.history.present)
-    expect(panes.find((p) => p.id === "p2")?.tabs.map((t) => t.ref.id)).toContain("n1")
+    useLayoutStore.getState().newGroup(MAP_REF, "right", null, MAP)
+    cmd.run({ ...FULL, groupId: "g2" })
+    expect(
+      groupsNow()
+        .find((g) => g.id === "g2")
+        ?.tabs.map((t) => t.ref.id),
+    ).toContain("n1")
   })
 
   const home = () => commands.find((c) => c.id === "nav.home")!
-  const twoPanes = () => {
+  const twoGroups = () => {
     resetLayoutStore()
     useLayoutStore.getState().setActiveProject("p1")
     useLayoutStore.getState().open({ kind: "report", reportId: "r1", projectId: "p1" })
-    useLayoutStore.getState().split({ kind: "map", id: "m1" }, "p1", "right")
+    useLayoutStore.getState().newGroup(MAP_REF, "right", null, MAP)
   }
-  const paneOfHome = () =>
-    listPanes(activeSlice(useLayoutStore.getState())!.history.present).find((p) =>
-      p.tabs.some((t) => t.ref.kind === "home"),
-    )
+  const groupOfHome = () => groupsNow().find((g) => g.tabs.some((t) => t.ref.kind === "home"))
 
-  it("opens Home into the pane the palette is scoped to", () => {
-    twoPanes()
-    expect(focusedPane(useLayoutStore.getState())?.id).not.toBe("p1")
-    home().run({ ...FULL, paneId: "p1" })
-    expect(paneOfHome()?.id).toBe("p1")
+  it("opens Home into the group the palette is scoped to", () => {
+    twoGroups()
+    expect(focusedGroup(useLayoutStore.getState())?.id).toBe("g2")
+    home().run({ ...FULL, groupId: "g1" })
+    expect(groupOfHome()?.id).toBe("g1")
   })
 
-  it("opens Home beside the target pane with the beside modifier", () => {
-    twoPanes()
-    const before = listPanes(activeSlice(useLayoutStore.getState())!.history.present).map(
-      (p) => p.id,
-    )
+  it("opens Home in a new group beside the target with the beside modifier", () => {
+    twoGroups()
     home().run({ ...FULL, beside: true })
-    const pane = paneOfHome()
-    expect(pane).toBeDefined()
-    expect(before).not.toContain(pane!.id)
+    expect(groupsNow()).toHaveLength(3)
+    expect(groupOfHome()?.tabs).toHaveLength(1)
+  })
+
+  const landed = (kind: string) => {
+    const f = focusedGroup(useLayoutStore.getState())
+    return f?.tabs[f.active]?.ref.kind === kind
+  }
+
+  it("opens beside into the focused group at 3 groups when the cap is 3", () => {
+    twoGroups()
+    useLayoutStore.getState().newGroup({ kind: "activity", id: "" }, "right", null)
+    expect(groupsNow()).toHaveLength(3)
+    home().run({ ...FULL, beside: true })
+    expect(groupsNow()).toHaveLength(3)
+    expect(groupOfHome()?.id).toBe(focusedGroup(useLayoutStore.getState())?.id)
+    expect(landed("home")).toBe(true)
+  })
+
+  it("opens beside into the focused group at 2 groups when the cap is 2", () => {
+    twoGroups()
+    useLayoutStore.getState().setMaxGroups(2)
+    home().run({ ...FULL, beside: true })
+    expect(groupsNow()).toHaveLength(2)
+    expect(groupOfHome()?.id).toBe(focusedGroup(useLayoutStore.getState())?.id)
+    expect(landed("home")).toBe(true)
+  })
+
+  it("shows and focuses a surface already on stage when beside is refused at the cap", () => {
+    twoGroups()
+    useLayoutStore.getState().setMaxGroups(2)
+    useLayoutStore.getState().focusGroup("g2")
+    const open = commands.find((c) => c.id === "nav.home")!
+    open.run(FULL)
+    useLayoutStore.getState().focusGroup("g2")
+    useLayoutStore.getState().activate(MAP_REF)
+    open.run({ ...FULL, beside: true })
+    expect(groupsNow()).toHaveLength(2)
+    expect(
+      focusedGroup(useLayoutStore.getState())?.tabs[focusedGroup(useLayoutStore.getState())!.active]
+        .ref.kind,
+    ).toBe("home")
+  })
+
+  const newGroupCmd = () => commands.find((c) => c.id === "editor.newGroup")!
+
+  it("offers Open in new group with the shortcut, and moves the focused tab into a group on its right", () => {
+    resetLayoutStore()
+    useLayoutStore.getState().setActiveProject("p1")
+    useLayoutStore.getState().open({ kind: "report", reportId: "r1", projectId: "p1" })
+    useLayoutStore.getState().open({ kind: "report", reportId: "r2", projectId: "p1" })
+    const cmd = newGroupCmd()
+    expect(cmd).toMatchObject({
+      label: "Open in new group",
+      shortcut: KEYS.newGroup,
+    })
+    expect(cmd.enabled?.(FULL)).toBe(true)
+    cmd.run(FULL)
+    expect(groupsNow().map((g) => g.tabs.map((t) => t.ref.id))).toEqual([["r1"], ["r2"]])
+  })
+
+  it("disables Open in new group at the cap", () => {
+    twoGroups()
+    useLayoutStore.getState().newGroup({ kind: "home", id: "" }, "right", null, {
+      kind: "home",
+      projectId: "p1",
+    })
+    expect(groupsNow()).toHaveLength(3)
+    expect(newGroupCmd().enabled?.(FULL)).toBe(false)
   })
 
   it("opens one project per entry at its workspace route", () => {
@@ -315,7 +386,14 @@ describe("dynamic command builders", () => {
       ),
       ...entityCommands(
         explorerKind("report"),
-        [{ id: "r1", name: "R", network_paths: [], updated_at: "2026-01-01T00:00:00Z" }],
+        [
+          {
+            id: "r1",
+            name: "R",
+            network_paths: [],
+            updated_at: "2026-01-01T00:00:00Z",
+          },
+        ],
         "p1",
       ),
       ...entityCommands(explorerKind("run"), [{ id: "r1", workflow: "wf" }], "p1"),
@@ -328,8 +406,16 @@ describe("dynamic command builders", () => {
     const [withConfig, withoutConfig] = entityCommands(
       explorerKind("run"),
       [
-        { id: "r1", workflow: "https://github.com/org/wf.git", configfile: "config/test.yaml" },
-        { id: "r2", workflow: "https://github.com/org/wf.git", configfile: null },
+        {
+          id: "r1",
+          workflow: "https://github.com/org/wf.git",
+          configfile: "config/test.yaml",
+        },
+        {
+          id: "r2",
+          workflow: "https://github.com/org/wf.git",
+          configfile: null,
+        },
       ],
       "p1",
     )
@@ -340,7 +426,14 @@ describe("dynamic command builders", () => {
   it("opens a report as a tab without navigating, grouped as Open report", () => {
     const [cmd] = entityCommands(
       explorerKind("report"),
-      [{ id: "rp1", name: "Summary", network_paths: [], updated_at: "2026-01-01T00:00:00Z" }],
+      [
+        {
+          id: "rp1",
+          name: "Summary",
+          network_paths: [],
+          updated_at: "2026-01-01T00:00:00Z",
+        },
+      ],
       "p1",
     )
     expect(cmd.id).toBe("report.rp1")
@@ -359,6 +452,31 @@ describe("dynamic command builders", () => {
     cmd.run({ ...FULL, navigate: (to) => routes.push(to) })
     expect(openKeys()).toEqual(["run:r1"])
     expect(routes).toEqual([])
+  })
+})
+
+describe("chat.toggle", () => {
+  afterEach(() => useLayoutStore.setState({ frame: { ...DEFAULT_FRAME }, chatOnly: false }))
+  const cmd = () => commands.find((c) => c.id === "chat.toggle")!
+
+  it("lists its shortcut in View", () => {
+    expect(cmd().label).toBe("Toggle chat")
+    expect(cmd().group).toBe("View")
+    expect(cmd().shortcut).toBe(KEYS.chat)
+  })
+
+  it("runs the toggle in the workspace and is disabled in chat-only or outside it", () => {
+    expect(cmd().enabled!(FULL)).toBe(true)
+    cmd().run(FULL)
+    expect(useLayoutStore.getState().frame.chatHidden).toBe(true)
+    expect(cmd().enabled!({ ...FULL, inWorkspace: false })).toBe(false)
+    useLayoutStore.setState({ chatOnly: true })
+    expect(cmd().enabled!(FULL)).toBe(false)
+  })
+
+  // Below md the frame ignores chatHidden, so a toggle there would only flip the saved desktop state.
+  it("is disabled on a phone", () => {
+    expect(cmd().enabled!({ ...FULL, isMobile: true })).toBe(false)
   })
 })
 
@@ -387,7 +505,9 @@ describe("sessionCommands", () => {
 
   it("selects the session and brings the assistant forward without navigating", () => {
     const [cmd] = sessionCommands([{ id: "s1", name: "First chat" }], "p1")
-    useLayoutStore.setState({ frame: { ...DEFAULT_FRAME, mobileView: "editor" } })
+    useLayoutStore.setState({
+      frame: { ...DEFAULT_FRAME, mobileView: "editor" },
+    })
     const routes: string[] = []
     const selected: [string, string][] = []
 
@@ -400,5 +520,102 @@ describe("sessionCommands", () => {
     expect(selected).toEqual([["p1", "s1"]])
     expect(useLayoutStore.getState().frame.mobileView).toBe("chat")
     expect(routes).toEqual([])
+  })
+})
+
+describe("tabCommands", () => {
+  const REPORT = { kind: "report", reportId: "r1", projectId: "p1" } as const
+  const NETWORK = { kind: "network", path: "n1.record", projectId: "p1" } as const
+  const RUN = { kind: "run", runId: "j1", projectId: "p1" } as const
+  const tabCtx = (over: Partial<TabActionCtx> = {}): TabActionCtx => ({
+    projectId: "p1",
+    canEdit: true,
+    open: () => {},
+    startRename: () => {},
+    queryClient: testQueryClient(),
+    item: undefined,
+    ...over,
+  })
+  const labels = (cs: { label: string }[]) => cs.map((c) => c.label)
+
+  afterEach(() => {
+    resetLayoutStore()
+    useLayoutStore.setState({ activeProjectId: null })
+  })
+
+  it("lists nothing without a focused tab", () => {
+    expect(tabCommands(null, tabCtx())).toEqual([])
+  })
+
+  it("gives a focused report Rename, Delete and Toggle inspector under Actions", () => {
+    seedTabs([REPORT])
+    const item = { id: "r1", name: "Summary" } as never
+    const cs = tabCommands(REPORT, tabCtx({ item }))
+    expect(labels(cs)).toEqual(["Rename", "Delete", "Toggle inspector"])
+    expect(cs.every((c) => c.group === TAB_ACTIONS)).toBe(true)
+    expect(cs.map((c) => c.id)).toEqual(["tab.report.rename", "tab.report.delete", "tab.inspector"])
+    expect(cs[2].shortcut).toBe(KEYS.inspector)
+  })
+
+  it("starts a tab rename from Rename", () => {
+    seedTabs([REPORT])
+    const startRename = vi.fn()
+    tabCommands(REPORT, tabCtx({ startRename }))[0].run(FULL)
+    expect(startRename).toHaveBeenCalledWith({ kind: "report", key: "r1", where: "tab" })
+  })
+
+  it("omits Delete while the row is not loaded", () => {
+    seedTabs([REPORT])
+    expect(labels(tabCommands(REPORT, tabCtx()))).toEqual(["Rename", "Toggle inspector"])
+  })
+
+  it("gives a viewer no Rename or Delete", () => {
+    seedTabs([REPORT])
+    const cs = tabCommands(
+      REPORT,
+      tabCtx({ canEdit: false, item: { id: "r1", name: "S" } as never }),
+    )
+    expect(labels(cs)).toEqual(["Toggle inspector"])
+  })
+
+  it("hides Toggle inspector on mobile", () => {
+    seedTabs([REPORT])
+    const toggle = tabCommands(REPORT, tabCtx()).find((c) => c.id === "tab.inspector")!
+    expect(toggle.enabled?.({ ...FULL, isMobile: true })).toBe(false)
+    expect(toggle.enabled?.(FULL)).toBe(true)
+  })
+
+  it("gives a kind with no inspector no Toggle inspector", () => {
+    seedTabs([NETWORK])
+    expect(tabCommands(NETWORK, tabCtx()).map((c) => c.id)).toEqual([
+      "tab.section.map",
+      "tab.section.tables",
+    ])
+  })
+
+  it("offers Show for every section but the current one", () => {
+    seedTabs([NETWORK], { fields: { section: "map" }, scratch: {} })
+    expect(labels(tabCommands(NETWORK, tabCtx()))).toEqual(["Show Results", "Show Tables"])
+  })
+
+  it("offers every run section while the run is not loaded", () => {
+    seedTabs([RUN])
+    expect(labels(tabCommands(RUN, tabCtx()))).toEqual(
+      KINDS.run.sections.map((s) => `Show ${s.label}`),
+    )
+  })
+
+  it("lists Cancel run only while the run is not terminal", () => {
+    seedTabs([RUN])
+    const run = (status: string) =>
+      labels(tabCommands(RUN, tabCtx({ item: { id: "j1", status, workflow: "w" } as never })))
+    expect(run("RUNNING")).toContain("Cancel run")
+    expect(run("COMPLETED")).not.toContain("Cancel run")
+    expect(run("COMPLETED")).toContain("Delete")
+  })
+
+  it("no longer carries the global view commands", () => {
+    expect(commands.some((c) => c.id.startsWith("view.") && c.id !== "view.chat")).toBe(false)
+    expect(commands.find((c) => c.id === "view.map")).toBeUndefined()
   })
 })

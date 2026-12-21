@@ -72,10 +72,12 @@
     "design/focus-pairing": "error",
 
     // New password names a field value and New layout ready a status, neither an action.
-    // New project is the spec's title, button and command label.
+    // New project is the spec's title, button and command label. New chat titles an unsaved chat.
     "design/cta-copy": [
       "error",
-      { "allow": ["New password", "New conversation", "New layout ready", "New project"] }
+      {
+        "allow": ["New password", "New conversation", "New layout ready", "New project", "New chat"]
+      }
     ],
 
     // @shadcn/lint, the AST-based design-system gate, all six rules at error.
@@ -111,8 +113,8 @@
       }
     },
     {
-      // Phase 2 debt: the stage and pane still draw their own radius, until they compose Card surface.
-      "files": ["**/workspace/stage/Stage.tsx", "**/workspace/stage/Pane.tsx"],
+      // Phase 2 debt: the stage and group still draw their own radius, until they compose Card surface.
+      "files": ["**/workspace/stage/Stage.tsx", "**/workspace/stage/Group.tsx"],
       "rules": {
         "design/banned-classes": ["error", { "allow": ["radius-token"] }]
       }

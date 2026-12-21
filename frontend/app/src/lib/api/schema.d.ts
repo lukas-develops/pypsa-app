@@ -177,7 +177,7 @@ export interface paths {
         post?: never;
         /**
          * Delete Run Admin
-         * @description Delete any run (admin only), recording an active run's completion callback.
+         * @description Delete any run (admin only), settling an active one CANCELLED first.
          */
         delete: operations["delete_run_admin_api_v1_admin_runs__run_id__delete"];
         options?: never;
@@ -1872,9 +1872,7 @@ export interface paths {
          * Delete Run
          * @description Delete a run: settle it CANCELLED if still active, then remove the row.
          *
-         *     A run settled here records its completion callback (status ``CANCELLED``) in the
-         *     outbox, so the row may already be gone when the listener receives it. A 503
-         *     leaves the row in place when the backend could not remove the job, so the
+         *     A 503 leaves the row in place when the backend could not remove the job, so the
          *     delete can be retried.
          */
         delete: operations["delete_run_api_v1_runs__run_id__delete"];
@@ -4640,15 +4638,15 @@ export interface components {
         } | null;
         /**
          * LayoutAdd
-         * @description A surface the turn opened in a new pane beside or below an anchor.
+         * @description A surface the turn opened in the main or side group.
          */
         LayoutAdd: {
             anchor?: components["schemas"]["StageSurface"] | null;
             /**
-             * Edge
+             * Slot
              * @enum {string}
              */
-            edge: "right" | "bottom";
+            slot: "main" | "side";
             surface: components["schemas"]["StageSurface"];
         };
         /** LayoutChild */
@@ -4662,7 +4660,6 @@ export interface components {
         LayoutPane: {
             /** Active */
             active: number;
-            continues?: components["schemas"]["StageSurface"] | null;
             /** Tabs */
             tabs: components["schemas"]["StageSurface"][];
             /**
@@ -4675,12 +4672,12 @@ export interface components {
          * LayoutPart
          * @description The stage the assistant wants.
          *
-         *     `adds` is set while the turn only opened panes, so the browser can apply
-         *     them without touching the user's layout.
+         *     `adds` lists what the turn opened, so the browser can apply it without
+         *     replacing the user's layout.
          */
         LayoutPart: {
             /** Adds */
-            adds?: components["schemas"]["LayoutAdd"][] | null;
+            adds: components["schemas"]["LayoutAdd"][];
             /** Layout */
             layout: components["schemas"]["LayoutPane"] | components["schemas"]["LayoutSplit"];
             /** Lines */
@@ -6228,11 +6225,6 @@ export interface components {
              */
             backend_id?: string | null;
             /**
-             * Callback Url
-             * @description Webhook POSTed when the run settles, as a Standard Webhooks style `run.settled` event with `webhook-id` and `webhook-timestamp` headers. Delivery is at-least-once and retried for about 19 hours, so deduplicate on `webhook-id`; a 410 stops retries. Host must match the allowed callback domains setting.
-             */
-            callback_url?: string | null;
-            /**
              * Configfile
              * @description Path to a Snakemake config file in the workflow repo.
              */
@@ -6426,8 +6418,6 @@ export interface components {
             /** Agent Session Id */
             agent_session_id?: string | null;
             backend: components["schemas"]["BackendPublicResponse"];
-            /** Callback Url */
-            callback_url?: string | null;
             /**
              * Cancelled For Budget
              * @default false
@@ -7048,8 +7038,7 @@ export interface components {
         };
         /** StageChild */
         StageChild: {
-            /** Node */
-            node: components["schemas"]["StagePane"] | components["schemas"]["StageSplit"];
+            node: components["schemas"]["StagePane"];
             /** Size */
             size: number;
         };
@@ -7065,15 +7054,18 @@ export interface components {
              */
             type: "pane";
         };
-        /** StageSplit */
+        /**
+         * StageSplit
+         * @description The row of groups, one pane each.
+         */
         StageSplit: {
             /** Children */
             children: components["schemas"]["StageChild"][];
             /**
              * Dir
-             * @enum {string}
+             * @constant
              */
-            dir: "h" | "v";
+            dir: "h";
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}

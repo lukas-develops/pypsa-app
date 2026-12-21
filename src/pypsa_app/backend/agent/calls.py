@@ -7,7 +7,8 @@ tool's default `retries=1` would otherwise fail the whole turn. A tool argument
 the parameter schema itself refuses (a `read_chart` ref outside the union)
 comes back as pydantic-ai's retry prompt instead, and the charts toolset raises
 its retry cap for that reason. A chart definition is not in a parameter schema:
-the chart tools take it as a plain object and refuse it like a service does.
+the chart tools check the plain object themselves and refuse it the same way,
+with a `ModelRetry`.
 """
 
 from __future__ import annotations

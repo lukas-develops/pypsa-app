@@ -3,16 +3,18 @@
 The family text names the chart kinds and the figures a board draws by itself.
 What a kind accepts is not in the prompt: `chart_reference` returns it for one
 kind when a definition of that kind is written or changed, so the tools take a
-definition as a plain object and check it here.
+definition as a plain object and check it here. The provider no longer holds
+the model to the definition's schema, and a definition this check refuses is a
+`ModelRetry` that counts against the toolset's `max_retries`, as a schema
+refusal did.
 """
 
-from http import HTTPStatus
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from pydantic import TypeAdapter, ValidationError
-from pydantic_ai import RunContext
+from pydantic_ai import ModelRetry, RunContext
 from pydantic_ai.toolsets import FunctionToolset
 
 from pypsa_app.backend.agent import calls, effects, family
@@ -140,12 +142,16 @@ def reference_text(kind: str) -> str:
 
 
 def _definition(raw: dict[str, Any], where: str = "") -> ChartDefinition:
-    """Return the typed definition, else the refusal naming what to change."""
+    """Return the typed definition, else a `ModelRetry` naming what to change.
+
+    A retry counts against the toolset's `max_retries` like a refusal of the
+    parameter schema would, so a model stuck on a definition ends the turn.
+    """
     names = reference.source_names()
     source = raw.get("source")
     if source not in names:
         msg = f"{where}source must be one of {', '.join(names)}; got {source!r}"
-        raise CallRefusal(HTTPStatus.UNPROCESSABLE_ENTITY, msg)
+        raise ModelRetry(msg)
     try:
         return _DEFINITION.validate_python(raw)
     except ValidationError as e:
@@ -154,13 +160,11 @@ def _definition(raw: dict[str, Any], where: str = "") -> ChartDefinition:
             path = [str(part) for part in error["loc"] if part != source]
             found.append(f"{where}{'.'.join(path) or 'definition'}: {error['msg']}")
         hint = f'`chart_reference` with "{source}" lists what this kind takes.'
-        raise CallRefusal(
-            HTTPStatus.UNPROCESSABLE_ENTITY, "\n".join([*found, hint])
-        ) from e
+        raise ModelRetry("\n".join([*found, hint])) from e
 
 
 def _items(raw: list[dict[str, Any]]) -> list[PlaceItem]:
-    """Return the typed board items, else the refusal naming the item to fix."""
+    """Return the typed board items, else a `ModelRetry` naming the item to fix."""
     items: list[PlaceItem] = []
     for position, item in enumerate(raw):
         where = f"item {position}: "
@@ -171,15 +175,15 @@ def _items(raw: list[dict[str, Any]]) -> list[PlaceItem]:
             definition = item.get("definition")
             if not isinstance(definition, dict):
                 msg = f"{where}give a `definition` object or an `entry`"
-                raise CallRefusal(HTTPStatus.UNPROCESSABLE_ENTITY, msg)
+                raise ModelRetry(msg)
             typed = _definition(definition, f"{where}definition.")
             items.append(PlaceDefinition.model_validate({**item, "definition": typed}))
         except ValidationError as e:
-            found = "; ".join(
+            found = where + "; ".join(
                 f"{'.'.join(str(p) for p in error['loc'])}: {error['msg']}"
                 for error in e.errors(include_url=False, include_input=False)
             )
-            raise CallRefusal(HTTPStatus.UNPROCESSABLE_ENTITY, f"{where}{found}") from e
+            raise ModelRetry(found) from e
     return items
 
 

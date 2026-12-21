@@ -10,6 +10,7 @@ from uuid import uuid4
 
 import pytest
 from pydantic import ValidationError
+from pydantic_ai import ModelRetry
 
 from pypsa_app.backend.agent import charts_tools, effects
 from pypsa_app.backend.agent.deps import TurnDeps
@@ -179,11 +180,12 @@ async def test_create_chart_refuses_an_unknown_source_and_names_the_kinds(
         monkeypatch, charts_tools, "render_chart_written", returns=_rendered()
     )
 
-    result = await charts_tools.create_chart(run_context(deps), _raw(source="pie"))
+    with pytest.raises(ModelRetry) as refused:
+        await charts_tools.create_chart(run_context(deps), _raw(source="pie"))
 
     assert not render.called
-    assert "source must be one of statistics, compare" in result["error"]
-    assert "'pie'" in result["error"]
+    assert "source must be one of statistics, compare" in refused.value.message
+    assert "'pie'" in refused.value.message
 
 
 async def test_create_chart_refusal_names_the_field_and_points_at_the_reference(
@@ -193,12 +195,13 @@ async def test_create_chart_refusal_names_the_field_and_points_at_the_reference(
         monkeypatch, charts_tools, "render_chart_written", returns=_rendered()
     )
 
-    result = await charts_tools.create_chart(
-        run_context(deps), _raw(query={"metric": "nope"}, stacked=True)
-    )
+    with pytest.raises(ModelRetry) as refused:
+        await charts_tools.create_chart(
+            run_context(deps), _raw(query={"metric": "nope"}, stacked=True)
+        )
 
     assert not render.called
-    lines = result["error"].splitlines()
+    lines = refused.value.message.splitlines()
     assert lines[0].startswith("query.metric: Input should be")
     assert "stacked: Extra inputs are not permitted" in lines
     assert lines[-1].startswith('`chart_reference` with "statistics" lists')
@@ -207,12 +210,13 @@ async def test_create_chart_refusal_names_the_field_and_points_at_the_reference(
 async def test_a_rule_of_the_kind_is_refused_with_its_own_words(
     deps: TurnDeps,
 ) -> None:
-    result = await charts_tools.create_chart(
-        run_context(deps),
-        _raw(form="heatmap", query={"metric": "prices"}, facet="carrier"),
-    )
+    with pytest.raises(ModelRetry) as refused:
+        await charts_tools.create_chart(
+            run_context(deps),
+            _raw(form="heatmap", query={"metric": "prices"}, facet="carrier"),
+        )
 
-    assert "form 'heatmap' draws no facets" in result["error"]
+    assert "form 'heatmap' draws no facets" in refused.value.message
 
 
 async def test_create_chart_refusal_is_a_tool_error(
@@ -577,9 +581,34 @@ async def test_place_charts_refusal_names_the_item_and_places_nothing(
         ([{"entry": ""}], "item 0: entry: String should have at least 1"),
     ]
     for items, expected in cases:
-        result = await charts_tools.place_charts(run_context(deps), items, network="n")
-        assert expected in result["error"], result["error"]
+        with pytest.raises(ModelRetry) as refused:
+            await charts_tools.place_charts(run_context(deps), items, network="n")
+        assert expected in refused.value.message, refused.value.message
     assert stub.calls == []
+
+
+async def test_a_model_stuck_on_a_definition_runs_into_the_retry_cap(
+    deps: TurnDeps,
+) -> None:
+    from pydantic_ai import Agent
+    from pydantic_ai.exceptions import UnexpectedModelBehavior
+    from pydantic_ai.messages import ModelResponse, ToolCallPart
+    from pydantic_ai.models.function import FunctionModel
+
+    calls = 0
+
+    def always_pie(*_: object) -> ModelResponse:
+        nonlocal calls
+        calls += 1
+        args = {"definition": _raw(source="pie")}
+        return ModelResponse(parts=[ToolCallPart("create_chart", args)])
+
+    agent = Agent(
+        FunctionModel(always_pie), deps_type=TurnDeps, toolsets=[charts_tools.toolset]
+    )
+    with pytest.raises(UnexpectedModelBehavior, match="max retries count of 3"):
+        await agent.run("draw", deps=deps)
+    assert calls == 4
 
 
 async def test_place_charts_entry_item_returns_the_placed_shape(

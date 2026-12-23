@@ -268,6 +268,15 @@ describe("stored view state", () => {
   }
   const load = (scratch: unknown, d?: TabDescriptor) => stored({ fields: {}, scratch }, d).scratch
 
+  it("drops an unknown kind", () => {
+    const viewState = { "nope:x": { fields: {}, scratch: {} } }
+    expect(parseStoredProject({ viewState }, "p1").viewState).toEqual({})
+  })
+
+  it("reads fields and scratch that are no records as none", () => {
+    expect(stored({ fields: "x", scratch: 3 })).toEqual({ fields: {}, scratch: {} })
+  })
+
   it("drops undeclared and default-valued fields and keeps the rest", () => {
     const fields = { section: "map", carrier: "", pie: "1", bogus: "x" }
     expect(stored({ fields, scratch: {} })).toEqual({ fields: { section: "map" }, scratch: {} })

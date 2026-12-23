@@ -60,7 +60,8 @@ const row = (
   role: "assistant",
   active: true,
   status: "complete",
-  parts: { version: 1, parts: layout ? [layout] : [] },
+  // The layout is rarely the last part, the reply's text follows it.
+  parts: { version: 1, parts: [...(layout ? [layout] : []), { type: "text", text: "Done." }] },
   parts_seq: "0",
   created_at: "2026-01-01T00:00:00Z",
   ...over,

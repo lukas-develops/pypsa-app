@@ -166,12 +166,7 @@ describe("ReferenceChip", () => {
   })
 
   it("opens a run of the project as a tab on click", async () => {
-    http.route("/api/v1/runs/r1", {
-      ...RUN,
-      id: "r1",
-      project_id: "p1",
-      configfile: "config/test/config.validator.yaml",
-    })
+    http.route("/api/v1/runs/r1", { ...RUN, id: "r1", project_id: "p1", configfile: null })
     useLayoutStore.getState().setActiveProject("p1")
     renderApp(
       <>
@@ -183,6 +178,8 @@ describe("ReferenceChip", () => {
 
     const link = await screen.findByRole("link")
     expect(link).toHaveAttribute("href", "/projects/p1/runs/r1")
+    // Without a config file the workflow's repo names it.
+    expect(link).toHaveTextContent("pypsa-eur")
     await userEvent.click(link)
     expect(focusedRef(useLayoutStore.getState())).toEqual({ kind: "run", id: "r1" })
     expect(screen.getByTestId("location").textContent).toBe("/projects/p1")

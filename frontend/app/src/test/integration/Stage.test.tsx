@@ -312,10 +312,13 @@ describe("overflow pill", () => {
 
 describe("more menu", () => {
   it("the more menu closes the other tabs", async () => {
-    stage([group("g1", [tab(report("r1")), tab(report("r2")), tab(report("r3"))], 1)])
+    stage([
+      group("g1", [tab(report("r1")), tab(report("r2"), { pinned: true }), tab(report("r3"))], 1),
+    ])
     renderStage()
     const user = userEvent.setup()
     await user.click(await screen.findByRole("button", { name: "More" }))
+    expect(await screen.findByRole("menuitem", { name: "Unpin" })).toBeInTheDocument()
     await user.click(await screen.findByRole("menuitem", { name: "Close others" }))
     expect(present().groups[0]).toMatchObject({ tabs: [{ ref: report("r2") }] })
   })

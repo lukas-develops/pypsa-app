@@ -578,6 +578,13 @@ describe("ChatMessage cost", () => {
     expect(screen.getByText("Session: 48k tokens")).toBeInTheDocument()
   })
 
+  it("leaves the session line out while the session has counted nothing", async () => {
+    renderCost({}, { tokens: 0, cost: { amount: 0, currency: "EUR", unpriced: [] } })
+    await userEvent.hover(await screen.findByLabelText("Token usage"))
+    expect(await screen.findByText("1k tokens (1k in / 340 out)")).toBeInTheDocument()
+    expect(screen.queryByText(/^Session:/)).toBeNull()
+  })
+
   it("has no token tooltip on a turn without recorded usage", () => {
     renderCost({ usage: null })
     expect(screen.getByText("Hi")).toBeInTheDocument()

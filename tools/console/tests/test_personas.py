@@ -16,6 +16,7 @@ from console.evals.personas import (
     seed_opener,
     seed_tile,
 )
+from tests.helpers.persona_pool import packaged
 
 
 def _study(**overrides: object) -> Persona:
@@ -110,13 +111,13 @@ def test_a_seeded_opener_quotes_its_kinds_tile_sentence() -> None:
 
 
 def test_pick_by_kind_keeps_file_order() -> None:
-    personas = load_personas()
+    personas = packaged()
     picked = pick(personas, kinds=["network", "concept"])
     assert picked == [p for p in personas if p.kind in {"network", "concept"}]
 
 
 def test_pick_only_filters_by_topic_key_or_name() -> None:
-    personas = load_personas()
+    personas = packaged()
     by_topic = pick(personas, only=["capacity-expansion"])
     assert by_topic
     assert all(p.topic == "capacity-expansion" for p in by_topic)
@@ -127,12 +128,12 @@ def test_pick_only_filters_by_topic_key_or_name() -> None:
 
 
 def test_pick_n_returns_the_first_two_in_file_order() -> None:
-    personas = load_personas()
+    personas = packaged()
     assert pick(personas, n=2) == personas[:2]
 
 
 def test_pick_unknown_only_kind_or_tier_raises_naming_it() -> None:
-    personas = load_personas()
+    personas = packaged()
     with pytest.raises(ValueError, match="does-not-exist"):
         pick(personas, only=["does-not-exist"])
     with pytest.raises(ValueError, match="'robot'"):
@@ -202,7 +203,7 @@ def test_expect_rejects_unknown_fields() -> None:
 
 
 def test_every_packaged_persona_is_capability_with_an_expect_block() -> None:
-    for persona in load_personas():
+    for persona in packaged():
         assert persona.tier == "capability", persona.name
         assert persona.expect.model_fields_set, persona.name
         if persona.kind == "study":
@@ -217,7 +218,7 @@ def test_every_packaged_persona_is_capability_with_an_expect_block() -> None:
 
 
 def test_the_folded_eval_cases_are_network_personas() -> None:
-    by_name = {p.name: p for p in load_personas()}
+    by_name = {p.name: p for p in packaged()}
     families = {
         "capacity-bar": ["bar"],
         "dispatch-area": ["area"],
@@ -245,7 +246,7 @@ def test_the_folded_eval_cases_are_network_personas() -> None:
 
 
 def test_pick_by_tier_keeps_only_that_tier() -> None:
-    personas = load_personas()
+    personas = packaged()
     picked = pick(personas, tiers=["regression"])
     assert picked == [p for p in personas if p.tier == "regression"]
     both = pick(personas, tiers=["regression", "capability"])
@@ -360,7 +361,7 @@ def test_every_persona_network_is_a_pinned_key_or_a_tracked_file() -> None:
     pins = tomllib.loads(
         (repo / "tests/fixtures/networks/remote.toml").read_text(encoding="utf-8")
     )
-    for persona in load_personas():
+    for persona in packaged():
         if persona.network is None:
             continue
         assert persona.network in pins or (repo / persona.network).is_file(), (

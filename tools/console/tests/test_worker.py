@@ -37,6 +37,7 @@ from console.store.db import Database, open_db
 from console.store.schedules import ScheduleStore, Settings
 from tests.conftest import fidelity_model
 from tests.fake_app import FakeApp, FakeTurn, chart_ref_part
+from tests.helpers.persona_pool import packaged
 from tests.test_interview import _cand
 
 if TYPE_CHECKING:
@@ -146,7 +147,7 @@ def _price(rate: float) -> ModelPrice:
 def _names(kind: str, n: int, tier: str | None = None) -> str:
     """The first `n` personas of `kind` as a request's `only_names`. Names, not
     keys: a key can match other personas through their shared topic."""
-    chosen = pick(load_personas(), kinds=[kind], tiers=[tier] if tier else None, n=n)
+    chosen = pick(packaged(), kinds=[kind], tiers=[tier] if tier else None, n=n)
     return ",".join(cand.name for cand in chosen)
 
 
@@ -280,7 +281,7 @@ def test_a_study_run_records_the_outcome_and_finishes_the_row() -> None:
     )
 
     assert rc == 0
-    cand = pick(load_personas(), kinds=["study"], n=1)[0]
+    cand = pick(packaged(), kinds=["study"], n=1)[0]
     name = interview_name("b1", cand)
     assert [(r.interview, r.status) for r in _rows("b1")] == [(name, "complete")]
     outcome = _outcomes("b1")[name]
@@ -309,7 +310,7 @@ def test_a_fidelity_hit_lands_as_sim_error(monkeypatch: pytest.MonkeyPatch) -> N
     )
 
     assert rc == 0  # capability tier does not gate
-    cand = pick(load_personas(), kinds=["study"], n=1)[0]
+    cand = pick(packaged(), kinds=["study"], n=1)[0]
     outcome = _outcomes("b1")[interview_name("b1", cand)]
     assert outcome.status == "sim-error"
     assert outcome.error == "sim fidelity: quit_early, contradicted"
@@ -340,7 +341,7 @@ def test_a_budget_skipped_interview_is_not_fidelity_judged(
         only_names=_names("study", 1),
     )
 
-    cand = pick(load_personas(), kinds=["study"], n=1)[0]
+    cand = pick(packaged(), kinds=["study"], n=1)[0]
     outcome = _outcomes("b1")[interview_name("b1", cand)]
     assert outcome.status == "budget"
     assert judged == []
@@ -392,7 +393,7 @@ def test_a_stalled_capability_interview_exits_0_and_builds_the_digest(
     )
 
     assert rc == 0
-    cand = pick(load_personas(), kinds=["study"], n=1)[0]
+    cand = pick(packaged(), kinds=["study"], n=1)[0]
     assert _outcomes("b2")[interview_name("b2", cand)].status == "stalled"
     [row] = _rows("b2")
     assert (row.tier, row.status, row.passed) == ("capability", "stalled", False)
@@ -483,7 +484,7 @@ def test_one_interviews_persist_failure_does_not_sink_its_siblings(
 ) -> None:
     fake, _ = _studies(2)
     config = _config()
-    cands = pick(load_personas(), kinds=["study"], n=2)
+    cands = pick(packaged(), kinds=["study"], n=2)
     failing_name = interview_name("bfail", cands[0])
     other_name = interview_name("bfail", cands[1])
 

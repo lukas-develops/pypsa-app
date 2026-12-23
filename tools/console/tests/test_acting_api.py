@@ -17,11 +17,11 @@ from console.api.acting import dialog_from_messages
 from console.app import create_app
 from console.client import AppClient, iter_sse
 from console.config import ConsoleConfig
-from console.evals.personas import load_personas
 from console.evals.sim import SimUser
 from console.store.db import open_db
 from console.store.spans import SpanStore
 from tests.fake_app import FakeApp, FakeTurn
+from tests.helpers.persona_pool import packaged
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -94,7 +94,7 @@ async def test_personas_lists_every_candidate_and_flags_the_scripted_one(
     console_app: tuple[FastAPI, httpx.AsyncClient, FakeApp],
 ) -> None:
     _app, http_client, _fake = console_app
-    candidates = load_personas()
+    candidates = packaged()
 
     response = await http_client.get("/api/personas")
 
@@ -287,7 +287,7 @@ async def test_sim_reply_streams_sim_frame_then_message_frames_dialog_reaches_mo
         fake.script(session_id, [FakeTurn(text="How can I help?")])
         await app.state.client.send(session_id, "hello")
         fake.script(session_id, [FakeTurn(text="assistant reply to sim")])
-        persona_key = load_personas()[0].key
+        persona_key = packaged()[0].key
 
         async with http_client.stream(
             "POST",
@@ -316,7 +316,7 @@ async def test_sim_reply_502s_before_any_frame_when_app_unreachable(
     tmp_path: Path,
 ) -> None:
     sim = _echoing_sim([])
-    persona_key = load_personas()[0].key
+    persona_key = packaged()[0].key
 
     async with _app_with_sim(tmp_path, sim) as (_app, http_client, fake):
         fake.unreachable = True
@@ -347,7 +347,7 @@ async def test_sim_reply_409s_when_no_sim_key_and_none_injected(
 ) -> None:
     app, http_client, _fake = console_app
     session_id = await _session_id(app)
-    persona_key = load_personas()[0].key
+    persona_key = packaged()[0].key
 
     response = await http_client.post(
         f"/api/sessions/{session_id}/sim-reply", json={"persona": persona_key}
@@ -361,7 +361,7 @@ async def test_sim_reply_502s_with_actionable_detail_when_the_sim_model_fails(
     tmp_path: Path,
 ) -> None:
     sim = _failing_sim()
-    persona_key = load_personas()[0].key
+    persona_key = packaged()[0].key
 
     async with _app_with_sim(tmp_path, sim) as (app, http_client, _fake):
         session_id = await _session_id(app)

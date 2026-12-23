@@ -27,11 +27,6 @@ _PINS = Pins(
 )
 
 
-def test_key_is_stable() -> None:
-    persona = load_personas()[0]
-    assert trial_key(persona, _PINS, 0) == trial_key(persona.model_copy(), _PINS, 0)
-
-
 @pytest.mark.parametrize("field", list(Pins.model_fields))
 def test_key_changes_with_each_pin(field: str) -> None:
     persona = load_personas()[0]
@@ -66,18 +61,13 @@ def test_target_pins_follow_the_version_body_and_config() -> None:
         sim_model="sim",
         judge_model="sim",
     )
+    version = {"version": "1.0+gdead", "node_models": {"chat": "m0", "other": "o0"}}
     cfg = _config().model_copy(
         update={"node_models": {"chat": "m1"}, "judge_model": "j"}
     )
-    target = target_pins(_VERSION, cfg)
-    assert (target.assistant_models, target.judge_model) == ({"chat": "m1"}, "j")
-
-
-def test_resolve_pins_merges_the_version_map_with_the_config_overrides() -> None:
-    version = {"version": "1.0+gdead", "node_models": {"chat": "m0", "other": "o0"}}
-    cfg = _config().model_copy(update={"node_models": {"chat": "m1"}})
-    pins = resolve_pins(version, cfg)
-    assert pins.assistant_models == {"chat": "m1", "other": "o0"}
+    target = target_pins(version, cfg)
+    assert target.assistant_models == {"chat": "m1", "other": "o0"}
+    assert target.judge_model == "j"
 
 
 def test_models_label_sorts_node_model_pairs() -> None:

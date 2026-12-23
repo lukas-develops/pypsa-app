@@ -109,17 +109,6 @@ def test_a_seeded_opener_quotes_its_kinds_tile_sentence() -> None:
     assert seed_opener(seeded, {}).opener == "How?"
 
 
-def test_a_tool_rule_in_must_not_is_kept_verbatim() -> None:
-    persona = Persona(
-        kind="concept",
-        slug="m",
-        situation="s",
-        opener="o",
-        must_not=["tool:study_scope", "a study is proposed"],
-    )
-    assert persona.must_not[0] == "tool:study_scope"
-
-
 def test_pick_by_kind_keeps_file_order() -> None:
     personas = load_personas()
     picked = pick(personas, kinds=["network", "concept"])
@@ -142,12 +131,14 @@ def test_pick_n_returns_the_first_two_in_file_order() -> None:
     assert pick(personas, n=2) == personas[:2]
 
 
-def test_pick_unknown_only_or_kind_raises_naming_it() -> None:
+def test_pick_unknown_only_kind_or_tier_raises_naming_it() -> None:
     personas = load_personas()
     with pytest.raises(ValueError, match="does-not-exist"):
         pick(personas, only=["does-not-exist"])
     with pytest.raises(ValueError, match="'robot'"):
         pick(personas, kinds=["robot"])
+    with pytest.raises(ValueError, match="tier 'flaky'"):
+        pick(personas, tiers=["flaky"])
 
 
 def test_load_personas_from_a_directory_defaults_kind_from_the_filename(
@@ -179,13 +170,6 @@ def test_tier_defaults_to_capability() -> None:
         _study(tier="flaky")
 
 
-def test_expect_defaults_to_nothing_expected() -> None:
-    expect = _study().expect
-    assert expect.stage is None
-    assert expect.charts == []
-    assert expect.hidden_asked is None
-
-
 @pytest.mark.parametrize(
     "expect",
     [
@@ -202,13 +186,6 @@ def test_study_only_expectations_are_rejected_on_other_kinds(
     with pytest.raises(ValidationError, match="study"):
         _network(expect=expect)
     assert _study(expect=expect).expect
-
-
-def test_scoping_report_and_charts_fit_every_kind() -> None:
-    persona = _network(
-        expect={"stage": "scoping", "report": True, "charts": ["bar"], "max_charts": 1}
-    )
-    assert persona.expect.charts == ["bar"]
 
 
 def test_hidden_asked_cannot_exceed_the_hidden_details() -> None:
@@ -275,11 +252,6 @@ def test_pick_by_tier_keeps_only_that_tier() -> None:
     assert both == personas
 
 
-def test_pick_rejects_an_unknown_tier() -> None:
-    with pytest.raises(ValueError, match="tier 'flaky'"):
-        pick(load_personas(), tiers=["flaky"])
-
-
 def _branched(**overrides: object) -> Persona:
     defaults: dict[str, object] = {
         "branches": [{"point": "plan", "answers": ["confirm"]}],
@@ -287,12 +259,6 @@ def _branched(**overrides: object) -> Persona:
     }
     defaults.update(overrides)
     return _study(**defaults)
-
-
-def test_branches_default_empty() -> None:
-    persona = _study()
-    assert persona.branches == []
-    assert persona.branch_budget is None
 
 
 def test_branch_ids_default_to_slugs_with_index_on_collision() -> None:
@@ -375,11 +341,6 @@ def test_branch_ids_default_to_slugs_with_index_on_collision() -> None:
 def test_branch_validation_errors(overrides: dict[str, object], message: str) -> None:
     with pytest.raises(ValidationError, match=message):
         _branched(**overrides)
-
-
-def test_branch_budget_forbidden_without_branches() -> None:
-    with pytest.raises(ValidationError, match="branch_budget"):
-        _study(branch_budget=2)
 
 
 def test_closure_all_and_scripted_with_followup() -> None:

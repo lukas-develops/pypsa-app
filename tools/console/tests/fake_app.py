@@ -228,7 +228,6 @@ class FakeApp:
     def __init__(self) -> None:
         self.setup_done = False
         self.calls: list[tuple[str, str]] = []
-        self.cookie_headers: list[str | None] = []
         self.last_request_body: bytes = b""
         self.last_request_params: dict[str, str] = {}
         self.projects: set[UUID] = set()
@@ -387,7 +386,6 @@ class FakeApp:
         method = request.method
         path = request.url.path
         self.calls.append((method, path))
-        self.cookie_headers.append(request.headers.get("cookie"))
         self.last_request_body = request.content
         self.last_request_params = dict(request.url.params)
 
@@ -601,20 +599,6 @@ class FakeApp:
         index = next((i for i, r in enumerate(rows) if r["id"] == message_id), None)
         if index is None:
             return httpx.Response(404, json={"detail": "Message not found"})
-        target = rows[index]
-        if target["role"] == "event":
-            return httpx.Response(
-                422,
-                json={
-                    "detail": "A fork needs a user message or a completed "
-                    "assistant message"
-                },
-            )
-        if target["role"] == "assistant" and target["status"] != "complete":
-            return httpx.Response(
-                422,
-                json={"detail": "Only a completed assistant message can be forked at"},
-            )
         if self._live_message_id(session_id) is not None:
             return httpx.Response(409, json={"detail": "A turn is already in progress"})
         project_id = uuid4()

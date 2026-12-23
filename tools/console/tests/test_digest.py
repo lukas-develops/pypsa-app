@@ -9,13 +9,13 @@ from console.evals import digest as digest_module
 from console.evals.branching import BranchNode
 from console.evals.digest import aa_split, interval
 from console.evals.gate import GateResult, regression_gate
-from console.evals.report import BatchManifest
 from tests.helpers.trial_rows import batch_manifest, trial_row
 
 if TYPE_CHECKING:
     import pytest
 
     from console.evals.records import TrialRow
+    from console.evals.report import BatchManifest
 
 
 def build(

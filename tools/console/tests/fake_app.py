@@ -252,9 +252,6 @@ class FakeApp:
         self.session_records: dict[UUID, dict[str, Any]] = {}
         # Whether the account may list every user's sessions (else a 403).
         self.admin = True
-        # Sessions owned by another user: in the admin list only, the
-        # account's own routes answer 404 for them.
-        self.foreign_sessions: dict[UUID, dict[str, Any]] = {}
         self.admin_status_override: int | None = None
         # When set, every delete answers this status and removes nothing.
         self.delete_status: int | None = None
@@ -629,22 +626,6 @@ class FakeApp:
             },
         )
 
-    def add_foreign_session(
-        self, name: str = "someone else's", project_id: UUID | None = None
-    ) -> UUID:
-        """A session another user owns, visible only through the admin list."""
-        session_id = uuid4()
-        self.foreign_sessions[session_id] = {
-            "id": str(session_id),
-            "name": name,
-            "node_models": {"chat": "gpt-test"},
-            "project_id": str(project_id or uuid4()),
-            "updated_at": "2024-02-01T00:00:00.000000",
-            "created_at": "2024-02-01T00:00:00.000000",
-            "user_id": str(uuid4()),
-        }
-        return session_id
-
     def _admin_sessions(self, request: httpx.Request) -> httpx.Response:
         """The real route's `{data, meta}` page over every user's sessions."""
         if self.admin_status_override is not None:
@@ -657,7 +638,7 @@ class FakeApp:
                 "user_id": str(uuid4()),
             }
             for record in self.session_records.values()
-        ] + list(self.foreign_sessions.values())
+        ]
         offset = int(request.url.params.get("offset", 0))
         limit = int(request.url.params.get("limit", 100))
         page = rows[offset : offset + limit]

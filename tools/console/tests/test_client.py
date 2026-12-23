@@ -22,6 +22,7 @@ from console.client import (
     TurnTimeout,
     _find_resume,
     cost_of,
+    jobs_of,
 )
 from console.config import ConsoleConfig
 from tests.fake_app import FakeApp, FakeTurn, chart_part, chart_ref_part
@@ -123,6 +124,44 @@ async def test_wait_for_resume_ignores_known_ids_and_returns_new_one() -> None:
     assert text == "Bundle verdict: pass (submission 2)"
     assert turn.text == "assistant reply to the new run"
     assert run_ids == [new_run]
+
+
+async def test_wait_for_resume_calls_on_poll_and_skips_the_wake() -> None:
+    fake = FakeApp()
+    run_id = uuid4()
+    config = _config(run_timeout=2.0)
+    polls = 0
+
+    async def on_poll() -> None:
+        # The first poll saw the wake alone, only now does the run settle.
+        nonlocal polls
+        polls += 1
+        fake.release_resume(
+            session_id,
+            FakeTurn(
+                text="results",
+                event="Bundle verdict: pass (submission 1)",
+                run_ids=[run_id],
+            ),
+        )
+
+    async with AppClient(config, transport=fake.transport) as client:
+        session_id = UUID((await client.create_session(uuid4(), "s"))["id"])
+        known = await client.message_ids(session_id)
+        fake.release_resume(
+            session_id,
+            FakeTurn(
+                text="noted the failure", event="Run x: a job failed, still RUNNING"
+            ),
+        )
+        text, run_ids, turn = await client.wait_for_resume(
+            session_id, known, on_poll=on_poll
+        )
+
+    assert text.startswith("Bundle verdict: pass")
+    assert turn.text == "results"
+    assert run_ids == [run_id]
+    assert polls == 1
 
 
 async def test_wait_for_resume_raises_resume_timeout_when_nothing_arrives() -> None:
@@ -868,3 +907,11 @@ async def test_consultant_text_lists_each_question_with_its_options() -> None:
         "[question scope: Which scope? | options: eu, de]",
         "[question note: Anything else?]",
     ]
+
+
+def test_jobs_of_reads_the_jobs_key_a_bare_list_and_data() -> None:
+    row = {"rule": "solve_network", "wall_seconds": 1.0, "threads": 4}
+    assert jobs_of({"jobs": [row], "rules": [], "rulegraph": None}) == [row]
+    assert jobs_of([row]) == [row]
+    assert jobs_of({"data": [row]}) == [row]
+    assert jobs_of({"jobs": []}) == []

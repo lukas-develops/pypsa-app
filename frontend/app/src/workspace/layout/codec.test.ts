@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest"
 import "../kinds"
-import { decodeLayout, encodeLayout, parseLayout, printLayout, type TokenTable } from "./codec"
+import {
+  MIGRATORS,
+  decodeLayout,
+  encodeLayout,
+  parseLayout,
+  printLayout,
+  type TokenTable,
+} from "./codec"
 import { listTabs, type Layout } from "./model"
 
 const table: TokenTable = {
@@ -148,6 +155,13 @@ describe("codec v2", () => {
       pinned: false,
       byAssistant: false,
     })
+  })
+})
+
+it.each(Object.keys(MIGRATORS))("still reads a %s link", (version) => {
+  expect(parseLayout(`#${version}/map.a`, table)).toEqual({
+    layout: L(group(1, [["map", "a"]], 100)),
+    unresolved: [],
   })
 })
 

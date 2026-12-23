@@ -593,6 +593,17 @@ describe("selectors", () => {
 })
 
 describe("view state", () => {
+  it("survives a move and a new group", () => {
+    s().open(A, { fields: { section: "map" } })
+    s().open(B)
+    s().setScratch(refOf(A), "results" as never, { x: 1 })
+    s().newGroup(refOf(A), "right", groups()[0].id)
+    s().move(refOf(A), groups()[0].id, 0)
+    const state = slice().viewState[refKey(refOf(A))]
+    expect(state.fields.section).toBe("map")
+    expect(state.scratch).toBeDefined()
+  })
+
   it("patches fields, clearing defaults, without touching history", () => {
     s().open(A)
     const past = slice().history.past.length
@@ -624,16 +635,6 @@ describe("inspector flag", () => {
     expect(open()).toBe(false)
     expect(slice().viewState[refKey(refOf(A))]).not.toHaveProperty("inspector")
     expect(steps()).toBe(past)
-  })
-
-  it("survives a move and a new group", () => {
-    s().open(A)
-    s().open(B)
-    s().setInspector(refOf(A), true)
-    s().newGroup(refOf(A), "right", groups()[0].id)
-    expect(open()).toBe(true)
-    s().move(refOf(A), groups()[0].id, 0)
-    expect(open()).toBe(true)
   })
 
   it("round trips through storage, and a non-true value is dropped", () => {

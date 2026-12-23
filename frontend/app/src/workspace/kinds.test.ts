@@ -297,9 +297,9 @@ describe("stored view state", () => {
     expect(load({ tables: { buses: { offset: "3" } } })).toEqual({})
   })
 
-  it("drops a jobs slot with a non-boolean dimCached", () => {
+  it("drops an execution slot with a non-boolean dimCached", () => {
     const runDesc: TabDescriptor = { kind: "run", runId: "r1", projectId: "p1" }
-    expect(load({ jobs: { dimCached: "yes" } }, runDesc)).toEqual({})
+    expect(load({ execution: { dimCached: "yes" } }, runDesc)).toEqual({})
   })
 })
 

@@ -88,9 +88,7 @@ async def test_a_chart_part_becomes_evidence_whose_kind_grading_reads() -> None:
     assert outcome.charts == 1
 
 
-async def test_a_chart_ref_resolves_from_its_kinds_board_and_an_unknown_one_is_skipped() -> (
-    None
-):
+async def test_a_chart_ref_resolves_from_its_kinds_board_and_skips_an_unknown() -> None:
     fake = FakeApp()
     turns = [
         FakeTurn(

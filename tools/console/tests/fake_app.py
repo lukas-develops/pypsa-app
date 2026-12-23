@@ -271,7 +271,6 @@ class FakeApp:
         # A reply held queued: message id to (view polls left, its final row).
         self._held: dict[str, tuple[int, dict[str, Any]]] = {}
         self._hang_next: set[UUID] = set()
-        self.hung_messages: set[UUID] = set()
         # A session's open `StudyView` (stage, specs, bundle, review ...);
         # absent means no study yet.
         self.studies: dict[UUID, dict[str, Any]] = {}
@@ -691,7 +690,6 @@ class FakeApp:
             self._hang_next.discard(session_id)
             hung = _message_row("assistant", FakeTurn(text="", status="streaming"))
             hung["parts"] = {"version": 1, "parts": []}
-            self.hung_messages.add(UUID(hung["id"]))
             self.messages[session_id].append(hung)
             self._log_turn(session_id, hung, hung)
             return httpx.Response(200, json={"message_id": hung["id"]})
@@ -806,7 +804,6 @@ class FakeApp:
             if row["role"] == "assistant" and row["status"] in _OPEN:
                 row["status"] = turn.status
                 row["parts"] = {"version": 1, "parts": _turn_parts(turn, turn.text)}
-                self.hung_messages.discard(UUID(row["id"]))
                 return
 
     def _view(self, session_id: UUID) -> dict[str, Any]:

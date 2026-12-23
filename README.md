@@ -63,6 +63,7 @@ mode with reload and the vite dev server, no Docker. See
 - [docs/authorization.md](docs/authorization.md): project roles and the access policy.
 - [docs/backends.md](docs/backends.md): compute backends and `PYPSA_APP_RUNS_BACKENDS_FILE`.
 - [docs/charts.md](docs/charts.md): the chart forms, the pill actions and what the assistant can adjust.
+- [docs/chart-reference.md](docs/chart-reference.md): generated reference of every chart's fields.
 - [docs/configuration.md](docs/configuration.md): generated settings reference.
 - [docs/glossary.md](docs/glossary.md): the store, bucket, site tier, snapshot, proposal and related terms.
 - [docs/maps.md](docs/maps.md): the network map, stored map documents with their layers pane, and the basemap.

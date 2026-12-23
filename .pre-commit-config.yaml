@@ -91,6 +91,12 @@ repos:
     language: system
     files: ^(src/pypsa_app/backend/settings/.*\.py|tools/generate_settings_docs\.py)$
     pass_filenames: false
+  - id: generate-chart-docs
+    name: chart reference is current
+    entry: uv run --no-sync python tools/generate_chart_docs.py
+    language: system
+    files: ^(src/pypsa_app/backend/schemas/(charts|chart_style|chart_inputs)\.py|src/pypsa_app/backend/schemas/echarts_allowlist\.json|src/recordstats/vocabulary\.py|tools/generate_chart_docs\.py)$
+    pass_filenames: false
   - id: dump-openapi
     name: openapi.json is current
     entry: uv run --no-sync python tools/dump_openapi.py

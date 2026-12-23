@@ -191,6 +191,19 @@ async def test_sim_that_never_says_done_hits_the_kinds_turn_cap() -> None:
     assert outcome.turns_used == 3
 
 
+async def test_a_turn_that_never_settles_ends_the_interview_as_infra() -> None:
+    fake = FakeApp()
+    session_id = uuid4()
+    fake.queue_session_id(session_id)
+    fake.hang_next_events(session_id)
+    interview = _interview(_persona(), fake, ["first"], _config(turn_timeout=0.05))
+
+    outcome = await interview.run()
+
+    assert outcome.status == "infra"
+    assert "TurnTimeout" in str(outcome.error)
+
+
 async def test_turn_in_progress_retry_path_sends_again_after_the_live_turn() -> None:
     fake = FakeApp()
     config = _config(turn_timeout=1.0)

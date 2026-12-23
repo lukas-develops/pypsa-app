@@ -306,6 +306,36 @@ async def test_turn_erroring_twice_gives_infra_with_turns_used_counting_once() -
     assert outcome.error is not None
 
 
+@pytest.mark.parametrize(
+    ("failures", "status", "turns"), [(1, "max-turns", 1), (2, "infra", 0)]
+)
+async def test_a_failed_sim_reply_is_retried_once(
+    failures: int, status: str, turns: int
+) -> None:
+    fake = FakeApp()
+    config = _config(max_turns=1)
+    session_id = uuid4()
+    fake.queue_session_id(session_id)
+    fake.script(session_id, [FakeTurn(text="Tell me more.")])
+    calls = 0
+
+    def function(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        nonlocal calls
+        calls += 1
+        if calls <= failures:
+            msg = "sim endpoint down"
+            raise RuntimeError(msg)
+        return ModelResponse(parts=[TextPart(content="hello")])
+
+    interview = _interview(_cand(), fake, [], config)
+    interview.sim = SimUser(config, model=FunctionModel(function))
+    outcome = await interview.run()
+
+    assert calls == 2
+    assert (outcome.status, outcome.turns_used) == (status, turns)
+    assert ("sim endpoint down" in str(outcome.error)) is (status == "infra")
+
+
 async def test_tokens_over_cap_gives_budget() -> None:
     fake = FakeApp()
     config = _config(token_cap=100)

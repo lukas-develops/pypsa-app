@@ -151,6 +151,7 @@ def test_render_new_user_pending_links_to_admin_users(smtp_config: None) -> None
 
     assert mail.subject == "New user pending approval"
     assert "bob" in mail.html
+    assert "bob" in mail.text
     assert "http://app.test/admin/users" in mail.html
     assert "http://app.test/admin/users" in mail.text
 

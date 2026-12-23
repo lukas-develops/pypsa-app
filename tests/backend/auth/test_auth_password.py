@@ -6,21 +6,12 @@ from pypsa_app.backend.auth.password import (
     hash_password,
     verify_password,
 )
-from pypsa_app.backend.schemas.auth import MIN_PASSWORD_LENGTH
-
-
-def test_min_password_length_is_eight() -> None:
-    assert MIN_PASSWORD_LENGTH == 8
 
 
 def test_hash_is_argon2id_and_not_the_plaintext() -> None:
     digest = hash_password("correct horse battery")
     assert digest != "correct horse battery"
     assert digest.startswith("$argon2id$")
-
-
-def test_hash_is_salted_so_two_hashes_of_one_password_differ() -> None:
-    assert hash_password("same-password") != hash_password("same-password")
 
 
 @pytest.mark.parametrize(

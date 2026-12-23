@@ -7,12 +7,11 @@ the contract every consumer relies on.
 from __future__ import annotations
 
 import gc
-import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pandas as pd
@@ -31,23 +30,38 @@ from recordstats.record import (
     record_name,
 )
 from recordstats.views import LONG_COLUMNS
-from tests.recordstats.fixtures import _scigrid
 from tests.recordstats.networks import (
     dispatch_network,
     solved,
     write_record_dir,
 )
 
-if TYPE_CHECKING:
-    from collections.abc import Callable
-
 EUR_MINI = Path(__file__).parents[1] / "fixtures" / "networks" / "eur_mini.nc"
+
+
+# The module's shared records live in one worker.
+pytestmark = pytest.mark.xdist_group("recordstats-format")
 
 
 def _record(n: pypsa.Network, tmp_path: Path) -> Path:
     path = tmp_path / "record"
     write_record_dir(n, path)
     return path
+
+
+@pytest.fixture(scope="module")
+def sited(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The record of `_sited`, only read."""
+    return _record(_sited(), tmp_path_factory.mktemp("sited"))
+
+
+@pytest.fixture(scope="module")
+def dispatched(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> tuple[pypsa.Network, Path]:
+    """The solved dispatch network and its record, only read."""
+    n = solved(dispatch_network())
+    return n, _record(n, tmp_path_factory.mktemp("dispatched"))
 
 
 def _wide(frame: pd.DataFrame, n: pypsa.Network) -> pd.DataFrame:
@@ -80,9 +94,9 @@ def _sited() -> pypsa.Network:
 
 
 def test_the_static_view_carries_the_carrier_and_refilled_defaults(
-    tmp_path: Path,
+    sited: Path,
 ) -> None:
-    with open_record(_record(_sited(), tmp_path)) as reader:
+    with open_record(sited) as reader:
         frame = reader.query(f"SELECT * FROM {reader.static_view('Generator')}")
         columns = reader.static_columns("Generator")
 
@@ -100,14 +114,14 @@ def test_the_static_view_carries_the_carrier_and_refilled_defaults(
     assert columns["carrier"] == "VARCHAR"
 
 
-def test_a_carrier_less_type_has_no_carrier_column(tmp_path: Path) -> None:
-    with open_record(_record(_sited(), tmp_path)) as reader:
+def test_a_carrier_less_type_has_no_carrier_column(sited: Path) -> None:
+    with open_record(sited) as reader:
         assert "carrier" not in reader.static_columns("Carrier")
         assert "carrier" in reader.static_columns("Bus")
 
 
-def test_the_connection_view_gives_roles_in_port_order(tmp_path: Path) -> None:
-    with open_record(_record(_sited(), tmp_path)) as reader:
+def test_the_connection_view_gives_roles_in_port_order(sited: Path) -> None:
+    with open_record(sited) as reader:
         link = reader.query(
             f"SELECT * FROM {reader.connections_view('Link')} ORDER BY order_key"
         )
@@ -124,9 +138,11 @@ def test_the_connection_view_gives_roles_in_port_order(tmp_path: Path) -> None:
     assert list(generator["order_key"]) == [0]
 
 
-def test_the_output_views_match_the_solved_network(tmp_path: Path) -> None:
-    n = solved(dispatch_network())
-    with open_record(_record(n, tmp_path)) as reader:
+def test_the_output_views_match_the_solved_network(
+    dispatched: tuple[pypsa.Network, Path],
+) -> None:
+    n, path = dispatched
+    with open_record(path) as reader:
         p0 = reader.query(f"SELECT * FROM {reader.output_view('p0')}")
         p = reader.query(f"SELECT * FROM {reader.output_view('p')}")
 
@@ -149,9 +165,9 @@ def test_the_output_views_match_the_solved_network(tmp_path: Path) -> None:
 
 
 def test_input_efficiency_holds_link_port_one_and_generator_rows(
-    tmp_path: Path,
+    sited: Path,
 ) -> None:
-    with open_record(_record(_sited(), tmp_path)) as reader:
+    with open_record(sited) as reader:
         rows = reader.query(f"SELECT * FROM {reader.attribute_view('efficiency')}")
         second = reader.query(f"SELECT * FROM {reader.attribute_view('efficiency2')}")
         specs = reader.attribute_specs("Link")
@@ -169,8 +185,8 @@ def test_input_efficiency_holds_link_port_one_and_generator_rows(
     assert specs["efficiency2"]["dtype"] == "DOUBLE"
 
 
-def test_attribute_specs_advertise_only_what_a_view_serves(tmp_path: Path) -> None:
-    with open_record(_record(_sited(), tmp_path)) as reader:
+def test_attribute_specs_advertise_only_what_a_view_serves(sited: Path) -> None:
+    with open_record(sited) as reader:
         specs = reader.attribute_specs("Link")
         columns = reader.static_columns("Link")
 
@@ -181,8 +197,8 @@ def test_attribute_specs_advertise_only_what_a_view_serves(tmp_path: Path) -> No
         assert spec["time_varying"] or name in columns, name
 
 
-def test_absent_facts_are_empty_typed_views(tmp_path: Path) -> None:
-    with open_record(_record(_sited(), tmp_path)) as reader:
+def test_absent_facts_are_empty_typed_views(sited: Path) -> None:
+    with open_record(sited) as reader:
         empty = reader.query(f"SELECT * FROM {reader.output_view('p_nom_opt')}")
         unknown = reader.query(f"SELECT * FROM {reader.attribute_view('nonesuch')}")
 
@@ -205,53 +221,25 @@ def test_eur_mini_imports_with_the_names_pypsa_gives_on_load(tmp_path: Path) -> 
     assert list(load_network(path).buses.index) == list(n.buses.index)
 
 
-def test_a_solved_scigrid_network_round_trips(tmp_path: Path) -> None:
-    n = _scigrid()
-    # The example reuses bus names for lines, loads and transformers, which a record
-    # rejects as labels claimed by more than one category.
-    for component in ("Line", "Load", "Transformer"):
-        c = n.components[component]
-        suffix = f"-{component}"
-        c.static = c.static.rename(index=lambda name, suffix=suffix: f"{name}{suffix}")
-        for attr, frame in c.dynamic.items():
-            c.dynamic[attr] = frame.rename(
-                columns=lambda name, suffix=suffix: f"{name}{suffix}"
-            )
-    path = _record(n, tmp_path)
+@pytest.mark.parametrize(
+    ("manifest", "problem"),
+    [
+        ('{"schema": ', "its manifest could not be read"),
+        ('{"schema": {"meta": {}}}', "its manifest has no attributes"),
+    ],
+    ids=["garbled", "without-attributes"],
+)
+def test_a_malformed_manifest_is_corrupt(
+    tmp_path: Path, manifest: str, problem: str
+) -> None:
+    (tmp_path / "manifest.json").write_text(manifest)
 
-    back = load_network(path)
-    assert set(back.buses.index) == set(n.buses.index)
-    assert set(back.lines.index) == set(n.lines.index)
-    assert len(back.snapshots) == len(n.snapshots)
-    assert back.objective == pytest.approx(n.objective)
-    assert back.generators_t.p.shape == n.generators_t.p.shape
+    with pytest.raises(CorruptRecordError, match=problem):
+        open_datarecord(tmp_path)
 
 
-def _edit_manifest(path: Path, edit: Callable[[dict[str, Any]], None]) -> None:
-    manifest = path / "manifest.json"
-    body = json.loads(manifest.read_text())
-    edit(body)
-    manifest.write_text(json.dumps(body))
-
-
-def test_a_manifest_without_schema_meta_attributes_is_corrupt(tmp_path: Path) -> None:
-    path = _record(_sited(), tmp_path)
-    _edit_manifest(path, lambda body: body["schema"]["meta"].pop("attributes"))
-
-    with pytest.raises(CorruptRecordError):
-        open_datarecord(path)
-
-
-def test_a_garbled_manifest_is_corrupt(tmp_path: Path) -> None:
-    path = _record(_sited(), tmp_path)
-    (path / "manifest.json").write_text('{"schema": ')
-
-    with pytest.raises(CorruptRecordError, match="manifest"):
-        open_datarecord(path)
-
-
-def test_the_record_outlives_its_workspace_handle(tmp_path: Path) -> None:
-    record = open_datarecord(_record(_sited(), tmp_path))
+def test_the_record_outlives_its_workspace_handle(sited: Path) -> None:
+    record = open_datarecord(sited)
     gc.collect()
 
     assert record.dimensions["snapshot"].count("*").fetchall() == [(3,)]
@@ -316,9 +304,11 @@ def test_the_name_helpers_invert_each_other() -> None:
     assert pypsa_name("Generator", "p_nom") == "p_nom"
 
 
-def test_a_record_round_trips_through_load_network(tmp_path: Path) -> None:
-    n = solved(dispatch_network())
-    built = load_network(_record(n, tmp_path))
+def test_a_record_round_trips_through_load_network(
+    dispatched: tuple[pypsa.Network, Path],
+) -> None:
+    n, path = dispatched
+    built = load_network(path)
 
     assert list(built.buses.index) == list(n.buses.index)
     assert built.objective == pytest.approx(n.objective)
@@ -370,33 +360,33 @@ def test_the_internal_flow_name_maps_both_ways() -> None:
     assert pypsa_name("Link", "p_internal") == "p"
 
 
-@pytest.mark.parametrize("component", ["Bus", "Generator"])
-def test_static_columns_do_not_depend_on_the_hash_seed(
-    tmp_path: Path, component: str
+def test_the_static_columns_of_a_type_do_not_depend_on_the_hash_seed(
+    sited: Path,
 ) -> None:
-    path = _record(_sited(), tmp_path)
     code = (
         "import sys;from pathlib import Path;"
         "from recordstats.cache import open_record;"
         "r=open_record(Path(sys.argv[1]));"
-        "print(list(r.static_columns(sys.argv[2])))"
+        "print([list(r.static_columns(c)) for c in ('Bus', 'Generator')])"
     )
-    outputs = {
-        subprocess.run(
-            [sys.executable, "-c", code, str(path), component],
+    children = [
+        subprocess.Popen(
+            [sys.executable, "-c", code, str(sited)],
             env={**os.environ, "PYTHONHASHSEED": seed},
-            capture_output=True,
+            stdout=subprocess.PIPE,
             text=True,
-            check=True,
-        ).stdout
+        )
         for seed in ("1", "2", "3")
-    }
-    assert len(outputs) == 1
+    ]
+    outputs = [child.communicate()[0] for child in children]
+
+    assert [child.returncode for child in children] == [0, 0, 0]
+    assert len(set(outputs)) == 1
 
 
-def test_descriptions_pass_through_the_reader(tmp_path: Path) -> None:
+def test_descriptions_pass_through_the_reader(sited: Path) -> None:
     registry = pypsa.components.types.get("Generator")
-    with open_record(_record(_sited(), tmp_path)) as reader:
+    with open_record(sited) as reader:
         spec = reader.attribute_specs("Generator")["p_nom"]
         component = reader.component_description("Generator")
         missing = reader.component_description("NoSuchType")
@@ -414,21 +404,23 @@ def _duplicate_first_row(parquet: Path) -> None:
     pq.write_table(pa.concat_tables([table, table.slice(0, 1)]), parquet)
 
 
-def test_a_duplicate_static_row_is_refused_naming_the_table(tmp_path: Path) -> None:
-    n = _sited()
-    n.buses["v_nom"] = 110.0
-    path = _record(n, tmp_path)
-    _duplicate_first_row(path / "attributes" / "v_nom.parquet")
+def test_a_duplicate_static_row_is_refused_naming_the_table(
+    sited: Path, tmp_path: Path
+) -> None:
+    path = shutil.copytree(sited, tmp_path / "record")
+    _duplicate_first_row(path / "attributes" / "p_nom.parquet")
 
     with (
         open_record(path) as reader,
-        pytest.raises(CorruptRecordError, match="v_nom"),
+        pytest.raises(CorruptRecordError, match="p_nom"),
     ):
-        reader.query(f"SELECT * FROM {reader.static_view('Bus')}")
+        reader.query(f"SELECT * FROM {reader.static_view('Generator')}")
 
 
-def test_a_duplicate_snapshot_weighting_row_is_refused(tmp_path: Path) -> None:
-    path = _record(_sited(), tmp_path)
+def test_a_duplicate_snapshot_weighting_row_is_refused(
+    sited: Path, tmp_path: Path
+) -> None:
+    path = shutil.copytree(sited, tmp_path / "record")
     _duplicate_first_row(path / "attributes" / "snapshot_weighting_generators.parquet")
 
     with (

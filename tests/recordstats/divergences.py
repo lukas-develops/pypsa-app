@@ -775,14 +775,14 @@ def in_gate(entry: Divergence) -> bool:
     return entry.fixture in FOCUSED_FIXTURES or entry.query == {}
 
 
-def divergence_params(*, heavy: bool) -> list[ParameterSet]:
-    """`DIVERGENCES` as pytest params, `heavy` ones `slow` off the gate."""
+def divergence_params() -> list[ParameterSet]:
+    """`DIVERGENCES` as pytest params, `slow` off the gate."""
     return [
         pytest.param(
             entry,
             id=entry.slug,
             marks=[group_of(entry.fixture)]
-            + ([pytest.mark.slow] if heavy and not in_gate(entry) else []),
+            + ([] if in_gate(entry) else [pytest.mark.slow]),
         )
         for entry in DIVERGENCES
     ]

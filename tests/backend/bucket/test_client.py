@@ -51,7 +51,13 @@ def _server_settings(settings_cls: type[Settings] = Settings) -> Settings:
 
 
 def test_from_settings_builds_bucket() -> None:
-    assert isinstance(Bucket.from_settings(_server_settings()), Bucket)
+    built = Bucket.from_settings(_server_settings())
+    assert built is not None
+    url = urlsplit(built.presign_get(DIGEST))
+    assert f"{url.scheme}://{url.netloc}{url.path}" == (
+        f"http://garage:3900/{NAME}/objects/{DIGEST}"
+    )
+    assert parse_qs(url.query)["X-Amz-Credential"][0].startswith("k/")
 
 
 def test_from_settings_raises_on_a_none_setting() -> None:
@@ -126,6 +132,7 @@ def test_list_keys_pages_past_a_thousand(bucket: Bucket) -> None:
     for i in range(1001):
         bucket.put_bytes(f"many/{i:04d}", b"")
     assert len(bucket.list_keys("many/")) == 1001
+    assert len(bucket.list_objects("many/")) == 1001  # the collector's listing
 
 
 def test_head_blob_sizes_a_chunked_blob_from_its_list(bucket: Bucket) -> None:

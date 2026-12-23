@@ -99,8 +99,6 @@ describe("useTabField", () => {
   })
 })
 
-describe("field urls", () => {})
-
 describe("useScratch", () => {
   it("yields the section's initial value for an empty slot and merges typed patches", () => {
     const { result } = renderHook(() => useScratch("execution"), { wrapper: inTab(RUN) })

@@ -160,8 +160,6 @@ describe("pills", () => {
   })
 })
 
-describe("the Project tab", () => {})
-
 describe("move to new group", () => {
   it("moves the tab into a group on the right of its own", async () => {
     stage([group("g1", [tab(report("r1")), tab(report("r2"))])])

@@ -98,8 +98,6 @@ describe("close", () => {
   })
 })
 
-describe("activate", () => {})
-
 describe("moveTab", () => {
   it("moves a tab between groups at an index", () => {
     const l = moveTab({ groups: [group("g1", [A, B], 50), group("g2", [C], 50)] }, A, "g2", 0)

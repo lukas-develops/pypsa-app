@@ -116,8 +116,6 @@ const SAMPLES: Record<keyof typeof KINDS, Sample> = {
   },
 }
 
-describe("registry", () => {})
-
 const kinds = renderers().map((r) => [r.id, r] as [keyof typeof KINDS, TabKind])
 
 describe.each(kinds)("kind %s", (id, kind) => {

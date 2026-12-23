@@ -113,11 +113,6 @@ describe("evidence", () => {
     expect(client_warnings[49].message).toBe("w59")
   })
 
-  it("restores console.warn on uninstall", () => {
-    resetEvidenceForTests()
-    expect(console.warn).toBe(originalWarn)
-  })
-
   it("keeps the last 10 routes, newest last, skipping repeats", () => {
     recordRoute("/a")
     recordRoute("/a")

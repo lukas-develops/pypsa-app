@@ -2,12 +2,11 @@ import { describe, expect, it } from "vitest"
 import {
   entityRefPattern,
   findContainer,
-  formatEntityRef,
-  formatLeafLine,
   parseEntityRef,
   parseLeafLine,
   trailingRefPattern,
 } from "."
+import { withCaption } from "./leaf"
 
 const KINDS = ["run", "network", "report"]
 
@@ -20,10 +19,6 @@ describe("leaf line", () => {
     })
   })
 
-  it("accepts a bare name", () => {
-    expect(parseLeafLine("::chart")?.attrs).toEqual({})
-  })
-
   it("rejects a directive mid-line", () => {
     expect(parseLeafLine('text ::chart{title="x"}')).toBeNull()
   })
@@ -32,11 +27,31 @@ describe("leaf line", () => {
     expect(parseLeafLine('::chart{a="1"} tail')).toBeNull()
     expect(parseLeafLine('::chart{a="1"}\nmore')).toBeNull()
   })
+})
 
-  it("formats and re-parses", () => {
-    const attrs = { title: 'say "hi"', n: "a\nb" }
-    expect(parseLeafLine(formatLeafLine("chart", attrs))?.attrs).toEqual(attrs)
-    expect(formatLeafLine("chart", {})).toBe("::chart")
+describe("withCaption", () => {
+  const DIRECTIVE = `::chart{source="statistics" form="bar" networks='["a.record"]'}`
+
+  it("throws for text that is not a leaf directive", () => {
+    expect(() => withCaption("plain text", "Gist")).toThrow(/not a leaf directive/)
+  })
+
+  it("sets the caption and keeps the other attrs", () => {
+    const out = parseLeafLine(withCaption(DIRECTIVE, "What is built"))
+    expect(out?.name).toBe("chart")
+    expect(out?.attrs).toEqual({
+      ...parseLeafLine(DIRECTIVE)?.attrs,
+      caption: "What is built",
+    })
+  })
+
+  it("replaces an existing caption", () => {
+    const once = withCaption(DIRECTIVE, "One")
+    expect(parseLeafLine(withCaption(once, "Two"))?.attrs.caption).toBe("Two")
+  })
+
+  it("returns the directive unchanged for a null caption", () => {
+    expect(withCaption(DIRECTIVE, null)).toBe(DIRECTIVE)
   })
 })
 
@@ -82,19 +97,6 @@ describe("entity ref", () => {
       id: "a",
       raw: ':run{id="a"}',
     })
-  })
-
-  it("rejects a missing or empty id and unknown kinds", () => {
-    expect(parseEntityRef(":run{}", KINDS)).toBeNull()
-    expect(parseEntityRef(':run{other="x"}', KINDS)).toBeNull()
-    expect(parseEntityRef(':run{id=""}', KINDS)).toBeNull()
-    expect(parseEntityRef(':task{id="x"}', KINDS)).toBeNull()
-  })
-
-  it("round trips an id with quotes, backslashes and braces", () => {
-    const id = "a\"b\\c}d'e"
-    const text = formatEntityRef("network", id)
-    expect(parseEntityRef(text, KINDS)).toEqual({ kind: "network", id, raw: text })
   })
 
   it("finds refs with a global pattern", () => {

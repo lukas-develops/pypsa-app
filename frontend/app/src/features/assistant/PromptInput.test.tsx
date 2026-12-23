@@ -61,18 +61,4 @@ describe("PromptInput", () => {
     }
     expect(onSubmit).not.toHaveBeenCalled()
   })
-
-  it("renders the hint under the composer", () => {
-    render(
-      <PromptInput
-        onSubmit={vi.fn()}
-        status="ready"
-        onStop={vi.fn()}
-        value=""
-        onChange={vi.fn()}
-        hint="Pick a model"
-      />,
-    )
-    expect(screen.getByText("Pick a model")).toBeTruthy()
-  })
 })

@@ -2,7 +2,7 @@
 import { QueryClient } from "@tanstack/react-query"
 import { beforeEach, describe, expect, it } from "vitest"
 import { useDialogStore } from "@/lib/stores/dialogs"
-import { stubFetch, toasts, type FetchStub } from "@/test/query-harness"
+import { recordInvalidations, stubFetch, toasts, type FetchStub } from "@/test/query-harness"
 import { markDirty, openTab, refOf, useLayoutStore } from "@/workspace"
 import { listTabs, refKey } from "@/workspace/layout/model"
 import { TURNS_KEY } from "@/workspace/assistant-layout/controller"
@@ -119,11 +119,44 @@ describe("undoTurn", () => {
     useLayoutStore.getState().markTurn("p1", TURN)
     turnOpenedTab()
 
+    const client = new QueryClient()
+    const invalidated = recordInvalidations(client)
+
     // The card's button and the undo shortcut both reach this.
-    await Promise.all([undoTurn(new QueryClient(), TURN), undoTurn(new QueryClient(), TURN)])
+    await Promise.all([undoTurn(client, TURN), undoTurn(client, TURN)])
 
     expect(http.requests.filter((r) => r.path === UNDO)).toHaveLength(1)
+    // An undone turn may have edited a report that is open.
+    expect(invalidated).toContainEqual(["report"])
     expect(toasts()).toEqual([])
+  })
+
+  it("reverts its own project after a switch and leaves the other one's dirty tabs alone", async () => {
+    const other = { kind: "report", reportId: "r9", projectId: "p2" } as const
+    openTab(LATER)
+    openTab(TAB)
+    useLayoutStore.getState().markTurn("p1", TURN)
+    turnOpenedTab()
+    let switchedTo: unknown
+    http.route(
+      UNDO,
+      () => {
+        useLayoutStore.getState().setActiveProject("p2")
+        openTab(other)
+        markDirty(other)
+        switchedTo = useLayoutStore.getState().projects.p2
+        return UNDONE
+      },
+      200,
+    )
+
+    await undoTurn(new QueryClient(), TURN)
+
+    expect(hasMark()).toBe(false)
+    expect(stageKeys("p1")).toEqual([refKey(refOf(LATER))])
+    expect(useDialogStore.getState().open).toBeNull()
+    expect(useLayoutStore.getState().projects.p2).toBe(switchedTo)
+    expect(useLayoutStore.getState().projects.p2.dirty).toEqual({ "report:r9": true })
   })
 
   it("strips the turn's tabs from the later undo steps", async () => {

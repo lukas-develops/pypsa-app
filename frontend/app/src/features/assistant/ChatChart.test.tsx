@@ -85,12 +85,6 @@ describe("ChatChart adjust action", () => {
       'Adjust the chat chart "Capacity by carrier" (chart call_7): group by carrier',
     )
   })
-
-  it("shows no action for a part without chart_id", async () => {
-    mount()
-    await screen.findByRole("button", { name: "Fullscreen" })
-    expect(screen.queryByRole("button", { name: "Adjust in chat" })).not.toBeInTheDocument()
-  })
 })
 
 describe("ChatChart", () => {
@@ -103,17 +97,11 @@ describe("ChatChart", () => {
     expect(screen.queryByRole("button", { name: "Add to map" })).not.toBeInTheDocument()
   })
 
-  it("renders the part's title and draws the chart with no card", async () => {
-    const { container } = mount()
-
+  it("posts the part's definition against the part's project", async () => {
+    const { http, container } = mount()
     expect(screen.getByText("Capacity by carrier")).toBeInTheDocument()
     await waitFor(() => expect(setOption).toHaveBeenCalled())
     expect(container.querySelector('[data-slot="card"]')).not.toBeInTheDocument()
-  })
-
-  it("posts the part's definition against the part's project", async () => {
-    const { http } = mount()
-    await waitFor(() => expect(setOption).toHaveBeenCalled())
 
     expect(http.requests.find((r) => r.path === "/api/v1/charts/render")?.body).toEqual({
       project_id: PROJECT_ID,
@@ -130,6 +118,8 @@ describe("ChatChart", () => {
     expect(screen.getByRole("button", { name: "Fullscreen" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Copy directive" })).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument()
+    // Only a part with a chart_id can be named in an adjust message.
+    expect(screen.queryByRole("button", { name: "Adjust in chat" })).not.toBeInTheDocument()
     expect(await screen.findByRole("button", { name: "Add to report" })).toBeInTheDocument()
   })
 

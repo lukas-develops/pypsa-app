@@ -32,36 +32,6 @@ afterEach(() => {
 })
 
 describe("MonitorCard", () => {
-  it("carries the shell classes on its root", () => {
-    const { container } = render(<MonitorCard monitors={[MONITOR]} sessionId="sess-1" />)
-    expect(container.querySelector("div")).toHaveClass(
-      "rounded-lg",
-      "border",
-      "border-border",
-      "bg-card",
-    )
-  })
-
-  it("shows a fired clone monitor as done rather than still waiting", () => {
-    render(
-      <MonitorCard
-        monitors={[{ ...MONITOR, state: "fired", settled_at: MONITOR.started_at }]}
-        sessionId="sess-1"
-      />,
-    )
-    expect(screen.getByText("Done")).toBeInTheDocument()
-  })
-
-  it("shows an expired clone monitor as timed out", () => {
-    render(
-      <MonitorCard
-        monitors={[{ ...MONITOR, state: "expired", settled_at: MONITOR.started_at }]}
-        sessionId="sess-1"
-      />,
-    )
-    expect(screen.getByText("Timed out")).toBeInTheDocument()
-  })
-
   it("gives a fired clone a success check and an expired one a warning triangle, not the same glyph", () => {
     const { container: fired } = render(
       <MonitorCard
@@ -71,6 +41,13 @@ describe("MonitorCard", () => {
     )
     expect(fired.querySelector("svg.text-success")).toBeInTheDocument()
     expect(fired.querySelector("svg.text-warning")).not.toBeInTheDocument()
+    expect(fired).toHaveTextContent("Done")
+    expect(fired.querySelector("div")).toHaveClass(
+      "rounded-lg",
+      "border",
+      "border-border",
+      "bg-card",
+    )
 
     const { container: expired } = render(
       <MonitorCard
@@ -80,6 +57,7 @@ describe("MonitorCard", () => {
     )
     expect(expired.querySelector("svg.text-warning")).toBeInTheDocument()
     expect(expired.querySelector("svg.text-success")).not.toBeInTheDocument()
+    expect(expired).toHaveTextContent("Timed out")
   })
 
   it("freezes a settled row's elapsed clock at settled_at instead of counting past it", () => {

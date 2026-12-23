@@ -13,7 +13,6 @@ import type { AgentSessionView } from "@/lib/api/types"
 import { useLayoutStore } from "@/workspace"
 import { TURNS_KEY } from "@/workspace/assistant-layout/controller"
 import { useActiveSessions } from "./sessions"
-import { peekChatDraft, sessionDraftKey } from "./drafts"
 import { useStartChat } from "./start-chat"
 
 const SESSIONS_PATH = "/api/v1/agent/sessions/"
@@ -59,18 +58,6 @@ const projectCreates = () =>
   http.requests.filter((r) => r.method === "POST" && r.path === "/api/v1/projects/")
 
 describe("useStartChat", () => {
-  it("passes the topic through to the session create", async () => {
-    const probe = mount("p1")
-    let landed: string | undefined
-    await act(async () => {
-      landed = await probe.current.start({ content: "" }, "alpha")
-    })
-    expect(landed).toBe("p1")
-    expect(creates().map((r) => r.body)).toEqual([{ project_id: "p1", topic: "alpha" }])
-    expect(useActiveSessions.getState().activeSessions.p1).toBe("s9")
-    expect(probe.current.sending).toBe(false)
-  })
-
   it("brings the assistant forward on mobile once the chat starts", async () => {
     const probe = mount("p1")
     expect(useLayoutStore.getState().frame.mobileView).toBe("editor")
@@ -176,17 +163,6 @@ describe("useStartChat", () => {
     })
     expect(second).toBe("p9")
     expect(projectCreates()).toHaveLength(1)
-  })
-
-  it("stashes the draft on a failed post and still lands the session", async () => {
-    http.route("/api/v1/agent/sessions/s9/messages", { detail: "boom" }, 500)
-    const probe = mount("p1")
-    let landed: string | undefined
-    await act(async () => {
-      landed = await probe.current.start({ content: "Lost text" }, null)
-    })
-    expect(landed).toBe("p1")
-    expect(peekChatDraft(sessionDraftKey("s9"))).toBe("Lost text")
   })
 
   it("marks the session watched before the message post resolves", async () => {

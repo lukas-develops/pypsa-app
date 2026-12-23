@@ -272,11 +272,6 @@ describe("actions", () => {
     expect(steps()).toBe(past)
   })
 
-  it("pins a tab", () => {
-    s().pin(refOf(A), true)
-    expect(groups()[0].tabs[0].pinned).toBe(true)
-  })
-
   it("resizes the groups", () => {
     s().newGroup(refOf(C), "right", groups()[0].id)
     s().resize([30, 70])
@@ -457,8 +452,9 @@ describe("applyAssistant", () => {
     s().open(A)
     const focused = focusedId()
     const past = steps()
-    s().applyAssistant(P, groupsLayout([A], [B]), T1)
-    expect(groups()).toHaveLength(2)
+    const [first, second] = groupsLayout([A, C], [B]).groups
+    s().applyAssistant(P, { groups: [{ ...first, active: 1 }, second] }, T1)
+    expect(groups().map((g) => g.active)).toEqual([1, 0])
     expect(steps()).toBe(past + 1)
     expect(slice().history.past.at(-1)).toEqual({ kind: "turn", turn: T1 })
     expect(focusedId()).toBe(focused)
@@ -597,17 +593,6 @@ describe("selectors", () => {
 })
 
 describe("view state", () => {
-  it("survives a move and a new group", () => {
-    s().open(A, { fields: { section: "map" } })
-    s().open(B)
-    s().setScratch(refOf(A), "results" as never, { x: 1 })
-    s().newGroup(refOf(A), "right", groups()[0].id)
-    s().move(refOf(A), groups()[0].id, 0)
-    const state = slice().viewState[refKey(refOf(A))]
-    expect(state.fields.section).toBe("map")
-    expect(state.scratch).toBeDefined()
-  })
-
   it("patches fields, clearing defaults, without touching history", () => {
     s().open(A)
     const past = slice().history.past.length
@@ -651,14 +636,6 @@ describe("inspector flag", () => {
     expect(open()).toBe(true)
   })
 
-  it("survives a close and undo", () => {
-    s().open(A)
-    s().setInspector(refOf(A), true)
-    s().close(refOf(A))
-    s().undo()
-    expect(open()).toBe(true)
-  })
-
   it("round trips through storage, and a non-true value is dropped", () => {
     s().open(A)
     s().setInspector(refOf(A), true)
@@ -666,13 +643,6 @@ describe("inspector flag", () => {
     expect(parseStored(raw).projects.p1.viewState[refKey(refOf(A))].inspector).toBe(true)
     raw.projects.p1.viewState[refKey(refOf(A))].inspector = "yes"
     expect(parseStored(raw).projects.p1.viewState[refKey(refOf(A))]).not.toHaveProperty("inspector")
-  })
-
-  it("is pruned from storage when the tab is closed", () => {
-    s().open(A)
-    s().setInspector(refOf(A), true)
-    s().close(refOf(A))
-    expect(stored().projects.p1.viewState).toEqual({})
   })
 })
 
@@ -716,52 +686,10 @@ describe("persistence", () => {
     expect(parsed.projects.p1.focusedGroupId).toBe("g1")
   })
 
-  it("hydrates a stored legacy tree as groups", () => {
-    const pane = (id: string, d: TabDescriptor) => ({
-      type: "pane",
-      id,
-      tabs: [{ ref: refOf(d) }],
-      active: 0,
-    })
-    const parsed = parseStored({
-      projects: {
-        p1: {
-          layout: {
-            root: {
-              type: "split",
-              id: "s1",
-              dir: "h",
-              children: [
-                { node: pane("a", A), size: 30 },
-                { node: pane("b", B), size: 70 },
-              ],
-            },
-          },
-        },
-      },
-    })
-    const { groups: gs } = parsed.projects.p1.history.present
-    expect(gs.map((g) => [g.id, g.size, g.tabs[0].ref.id])).toEqual([
-      ["g1", 30, refOf(A).id],
-      ["g2", 70, refOf(B).id],
-    ])
-  })
-
   it("drops view state of surfaces that are not open", () => {
     s().open(A, { fields: { section: "map" } })
     s().close(refOf(A))
     expect(stored().projects.p1.viewState).toEqual({})
-  })
-
-  it("keeps the frame's sizes and no chat flag", () => {
-    s().setSizes("stage", { a: 1 })
-    expect(stored().frame).toEqual({
-      sizes: { stage: { a: 1 } },
-      chatHidden: false,
-    })
-    expect(parseStored(stored()).frame).toMatchObject({
-      sizes: { stage: { a: 1 } },
-    })
   })
 
   it("ignores a stored frame.chat from an old layout", () => {

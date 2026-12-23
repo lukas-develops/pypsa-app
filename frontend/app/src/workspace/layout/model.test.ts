@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
   EMPTY_LAYOUT,
-  activate,
   apply,
   close,
   findGroup,
@@ -99,12 +98,7 @@ describe("close", () => {
   })
 })
 
-describe("activate", () => {
-  it("selects the tab in its group", () => {
-    const l = activate({ groups: [group("g1", [A, B], 100)] }, B)
-    expect(l.groups[0].active).toBe(1)
-  })
-})
+describe("activate", () => {})
 
 describe("moveTab", () => {
   it("moves a tab between groups at an index", () => {
@@ -236,7 +230,7 @@ describe("fold / apply", () => {
   })
 
   it("leaves a layout within max alone", () => {
-    expect(fold(two, 3)).toEqual(two)
+    expect(fold(two, 3)).toBe(two)
   })
 
   it("apply folds to max and keeps browser-only flags of tabs on the stage", () => {

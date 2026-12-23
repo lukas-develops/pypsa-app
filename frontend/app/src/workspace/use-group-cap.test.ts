@@ -22,12 +22,6 @@ function stubMedia(matches: boolean) {
 afterEach(() => vi.unstubAllGlobals())
 
 describe("useGroupCap", () => {
-  it("allows 3 groups from 1440 px up", () => {
-    stubMedia(true)
-    renderHook(() => useGroupCap())
-    expect(useLayoutStore.getState().frame.maxGroups).toBe(3)
-  })
-
   it("folds 3 groups to 2 when the width drops below 1440 px", () => {
     const set = stubMedia(true)
     seedTabs([

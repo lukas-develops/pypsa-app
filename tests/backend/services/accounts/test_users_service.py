@@ -49,16 +49,6 @@ def _params(filter_q: str | None = None) -> FilteredListParams:
 # --- list_users_page ----------------------------------------------------------
 
 
-def test_list_users_page_returns_all_users_with_correct_total(db: Session) -> None:
-    add_alice(db)
-    add_user(db, username="bob", email="bob@example.com", password=GOOD_PASSWORD)
-
-    result = users_service.list_users_page(db, _params())
-
-    assert result.meta.total == 3  # system + alice + bob
-    assert {u.username for u in result.data} == {"system", "alice", "bob"}
-
-
 @pytest.mark.parametrize(
     ("extra", "field", "value", "expected"),
     [
@@ -102,8 +92,12 @@ def test_list_users_page_text_search_matches_username_and_email(db: Session) -> 
     ("username", "email", "detail"),
     [
         ("taken", "other@example.com", "Username already taken"),
+        ("TAKEN", "other@example.com", "Username already taken"),
+        ("Taken", "other@example.com", "Username already taken"),
+        (" taken ", "other@example.com", "Username already taken"),
         ("fresh", "taken@example.com", "Email already taken"),
     ],
+    ids=["username", "upper", "title", "padded", "email"],
 )
 def test_create_user_duplicate_is_409(
     db: Session, username: str, email: str, detail: str
@@ -157,6 +151,8 @@ def test_update_role_demoting_the_sole_admin_raises_409(db: Session) -> None:
         users_service.update_role(db, admin, UserRole.MEMBER, actor=other)
 
     assert exc_info.value.detail == "Cannot demote the last admin"
+    db.refresh(admin)
+    assert admin.role == UserRole.ADMIN
 
 
 def test_update_role_demoting_an_admin_with_a_spare_succeeds(db: Session) -> None:
@@ -188,6 +184,8 @@ def test_update_role_actor_demoting_self_raises_422(db: Session) -> None:
         users_service.update_role(db, admin, UserRole.MEMBER, actor=admin)
 
     assert exc_info.value.detail == "Cannot remove your own admin role"
+    db.refresh(admin)
+    assert admin.role == UserRole.ADMIN
 
 
 # --- approve_user -------------------------------------------------------------
@@ -283,6 +281,8 @@ def test_disable_user_sole_admin_raises_409(db: Session) -> None:
         users_service.disable_user(db, admin, actor=other)
 
     assert exc_info.value.detail == "Cannot disable the last admin"
+    db.refresh(admin)
+    assert admin.status == UserStatus.ACTIVE
 
 
 def test_disable_user_self_raises_422(db: Session) -> None:

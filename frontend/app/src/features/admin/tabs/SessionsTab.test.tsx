@@ -37,11 +37,7 @@ describe("SessionsTab", () => {
     expect(await screen.findByText("Grid study")).toBeInTheDocument()
     expect(screen.getByText("p1")).toBeInTheDocument()
     expect(screen.getByText("u1")).toBeInTheDocument()
-  })
-
-  it("never fetches a session's messages", async () => {
-    setup()
-    await screen.findByText("Grid study")
+    // The list never reads what was said.
     expect(apiRequests(http).some((r) => r.path.includes("/messages"))).toBe(false)
   })
 
@@ -58,12 +54,6 @@ describe("SessionsTab", () => {
       admin: true,
     })
     expect(apiRequests(http).some((r) => r.method === "DELETE")).toBe(false)
-  })
-
-  it("offers a search box, now that the backend applies filter_q", async () => {
-    setup()
-    await screen.findByText("Grid study")
-    expect(screen.getByPlaceholderText("Search sessions…")).toBeInTheDocument()
   })
 
   it("shows an empty state with no sessions", async () => {

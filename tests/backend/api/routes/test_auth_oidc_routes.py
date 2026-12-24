@@ -394,6 +394,16 @@ def test_state_mismatch_rejected(
     assert res.status_code == 307
     assert res.headers["location"] == "/login?error=oidc_failed"
     assert SESSION_COOKIE_NAME not in res.cookies
+
+    # A cookie that agrees does not make up for a state the app never issued.
+    client = TestClient(app, cookies={STATE_COOKIE_NAME: "never-issued"})
+    res = client.get(
+        "/auth/oidc/callback?code=auth-code&state=never-issued", follow_redirects=False
+    )
+
+    assert res.status_code == 307
+    assert res.headers["location"] == "/login?error=oidc_failed"
+    assert SESSION_COOKIE_NAME not in res.cookies
     assert _user_count() == before
     _assert_state_cookie_cleared(res)
 

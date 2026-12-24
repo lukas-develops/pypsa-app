@@ -93,6 +93,7 @@ def test_delete_user_sessions_keeps_the_excepted_one(leg: Leg) -> None:
     assert leg.store.get_user_id(other) is not None
     assert leg.store.delete_user_sessions(user_id) == 1
     assert leg.store.get_user_id(keep) is None
+    assert leg.store.delete_user_sessions(user_id) == 0
 
 
 def test_touch_slides_a_session_past_its_half_life(leg: Leg) -> None:

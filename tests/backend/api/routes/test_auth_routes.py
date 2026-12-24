@@ -738,6 +738,12 @@ def test_password_change_keeps_this_session_and_ends_the_old_password(
 
     with TestClient(app) as client:
         client.post("/auth/login", json=_LOGIN)
+        wrong = client.put(
+            "/auth/password",
+            json={"current_password": "wrong", "new_password": new_password},
+        )
+        assert wrong.status_code == 403
+        assert fake_session_store.get_user_id(other_session) == user_id
         changed = client.put(
             "/auth/password",
             json={"current_password": GOOD_PASSWORD, "new_password": new_password},

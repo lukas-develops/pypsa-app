@@ -78,28 +78,37 @@ def test_get_user_detail(app: FastAPI, db: Session) -> None:
     assert body["username"] == target.username
 
 
-def test_admin_promotes_a_user(app: FastAPI, db: Session) -> None:
-    target = add_user(db)
+def test_admin_promotes_a_user_and_never_demotes_themselves(
+    app: FastAPI, db: Session
+) -> None:
+    me, target = admin_user(db), add_user(db)
+    client = TestClient(app)
 
-    res = TestClient(app).patch(
-        f"/admin/users/{target.id}/role", json={"role": "admin"}
-    )
+    res = client.patch(f"/admin/users/{target.id}/role", json={"role": "admin"})
 
     assert res.status_code == 200
     assert res.json()["role"] == "admin"
     db.refresh(target)
     assert target.role == UserRole.ADMIN
 
+    res = client.patch(f"/admin/users/{me.id}/role", json={"role": "member"})
 
-def test_admin_approves_a_pending_user(app: FastAPI, db: Session) -> None:
+    assert res.status_code == 422
+    db.refresh(me)
+    assert me.role == UserRole.ADMIN
+
+
+def test_admin_approves_a_pending_user_once(app: FastAPI, db: Session) -> None:
     target = add_user(db, status=UserStatus.PENDING)
+    client = TestClient(app)
 
-    res = TestClient(app).post(f"/admin/users/{target.id}/approve")
+    res = client.post(f"/admin/users/{target.id}/approve")
 
     assert res.status_code == 200
     body = res.json()
     assert body["status"] == "active"
     assert body["role"] == "member"
+    assert client.post(f"/admin/users/{target.id}/approve").status_code == 422
 
 
 def test_admin_deletes_a_user(app: FastAPI, db: Session) -> None:

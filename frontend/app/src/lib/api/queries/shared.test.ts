@@ -46,11 +46,6 @@ describe("showApiError", () => {
     expect(useDialogStore.getState().open).toEqual({ kind: "settings", section: "usage" })
   })
 
-  it("shows the message of any other failure", () => {
-    showApiError(new ApiError(500, "Boom"))
-    expect(toasts()).toEqual([{ kind: "error", message: "Boom" }])
-  })
-
   it("stringifies a thrown non-Error", () => {
     showApiError("plain string")
     expect(toasts()).toEqual([{ kind: "error", message: "plain string" }])

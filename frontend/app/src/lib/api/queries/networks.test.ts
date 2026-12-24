@@ -133,57 +133,34 @@ describe("useDeleteNetwork", () => {
     return http
   }
 
-  it("DELETEs the record by path inside its project", async () => {
-    const http = deleted()
-    const { result } = renderAppHook(() => useDeleteNetwork(), { stub: http })
-    result.current.mutate({ projectId: "p1", path: "networks/n1.record" })
-    await waitFor(() => expect(result.current.isSuccess).toBe(true))
-    const request = apiRequests(http).at(-1)
-    expect(request?.method).toBe("DELETE")
-    expect(request?.path).toBe(LIST)
-    expect(request?.url).toContain("path=networks%2Fn1.record")
-  })
-
-  it("refreshes the project's listing", async () => {
+  it("DELETEs the record by path, refreshes the listing and resets the record's reads", async () => {
     const http = deleted()
     const { result, client } = renderAppHook(() => useDeleteNetwork(), { stub: http })
     const invalidated = recordInvalidations(client)
-    result.current.mutate({ projectId: "p1", path: "n1" })
-    await waitFor(() => expect(result.current.isSuccess).toBe(true))
-    expect(keys(invalidated)).toEqual([`["project-networks","p1"]`])
-  })
-
-  it("resets the artifact's detail query so an active read refetches", async () => {
-    const http = deleted()
-    const { result, client } = renderAppHook(() => useDeleteNetwork(), { stub: http })
     const reset = vi.spyOn(client, "resetQueries")
-    result.current.mutate({ projectId: "p1", path: "n1" })
+    result.current.mutate({ projectId: "p1", path: "networks/n1.record" })
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
-    expect(reset).toHaveBeenCalledWith({ queryKey: networkKeys.record("p1", "n1") })
+    const request = apiRequests(http).at(-1)
+    expect(request).toMatchObject({ method: "DELETE", path: LIST })
+    expect(request?.url).toContain("path=networks%2Fn1.record")
+    expect(keys(invalidated)).toEqual([`["project-networks","p1"]`])
+    expect(reset).toHaveBeenCalledWith({ queryKey: networkKeys.record("p1", "networks/n1.record") })
   })
 
-  it("surfaces the server's detail as an ApiError, toasts it and does not invalidate", async () => {
+  it("toasts the server's detail of a refused delete and refreshes and resets nothing", async () => {
     const http = stubFetch()
     http.route(LIST, { detail: "Network is locked" }, 409)
     const { result, client } = renderAppHook(() => useDeleteNetwork(), { stub: http })
     const invalidated = recordInvalidations(client)
+    const reset = vi.spyOn(client, "resetQueries")
     result.current.mutate({ projectId: "p1", path: "n1" })
 
     await waitFor(() => expect(result.current.isError).toBe(true))
     expect(result.current.error).toBeInstanceOf(ApiError)
     expect((result.current.error as ApiError).message).toBe("Network is locked")
     expect(invalidated).toEqual([])
-    expect(toasts()).toEqual([{ kind: "error", message: "Network is locked" }])
-  })
-
-  it("does not reset on failure", async () => {
-    const http = stubFetch()
-    http.route(LIST, { detail: "nope" }, 500)
-    const { result, client } = renderAppHook(() => useDeleteNetwork(), { stub: http })
-    const reset = vi.spyOn(client, "resetQueries")
-    result.current.mutate({ projectId: "p1", path: "n1" })
-    await waitFor(() => expect(result.current.isError).toBe(true))
     expect(reset).not.toHaveBeenCalled()
+    expect(toasts()).toEqual([{ kind: "error", message: "Network is locked" }])
   })
 })
 

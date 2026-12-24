@@ -23,7 +23,10 @@ from pypsa_app.backend.models import (
     RunStatus,
     StudyRun,
 )
-from pypsa_app.backend.services.runs.status import REASON_WORKER_LOST
+from pypsa_app.backend.services.runs.status import (
+    REASON_NONZERO_EXIT,
+    REASON_WORKER_LOST,
+)
 from pypsa_app.backend.workdir.paths import project_dir
 from pypsa_app.worker import child
 from pypsa_app.worker.jobs import _stopping
@@ -32,6 +35,7 @@ from pypsa_app.worker.jobs import settle as settle_job
 from runner._models import JobStatusResponse
 from tests.support.fakes.compute import FakeComputeBackend, install_fake_backend
 from tests.support.git import mark_checkout
+from tests.support.jobs import assert_one_archive_log
 from tests.support.study import study_of
 
 if TYPE_CHECKING:
@@ -122,7 +126,11 @@ def test_a_failed_run_still_exits_zero(
 
     assert child.main(["run", str(run.id)]) == 0
 
-    assert _settled(db, run).status is RunStatus.FAILED
+    row = _settled(db, run)
+    assert (row.status, row.exit_code) == (RunStatus.FAILED, 1)
+    assert row.status_reason == REASON_NONZERO_EXIT.format(code=1)
+    assert row.completed_at is not None
+    assert_one_archive_log(run.id)
 
 
 def test_a_run_past_the_attempts_cap_is_settled_crashed(
@@ -189,20 +197,6 @@ class _StoppingFake(FakeComputeBackend):
         raise run_job.WorkerStopping
 
 
-def test_worker_stopping_exits_one_and_leaves_the_row_running(
-    db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    run = _run(db, RunStatus.RUNNING)
-    install_fake_backend(_StoppingFake(stop=None))
-
-    assert child.main(["run", str(run.id)]) == 1
-
-    row = _settled(db, run)
-    assert row.status is RunStatus.RUNNING
-    assert row.completed_at is None
-    assert queue.open_job(db, "run", run.id) is not None
-
-
 def test_sigterm_outside_the_committed_region_stops_the_run(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -215,7 +209,8 @@ def test_sigterm_outside_the_committed_region_stops_the_run(
     assert child.main(["run", str(run.id)]) == 1
 
     assert signal.getsignal(signal.SIGTERM) is before
-    assert _settled(db, run).status is RunStatus.RUNNING
+    row = _settled(db, run)
+    assert (row.status, row.completed_at) == (RunStatus.RUNNING, None)
     assert queue.open_job(db, "run", run.id) is not None
 
 
@@ -322,8 +317,8 @@ async def test_request_stop_ignores_a_finished_task() -> None:
     assert not _stopping._gate.stopping
 
 
-def test_a_removed_job_kind_is_a_usage_error() -> None:
-    assert child.main(["task", str(uuid.uuid4())]) == 2
+def test_a_publish_of_a_project_that_is_gone_exits_settled(db: Session) -> None:
+    assert child.main(["publish", str(uuid.uuid4())]) == queue.Outcome.SETTLED
 
 
 def test_a_crashing_clone_entry_exits_one(monkeypatch: pytest.MonkeyPatch) -> None:

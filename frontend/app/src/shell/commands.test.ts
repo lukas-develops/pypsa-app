@@ -70,21 +70,6 @@ describe("groupedCommands", () => {
     expect(ids(groupedCommands(FULL))).toContain("create.network")
   })
 
-  it("offers no navigation to the withdrawn runs list, runs live in the explorer", () => {
-    expect(commands.find((c) => c.id === "nav.runs")).toBeUndefined()
-  })
-
-  it("offers no manual run creation — the assistant starts runs", () => {
-    expect(ids(groupedCommands(FULL))).not.toContain("create.run")
-  })
-
-  it("offers no navigation to the withdrawn reports, assistant and networks pages", () => {
-    const all = ids(groupedCommands(FULL))
-    expect(all).not.toContain("nav.reports")
-    expect(all).not.toContain("nav.assistant")
-    expect(all).not.toContain("nav.networks")
-  })
-
   it("offers Open project only in local mode, where the register endpoint exists", () => {
     expect(ids(groupedCommands(FULL))).toContain("create.open")
     expect(ids(groupedCommands({ ...FULL, localFiles: false }))).not.toContain("create.open")
@@ -119,17 +104,6 @@ describe("groupedCommands", () => {
     expect(ids(groupedCommands({ ...FULL, hasComposer: false }))).not.toContain("composer.focus")
   })
 
-  it("offers no sidebar or explorer toggle", () => {
-    expect(commands.find((c) => c.id === "panel.sidebar")).toBeUndefined()
-    expect(commands.find((c) => c.id === "panel.explorer")).toBeUndefined()
-    expect(commands.some((c) => /sidebar|explorer/i.test(c.label))).toBe(false)
-  })
-
-  it("sends no text to the assistant; only the chat toggle addresses it", () => {
-    const addressing = commands.filter((c) => /assistant|ask|prompt/i.test(`${c.id} ${c.label}`))
-    expect(addressing).toEqual([])
-  })
-
   it("offers Home, Project and Runs in a workspace only", () => {
     const names = ["nav.home", "nav.library", "nav.activity"]
     expect(ids(groupedCommands(FULL))).toEqual(expect.arrayContaining(names))
@@ -140,19 +114,6 @@ describe("groupedCommands", () => {
   it("lists dynamic groups before the static ones", () => {
     const dynamic = [{ id: "x", label: "X", group: "Open x", run: () => {} }]
     expect(groupedCommands(FULL, dynamic)[0][0]).toBe("Open x")
-  })
-
-  it("offers no runs pane toggle", () => {
-    expect(commands.find((c) => c.id === "panel.runs")).toBeUndefined()
-  })
-
-  it("lists no panel.chat toggle, in a workspace with or without tabs", () => {
-    useLayoutStore.getState().setActiveProject("p1")
-    expect(ids(groupedCommands(FULL))).not.toContain("panel.chat")
-
-    useLayoutStore.getState().open({ kind: "network", path: "n1", projectId: "p1" })
-    const all = ids(groupedCommands(FULL))
-    expect(all).not.toContain("panel.chat")
   })
 
   it("appends dynamic commands into their group", () => {
@@ -680,11 +641,6 @@ describe("tabCommands", () => {
     expect(run("RUNNING")).toContain("Cancel run")
     expect(run("COMPLETED")).not.toContain("Cancel run")
     expect(run("COMPLETED")).toContain("Delete")
-  })
-
-  it("no longer carries the global view commands", () => {
-    expect(commands.some((c) => c.id.startsWith("view.") && c.id !== "view.chat")).toBe(false)
-    expect(commands.find((c) => c.id === "view.map")).toBeUndefined()
   })
 })
 

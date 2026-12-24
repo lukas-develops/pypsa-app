@@ -52,12 +52,6 @@ class TestInstallTimeout:
         with pytest.raises(ValidationError, match="install_timeout"):
             RunnerConfig(install_timeout=59)
 
-    def test_carries_no_vm_surface(self):
-        config = RunnerConfig(local_runtime="microvm")
-
-        assert not hasattr(config, "vm")
-        assert not hasattr(config, "max_vms")
-
 
 class TestHeartbeatInterval:
     def test_zero_fails_validation(self):

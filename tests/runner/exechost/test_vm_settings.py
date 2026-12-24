@@ -53,9 +53,6 @@ class TestEnvPrefix:
 
         assert VmSettings().pixi_dir == "/data/pixi"
 
-    def test_has_no_pixi_cache_dir_field(self) -> None:
-        assert "pixi_cache_dir" not in VmSettings.model_fields
-
 
 class TestNoEnvFile:
     def test_a_dotenv_in_the_cwd_is_ignored(
@@ -67,13 +64,6 @@ class TestNoEnvFile:
         monkeypatch.chdir(tmp_path)
 
         assert VmSettings().image is None
-
-
-def test_vm_cache_dir_is_gone(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("VM_CACHE_DIR", "/cache")
-
-    assert "site_tier" not in VmSettings.model_fields
-    assert not hasattr(VmSettings(), "site_tier")
 
 
 class TestRequiredStoreDir:

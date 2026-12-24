@@ -35,6 +35,7 @@ from runner.sitetier import tier_root
 from tests.support.settings import settings_override
 from tests.support.workdir import (
     link_cached_output,
+    materialize,
     pseudo_link,
     put_file,
 )
@@ -62,6 +63,30 @@ def pseudo_link_with_nul_target(project: Project, rel_path: str) -> Path:
 def _detached(**kwargs) -> Project:
     """A Project that was never persisted, enough for pure path math."""
     return Project(id=uuid.uuid4(), name="p", **kwargs)
+
+
+@pytest.fixture
+def project(tmp_path: Path) -> Project:
+    """A project in the store, its checkout ready. No database behind it."""
+    settings_override(app={"data_dir": str(tmp_path)})
+    project = _detached(workflow_sha="a" * 40)
+    materialize(project)
+    return project
+
+
+@pytest.fixture
+def registered(tmp_path: Path) -> Project:
+    """A project registered on a directory the user owns, outside the store."""
+    settings_override(app={"data_dir": str(tmp_path)})
+    project = _detached(path=str(tmp_path / "my-workflow"))
+    materialize(project)
+    return project
+
+
+@pytest.fixture(params=["project", "registered"])
+def either(request: pytest.FixtureRequest) -> Project:
+    """A project in the store and a project registered on its own directory."""
+    return request.getfixturevalue(request.param)
 
 
 def test_app_dir_stays_out_of_the_listing_and_resolution(project) -> None:

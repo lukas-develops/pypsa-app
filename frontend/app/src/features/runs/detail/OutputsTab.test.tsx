@@ -71,18 +71,13 @@ async function openOutputs() {
 }
 
 describe("RunPage outputs tab", () => {
-  it("omits files a later job consumed and shows the last stage first", async () => {
+  it("omits files a later job consumed, shows the last stage first and leads it with its networks", async () => {
     await openOutputs()
     const headings = await screen.findAllByRole("heading", { level: 3 })
     expect(headings.map((h) => h.textContent)).toEqual(["solve", "prepare"])
     expect(screen.queryByText("mid.nc")).not.toBeInTheDocument()
     expect(screen.getByText("prep.csv")).toBeInTheDocument()
-  })
-
-  it("leads a stage with its networks", async () => {
-    await openOutputs()
-    const stage = (await screen.findByRole("heading", { name: "solve" })).closest("section")!
-    const names = within(stage)
+    const names = within(headings[0].closest("section")!)
       .getAllByText(/^(base\.record|solved\.csv)$/)
       .map((n) => n.textContent)
     expect(names).toEqual(["base.record", "solved.csv"])

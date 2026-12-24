@@ -193,9 +193,11 @@ describe("useDataFiles across the live-to-terminal transition", () => {
     await waitFor(() => expect(hook.result.current[0].state).toBe("ready"))
     // The run settles and its snapshot is kept: the server now answers from the version.
     source = "version"
+    const reads = () => http.requests.filter((r) => r.path.endsWith("/files")).length
+    const before = reads()
     act(() => hook.rerender({ live: false }))
-    await new Promise((r) => setTimeout(r, 300))
-    expect(hook.result.current[0].current).toBe(false)
+    await waitFor(() => expect(reads()).toBeGreaterThan(before))
+    await waitFor(() => expect(hook.result.current[0].current).toBe(false))
   })
 })
 

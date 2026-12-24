@@ -245,6 +245,7 @@ def _stub_monitor(monkeypatch: pytest.MonkeyPatch) -> Step:
     return ("monitor", {"subject_id": subject})
 
 
+@pytest.mark.usefixtures("rows")
 @pytest.mark.parametrize("halting", [_stub_run_config, _stub_monitor])
 async def test_a_halt_ends_the_turn_before_another_request(
     monkeypatch: pytest.MonkeyPatch, halting
@@ -256,6 +257,7 @@ async def test_a_halt_ends_the_turn_before_another_request(
     assert len(prefixes) == 2
 
 
+@pytest.mark.usefixtures("rows")
 async def test_a_clone_moves_only_the_monitor_part(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

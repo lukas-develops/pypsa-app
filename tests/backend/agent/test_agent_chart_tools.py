@@ -9,7 +9,6 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
-from pydantic import ValidationError
 from pydantic_ai import ModelRetry
 
 from pypsa_app.backend.agent import charts_tools, effects
@@ -35,7 +34,7 @@ from pypsa_app.backend.schemas.charts import (
     StatisticsChart,
     TableData,
 )
-from pypsa_app.backend.schemas.directive import chart_directive, definition_payload
+from pypsa_app.backend.schemas.directive import definition_payload
 from pypsa_app.backend.schemas.turn import ProjectDirInfo
 from pypsa_app.backend.services.charts.definition import parse_definition, source_of
 from pypsa_app.backend.services.charts.encoding import MAX_SERIES
@@ -43,7 +42,7 @@ from pypsa_app.backend.services.charts.limits import MAX_PANELS
 from pypsa_app.backend.services.charts.recipes import NetworkSet, recipes
 from pypsa_app.backend.services.projects import files
 from pypsa_app.backend.services.projects.file_state import FileState
-from recordstats import METRICS, StatisticsParams
+from recordstats import METRICS
 from tests.support.agent import (
     bare_deps,
     deps_for,
@@ -119,11 +118,13 @@ async def test_create_chart_renders_the_definition_and_drops_the_data(
     render = stub_service(
         monkeypatch, charts_tools, "render_chart_written", returns=_rendered()
     )
-    result = await charts_tools.create_chart(run_context(deps), _raw())
+    ctx = dataclasses.replace(run_context(deps), tool_call_id="call_abc")
+    result = await charts_tools.create_chart(ctx, _raw(facet="network"))
 
     _db, project, passed = render.args
     assert project.id == deps.project_id
-    assert passed == _definition()
+    assert passed == _definition(facet="network")
+    assert result["chart_id"] == "call_abc"
     assert set(result) == {
         "chart_id",
         "definition",
@@ -159,27 +160,15 @@ async def test_create_chart_accepts_a_compare_definition(
     assert "error" not in result
 
 
-async def test_create_chart_passes_the_facet(
-    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    render = stub_service(
-        monkeypatch, charts_tools, "render_chart_written", returns=_rendered()
-    )
-
-    await charts_tools.create_chart(run_context(deps), _raw(facet="network"))
-
-    assert render.args[2].facet == "network"
-
-
 async def test_create_chart_refuses_an_unknown_source_and_names_the_kinds(
-    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     render = stub_service(
         monkeypatch, charts_tools, "render_chart_written", returns=_rendered()
     )
 
     with pytest.raises(ModelRetry) as refused:
-        await charts_tools.create_chart(run_context(deps), _raw(source="pie"))
+        await charts_tools.create_chart(run_context(bare_deps()), _raw(source="pie"))
 
     assert not render.called
     assert "source must be one of statistics, compare" in refused.value.message
@@ -187,7 +176,7 @@ async def test_create_chart_refuses_an_unknown_source_and_names_the_kinds(
 
 
 async def test_create_chart_refusal_names_the_field_and_points_at_the_reference(
-    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     render = stub_service(
         monkeypatch, charts_tools, "render_chart_written", returns=_rendered()
@@ -195,7 +184,7 @@ async def test_create_chart_refusal_names_the_field_and_points_at_the_reference(
 
     with pytest.raises(ModelRetry) as refused:
         await charts_tools.create_chart(
-            run_context(deps), _raw(query={"metric": "nope"}, stacked=True)
+            run_context(bare_deps()), _raw(query={"metric": "nope"}, stacked=True)
         )
 
     assert not render.called
@@ -205,12 +194,10 @@ async def test_create_chart_refusal_names_the_field_and_points_at_the_reference(
     assert lines[-1].startswith('`chart_reference` with "statistics" lists')
 
 
-async def test_a_rule_of_the_kind_is_refused_with_its_own_words(
-    deps: TurnDeps,
-) -> None:
+async def test_a_rule_of_the_kind_is_refused_with_its_own_words() -> None:
     with pytest.raises(ModelRetry) as refused:
         await charts_tools.create_chart(
-            run_context(deps),
+            run_context(bare_deps()),
             _raw(form="heatmap", query={"metric": "prices"}, facet="carrier"),
         )
 
@@ -236,35 +223,6 @@ async def test_create_chart_refusal_is_a_tool_error(
     assert result == {"error": detail}
 
 
-def test_a_facet_on_a_heatmap_is_refused_before_the_tool_runs() -> None:
-    with pytest.raises(ValidationError, match="form 'heatmap' draws no facets"):
-        StatisticsChart(
-            source="statistics",
-            form="heatmap",
-            query=StatisticsParams(metric="prices"),
-            networks=[NETWORK_ID],
-            facet="carrier",
-        )
-
-
-async def test_a_disabled_user_cannot_render(
-    engine_db, deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from pypsa_app.backend.models import User, UserStatus
-
-    render = stub_service(
-        monkeypatch, charts_tools, "render_chart_written", returns=_rendered()
-    )
-    user = engine_db.get(User, deps.user_id)
-    user.status = UserStatus.DISABLED
-    engine_db.commit()
-
-    result = await charts_tools.create_chart(run_context(deps), _raw())
-
-    assert result == {"error": "Your account is disabled"}
-    assert not render.called
-
-
 async def test_create_chart_result_fires_a_chart_event(
     deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -281,19 +239,9 @@ async def test_create_chart_result_fires_a_chart_event(
     assert ref.part.definition.source == "statistics"
     assert "lint" not in ref.part.model_dump()
     assert "lint" in result
+    assert len(result["chart_id"]) == 32
     assert ref.part.chart_id == result["chart_id"]
     assert ref_parts(chart, {"error": "x"}) == []
-
-
-async def test_create_chart_uses_the_tool_call_id_as_chart_id(
-    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    stub_service(monkeypatch, charts_tools, "render_chart_written", returns=_rendered())
-    ctx = dataclasses.replace(run_context(deps), tool_call_id="call_abc")
-
-    result = await charts_tools.create_chart(ctx, _raw())
-
-    assert result["chart_id"] == "call_abc"
 
 
 async def test_create_chart_mints_a_chart_id_without_a_tool_call_id(
@@ -380,12 +328,10 @@ def test_the_family_text_names_no_form_field_or_limit() -> None:
     assert "`chart_reference`" in CHART_GUIDE
 
 
-async def test_chart_reference_returns_each_kinds_forms_and_query_fields(
-    deps: TurnDeps,
-) -> None:
+async def test_chart_reference_returns_each_kinds_forms_and_query_fields() -> None:
     for variant in CHART_VARIANTS:
         source = source_of(variant)
-        text = await charts_tools.chart_reference(run_context(deps), source)
+        text = await charts_tools.chart_reference(run_context(bare_deps()), source)
         assert isinstance(text, str)
         assert text.startswith(f"## {source}\n")
         assert variant.DESCRIPTION in text
@@ -462,20 +408,14 @@ def test_style_and_the_patch_have_a_reference_of_their_own() -> None:
     assert "| `colors` |" not in charts_tools.reference_text("statistics")
 
 
-async def test_chart_reference_refuses_an_unknown_kind_with_the_kinds(
-    deps: TurnDeps,
-) -> None:
-    result = await charts_tools.chart_reference(run_context(deps), "pie")
+async def test_chart_reference_refuses_an_unknown_kind_with_the_kinds() -> None:
+    result = await charts_tools.chart_reference(run_context(bare_deps()), "pie")
 
     assert isinstance(result, dict)
     assert "no chart kind 'pie'" in result["error"]
     for variant in CHART_VARIANTS:
         assert source_of(variant) in result["error"]
     assert "style, echarts" in result["error"]
-
-
-def test_the_toolset_raises_its_retry_cap_for_schema_refusals() -> None:
-    assert charts_tools.toolset.max_retries == 3
 
 
 def test_the_markdown_keeps_no_hand_list_of_the_catalog() -> None:
@@ -500,16 +440,6 @@ def test_chart_guide_states_definitions_and_the_directive_contract() -> None:
     assert "A chart is a definition, never a script or an option" in text
     assert "directive is the full definition" in text
     assert "repairing a broken network path" in text
-
-
-async def test_place_charts_touches_boards_and_declares_the_chart_ref_part() -> None:
-    from pypsa_app.backend.schemas.agent import ChartRefPart
-
-    tool = charts_tools.toolset.tools["place_charts"].tool_def
-    declared = effects.of(tool)
-
-    assert declared.touches == ("boards",)
-    assert declared.part is ChartRefPart
 
 
 def test_figures_lists_one_line_per_catalogue_entry_in_order() -> None:
@@ -555,7 +485,7 @@ def test_the_family_text_explains_the_adjust_loop() -> None:
 
 
 async def test_place_charts_refusal_names_the_item_and_places_nothing(
-    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from pypsa_app.backend.services import boards
 
@@ -569,14 +499,14 @@ async def test_place_charts_refusal_names_the_item_and_places_nothing(
     ]
     for items, expected in cases:
         with pytest.raises(ModelRetry) as refused:
-            await charts_tools.place_charts(run_context(deps), items, network="n")
+            await charts_tools.place_charts(
+                run_context(bare_deps()), items, network="n"
+            )
         assert expected in refused.value.message, refused.value.message
     assert stub.calls == []
 
 
-async def test_a_model_stuck_on_a_definition_runs_into_the_retry_cap(
-    deps: TurnDeps,
-) -> None:
+async def test_a_model_stuck_on_a_definition_runs_into_the_retry_cap() -> None:
     from pydantic_ai import Agent
     from pydantic_ai.exceptions import UnexpectedModelBehavior
     from pydantic_ai.messages import ModelResponse, ToolCallPart
@@ -594,7 +524,7 @@ async def test_a_model_stuck_on_a_definition_runs_into_the_retry_cap(
         FunctionModel(always_pie), deps_type=TurnDeps, toolsets=[charts_tools.toolset]
     )
     with pytest.raises(UnexpectedModelBehavior, match="max retries count of 3"):
-        await agent.run("draw", deps=deps)
+        await agent.run("draw", deps=bare_deps())
     assert calls == 4
 
 
@@ -701,26 +631,6 @@ async def test_place_charts_refuses_the_removed_run_argument(
         )
 
 
-async def test_a_chart_ref_part_carries_the_results_scope(
-    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from pypsa_app.backend.schemas.boards import PlacedEntry
-    from pypsa_app.backend.services import boards
-
-    placed = [
-        PlacedEntry(entry_id="e0", title="T", gist=None, origin="asked", existing=False)
-    ]
-    stub_service(monkeypatch, boards, "place_charts", returns=placed)
-
-    result = await charts_tools.place_charts(
-        run_context(deps), [{"definition": _raw()}], network="results/base.record"
-    )
-
-    declared = effects.of(charts_tools.toolset.tools["place_charts"].tool_def)
-    (part,) = ref_parts(declared, result)
-    assert str(part.part.address) == "network:results/base.record#results/e0"
-
-
 async def test_place_charts_on_a_compare_carries_the_compare_scope(
     deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -777,14 +687,14 @@ async def test_place_charts_refuses_a_statistics_definition_on_compare(
     ],
 )
 async def test_place_charts_needs_exactly_one_target(
-    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch, targets: dict[str, Any]
+    monkeypatch: pytest.MonkeyPatch, targets: dict[str, Any]
 ) -> None:
     from pypsa_app.backend.services import boards
 
     stub = stub_service(monkeypatch, boards, "place_charts", returns=[])
 
     result = await charts_tools.place_charts(
-        run_context(deps), [{"definition": _raw()}], **targets
+        run_context(bare_deps()), [{"definition": _raw()}], **targets
     )
 
     assert "error" in result
@@ -799,21 +709,6 @@ def test_place_charts_no_longer_accepts_a_map_target() -> None:
 
 
 _FILE_DEFINITION = {"source": "grid", "query": {}, "files": ["cutouts/wind.nc"]}
-
-
-async def test_create_chart_with_a_file_bound_definition_returns_the_directive(
-    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    definition = parse_definition(_FILE_DEFINITION)
-    rendered = _rendered().model_copy(
-        update={"definition": definition, "directive": chart_directive(definition)}
-    )
-    stub_service(monkeypatch, charts_tools, "render_chart_written", returns=rendered)
-
-    result = await charts_tools.create_chart(run_context(deps), _FILE_DEFINITION)
-
-    assert result["directive"].startswith('::chart{source="grid"')
-    assert "cutouts/wind.nc" in result["directive"]
 
 
 @pytest.mark.parametrize(

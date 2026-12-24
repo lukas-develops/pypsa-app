@@ -14,6 +14,8 @@ from tests.support.agent_llm import patch_build_model
 from tests.support.knowledge import two_model_tree
 from tests.support.settings import settings_override
 
+pytestmark = pytest.mark.usefixtures("rows")
+
 ALPHA_GIT = "https://example.org/org/alpha.git"
 BETA_GIT = "https://example.org/org/beta.git"
 

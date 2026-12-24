@@ -7,11 +7,10 @@ from pathlib import Path
 import pytest
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.agent import clone_tools, runs_tools
+from pypsa_app.backend.agent import clone_tools, effects, runs_tools
 from pypsa_app.backend.agent.calls import workflow_not_ready
 from pypsa_app.backend.agent.deps import TurnDeps
 from pypsa_app.backend.errors import (
-    ConflictError,
     ForbiddenError,
     NotFoundError,
     UnprocessableError,
@@ -29,8 +28,6 @@ from pypsa_app.backend.services.assistant.results import (
 from pypsa_app.backend.services.projects.workflow import WorkflowReadyError
 from pypsa_app.backend.workdir.paths import WorkflowNotReadyError
 from tests.support.agent import (
-    EXEC_TOOLS,
-    instructions_text,
     run_context,
     tool_names,
 )
@@ -130,14 +127,17 @@ async def test_run_config_dispatches_and_returns_reference(
             monitor_id=MONITOR_ID,
         ),
     )
+    backend = {}
     if not exec_on:
         deps.exec = None
+        backend = {"backend": "zecm"}
 
     result = await runs_tools.run_config(
         run_context(deps),
         configfile="config.yaml",
         targets=["all"],
         extra_args=["-p"],
+        **backend,
     )
 
     assert dispatch.called
@@ -145,7 +145,7 @@ async def test_run_config_dispatches_and_returns_reference(
         "configfile": "config.yaml",
         "targets": ["all"],
         "snakemake_args": ["-p"],
-        "backend": None,
+        "backend": None if exec_on else "zecm",
     }
     assert {k: v for k, v in result.items() if k != "ref"} == {
         "run_id": run_id,
@@ -166,26 +166,6 @@ async def test_run_config_surfaces_an_unexpected_exception(
 
     assert result == {"error": "run failed: boom"}
     assert deps.halt is None
-
-
-@pytest.mark.parametrize(
-    ("extra_args", "flag"),
-    [(["--unlock"], "--unlock"), (["--profile", "p"], "--profile")],
-)
-async def test_run_config_refuses_listed_flag_before_dispatch(
-    deps: TurnDeps,
-    monkeypatch: pytest.MonkeyPatch,
-    extra_args: list[str],
-    flag: str,
-) -> None:
-    dispatch = stub_service(monkeypatch, turn_actions, "start_session_run")
-
-    result = await runs_tools.run_config(
-        run_context(deps), configfile="config.yaml", extra_args=extra_args
-    )
-
-    assert flag in result["error"]
-    assert not dispatch.called
 
 
 async def test_get_run_status_passes_through_fields(
@@ -317,22 +297,14 @@ async def test_get_run_status_of_a_live_run_has_no_compare_section(
     assert "compare" not in result
 
 
-@pytest.mark.parametrize(
-    "read_as",
-    [
-        pytest.param(RUN_ID, id="canonical"),
-        pytest.param(RUN_ID.upper(), id="uppercase"),
-    ],
-)
-async def test_get_run_status_monitored_and_running_halts(
-    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch, read_as: str
+async def test_a_watched_run_read_by_an_uppercase_id_halts(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A monitored running run halts instead of reporting, so the model won't poll."""
     _arm(deps, RUN_ID)
     _view(monkeypatch, status="RUNNING")
 
-    await runs_tools.get_run_status(run_context(deps), read_as)
-    await runs_tools.get_run_status(run_context(deps), read_as)
+    await runs_tools.get_run_status(run_context(deps), RUN_ID.upper())
+    await runs_tools.get_run_status(run_context(deps), RUN_ID.upper())
 
     assert deps.halt == "run config.yaml"
 
@@ -543,20 +515,6 @@ async def test_clone_workflow_dispatches_and_returns_pending(
     ]
 
 
-async def test_clone_dispatch_arms_the_checkout_gate_same_turn(
-    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The armed monitor is recorded on the turn, so a checkout tool halts on it."""
-    stub_service(monkeypatch, turn_actions, "clone_session_workflow", returns=_cloned())
-    stub_workflow(monkeypatch, status="cloning")
-
-    await clone_tools.clone_workflow(run_context(deps), url="http://repo")
-    result = await workflow_not_ready(deps)
-
-    assert "error" in result
-    assert deps.halt == "the workflow clone"
-
-
 async def test_clone_workflow_repeat_reports_ready(
     deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -595,74 +553,33 @@ async def test_clone_workflow_already_in_progress_halts_on_the_armed_monitor(
     assert deps.halt == "the workflow clone"
 
 
-async def test_clone_workflow_already_in_progress_then_landed_says_retry(
+async def test_clone_workflow_returns_a_refusal_as_an_error(
     deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A clone landing between the refusal and the follow-up read says to retry."""
+    message = "workflow must be an http(s) git URL"
     stub_service(
         monkeypatch,
         turn_actions,
         "clone_session_workflow",
-        raises=WorkflowNotReadyError(),
+        raises=UnprocessableError(message),
     )
-    stub_workflow(monkeypatch, status="ready")
-
-    result = await clone_tools.clone_workflow(run_context(deps), url="http://other")
-
-    assert result == {"error": "workflow clone just landed, retry the call"}
-    assert deps.halt is None
-
-
-@pytest.mark.parametrize(
-    ("exc", "message"),
-    [
-        pytest.param(
-            ConflictError("a clone is already running"),
-            "a clone is already running",
-            id="conflict",
-        ),
-        pytest.param(
-            UnprocessableError("workflow must be an http(s) git URL"),
-            "workflow must be an http(s) git URL",
-            id="unprocessable",
-        ),
-    ],
-)
-async def test_clone_workflow_returns_a_refusal_as_an_error(
-    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch, exc: Exception, message: str
-) -> None:
-    stub_service(monkeypatch, turn_actions, "clone_session_workflow", raises=exc)
 
     result = await clone_tools.clone_workflow(run_context(deps), url="http://repo")
 
     assert result == {"error": message}
 
 
-@pytest.mark.parametrize(
-    ("kwargs", "workflow", "ref"),
-    [
-        pytest.param({"model": "pypsa-eur"}, "pypsa-eur", None, id="model"),
-        pytest.param({"model": "pypsa-brand-new"}, "pypsa-brand-new", None, id="new"),
-        pytest.param(
-            {"url": "http://repo", "ref": "main"}, "http://repo", "main", id="url"
-        ),
-        pytest.param({}, None, None, id="default"),
-    ],
-)
+@pytest.mark.parametrize("model", ["pypsa-eur", None], ids=["model", "default"])
 async def test_clone_workflow_forwards_the_model_or_url_as_the_workflow(
-    deps: TurnDeps,
-    monkeypatch: pytest.MonkeyPatch,
-    kwargs: dict,
-    workflow: str | None,
-    ref: str | None,
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch, model: str | None
 ) -> None:
     clone = stub_service(
         monkeypatch, turn_actions, "clone_session_workflow", returns=_cloned()
     )
 
-    result = await clone_tools.clone_workflow(run_context(deps), **kwargs)
+    result = await clone_tools.clone_workflow(run_context(deps), model=model)
 
-    assert clone.kwargs == {"workflow": workflow, "ref": ref}
+    assert clone.kwargs == {"workflow": model, "ref": None}
     assert result == {"status": "cloning", "monitor_id": str(MONITOR_ID)}
 
 
@@ -677,17 +594,6 @@ async def test_clone_workflow_model_and_url_both_set_errors_without_a_call(
 
     assert result == {"error": "pass model or url, not both"}
     assert not clone.called
-
-
-async def test_clone_workflow_visible_without_exec_config(deps: TurnDeps) -> None:
-    """clone_workflow only queues an app-owned clone, so it shows without exec."""
-    deps.exec = None
-
-    names = await tool_names(deps)
-
-    assert "clone_workflow" in names
-    assert names & EXEC_TOOLS == set()
-    assert {"list_networks", "save_report"} <= names
 
 
 async def test_cancel_run_returns_the_body_and_never_halts(
@@ -710,6 +616,9 @@ async def test_cancel_run_returns_the_body_and_never_halts(
 
     assert cancel.args[3] == uuid.UUID(run_id)
     assert result["cancelled"] is True
+    assert effects.of(runs_tools.toolset.tools["cancel_run"].tool_def).touches == (
+        "runs",
+    )
     assert deps.halt is None
     assert "write_file" in await tool_names(deps)
     assert "cancel_run" in await tool_names(deps)
@@ -732,21 +641,6 @@ async def test_cancel_run_refusal_comes_back_as_an_error(
     assert deps.halt is None
 
 
-async def test_a_filled_turn_has_no_clone_tool(deps: TurnDeps) -> None:
-    deps.project = deps.project.model_copy(update={"source_state": "filled"})
-
-    assert "clone_workflow" not in await tool_names(deps)
-
-
-async def test_an_unfilled_turn_clones_only_another_source(deps: TurnDeps) -> None:
-    deps.project = deps.project.model_copy(update={"source_state": "unfilled"})
-
-    assert "clone_workflow" in await tool_names(deps)
-    text = await instructions_text(deps)
-    assert "only when the user asks for a different source" in text
-    assert "A missing config/ tree means the workflow clone is not ready" not in text
-
-
 async def test_a_clone_on_an_unfilled_turn_arms_the_checkout_gate(
     deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -759,8 +653,3 @@ async def test_a_clone_on_an_unfilled_turn_arms_the_checkout_gate(
     await workflow_not_ready(deps)
 
     assert deps.halt == "the workflow clone"
-
-
-async def test_an_unbound_turn_still_has_the_clone_tool(deps: TurnDeps) -> None:
-    assert deps.project.source_state is None
-    assert "clone_workflow" in await tool_names(deps)

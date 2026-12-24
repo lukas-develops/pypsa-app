@@ -152,10 +152,13 @@ async def test_a_save_with_a_stale_token_returns_the_current_copy(
     created = _report(engine_db, user, proj, "Doc", "one")
     ctx = _ctx(engine_db, user, proj, focused_report_id=created.id)
 
-    result = await save_report(ctx, markdown="two", updated_at="2000-01-01T00:00:00")
+    declared = effects.of(toolset.tools["save_report"].tool_def)
+    for token in ("2000-01-01T00:00:00", None):
+        result = await save_report(ctx, markdown="two", updated_at=token)
 
-    assert result["error"]
-    assert result["current"]["markdown"] == "one"
+        assert "The report changed since you opened it." in result["error"]
+        assert result["current"]["markdown"] == "one"
+        assert ref_parts(declared, result) == []
 
 
 async def test_save_and_edit_write_the_focused_report(
@@ -171,6 +174,13 @@ async def test_save_and_edit_write_the_focused_report(
 
     assert saved["slug"] == "doc"
     assert edited["markdown"] == "newer body"
+    assert "previous_markdown" not in edited
+    for name, result in (("save_report", saved), ("edit_report", edited)):
+        declared = effects.of(toolset.tools[name].tool_def)
+        assert declared.touches == ("project-contents", "reports")
+        assert [p.part for p in ref_parts(declared, result)] == [
+            ReportRefPart(type="report-ref", report_id=created.id, name="Doc")
+        ]
     assert engine_db.query(Report).count() == 1
 
 
@@ -299,19 +309,6 @@ async def test_an_edit_of_a_report_created_this_turn_records_no_pre_text(
     assert record["reports_created"] == [created["report_id"]]
     assert record["reports_edited"] == {}
     assert record["reports_written"] == {created["report_id"]: "body"}
-
-
-async def test_the_replaced_markdown_is_not_shown_to_the_model(
-    engine_db: Session, owned_project: tuple[User, Project]
-) -> None:
-    user, proj = owned_project
-    _report(engine_db, user, proj, "Doc", "one")
-
-    result = await edit_report(
-        _ctx(engine_db, user, proj), old_string="one", new_string="two", report="doc"
-    )
-
-    assert "previous_markdown" not in result
 
 
 def test_an_edit_returns_the_text_it_read_under_the_lock(

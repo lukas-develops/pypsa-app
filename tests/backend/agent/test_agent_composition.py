@@ -720,12 +720,6 @@ def _study_deps(project: ProjectDirInfo, node_id: str) -> TurnDeps:
     return bare_deps(project=project, exec=local_exec(EXEC_CONFIG), node_id=node_id)
 
 
-async def test_chat_offers_no_submit_or_close(project: ProjectDirInfo) -> None:
-    deps = _study_deps(project, "chat")
-
-    assert not await tool_names(deps) & {"submit_bundle", "close_study"}
-
-
 def test_study_specs_instructions_carry_the_specs_block(
     project: ProjectDirInfo,
 ) -> None:
@@ -806,6 +800,23 @@ async def test_an_exec_off_turn_offers_the_exec_free_tools_only() -> None:
     names = await tool_names(bare_deps())
 
     assert names == EXEC_FREE_TOOLS
+
+
+async def test_a_filled_turn_has_no_clone_tool(project: ProjectDirInfo) -> None:
+    filled = project.model_copy(update={"source_state": "filled"})
+
+    assert "clone_workflow" not in await tool_names(bare_deps(project=filled))
+
+
+async def test_an_unfilled_turn_clones_only_another_source(
+    project: ProjectDirInfo,
+) -> None:
+    deps = bare_deps(project=project.model_copy(update={"source_state": "unfilled"}))
+
+    assert "clone_workflow" in await tool_names(deps)
+    text = await instructions_text(deps)
+    assert "only when the user asks for a different source" in text
+    assert "A missing config/ tree means the workflow clone is not ready" not in text
 
 
 async def test_an_exec_on_turn_offers_the_diagnosis_tool() -> None:

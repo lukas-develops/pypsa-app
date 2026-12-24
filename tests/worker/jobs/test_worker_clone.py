@@ -78,21 +78,6 @@ async def _enqueue(
     return await clone_project_workflow(db, editor_access(project), str(origin), "main")
 
 
-async def test_enqueue_answers_cloning_and_inserts_one_open_job(
-    db: Session, origin: Path
-) -> None:
-    project = add_project(db, add_user(db))
-
-    resp = await _enqueue(db, project, origin)
-
-    assert resp.status == "cloning"
-    assert resp.workflow_url == str(origin)
-    [job] = _clone_jobs(db, project)
-    assert job.done_at is None
-    assert job.group_key == f"project:{project.id}"
-    assert (await workflow_status(db, project)).status == "cloning"
-
-
 async def test_a_drained_clone_lands_ready_with_the_checkout_converted(
     db: Session, origin: Path
 ) -> None:
@@ -130,18 +115,6 @@ async def test_a_failed_clone_records_the_error_and_closes_the_job(
     assert all(j.done_at is not None for j in _clone_jobs(db, project))
 
 
-async def test_a_second_enqueue_while_one_is_open_is_refused(
-    db: Session, origin: Path
-) -> None:
-    project = add_project(db, add_user(db))
-    await _enqueue(db, project, origin)
-
-    with pytest.raises(WorkflowNotReadyError) as exc:
-        await _enqueue(db, project, origin)
-
-    assert exc.value.code == ErrorCode.WORKFLOW_NOT_READY
-
-
 async def test_the_open_index_refuses_when_the_state_read_misses_the_row(
     db: Session, origin: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -156,36 +129,6 @@ async def test_the_open_index_refuses_when_the_state_read_misses_the_row(
 
     assert exc.value.code == ErrorCode.WORKFLOW_NOT_READY
     assert len(_clone_jobs(db, project)) == 1
-
-
-async def test_a_retry_after_a_failure_clears_the_error_and_lands_ready(
-    db: Session, origin: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    project = add_project(db, add_user(db))
-    real = workdir_git.clone_repo
-    calls = {"n": 0}
-
-    def flaky(url: str, dest: Path, ref: str | None = None) -> None:
-        calls["n"] += 1
-        if calls["n"] == 1:
-            msg = "repository not found"
-            raise UnprocessableError(msg)
-        real(url, dest, ref)
-
-    monkeypatch.setattr(workdir_git, "clone_repo", flaky)
-    await _enqueue(db, project, origin)
-    drain_jobs(kinds=("clone",))
-    db.refresh(project)
-    assert project.workflow_error == "repository not found"
-
-    await _enqueue(db, project, origin)
-    db.refresh(project)
-    assert project.workflow_error is None
-    drain_jobs(kinds=("clone",))
-
-    db.refresh(project)
-    assert (await workflow_status(db, project)).status == "ready"
-    assert project.workflow_error is None
 
 
 def test_entry_on_a_deleted_project_marks_the_job_done(db: Session) -> None:

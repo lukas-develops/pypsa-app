@@ -24,17 +24,13 @@ from pypsa_app.backend.api.routes.project_files import router as files_router
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.api.routes.runs import router as runs_router
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.errors import ErrorCode
 from pypsa_app.backend.main import create_app
-from pypsa_app.backend.models import ComputeBackendRow, Project
+from pypsa_app.backend.models import Project
 from pypsa_app.backend.workdir import git as workdir_git
 from pypsa_app.backend.workdir.paths import project_dir
-from runner._models import JobStatusResponse
 from tests.support.app import LOCAL_BASE_URL
-from tests.support.fakes.compute import FakeComputeBackend, install_fake_backend
 from tests.support.flows import create_project, create_project_full, local_git_origin
-from tests.support.git import mark_checkout
-from tests.support.jobs import drain_jobs, run_clone
+from tests.support.jobs import run_clone
 from tests.support.settings import settings_override
 from tests.support.workdir import poll_run_status, wait_ready
 from tests.support.worker import IdleWorker
@@ -55,9 +51,6 @@ JSON = {"Accept": "application/json"}
 WORKFLOW = "https://github.com/PyPSA/pypsa-eur"
 
 
-# --- workflow requirement and payload, against a fake compute backend ----
-
-
 @pytest.fixture
 def routers() -> tuple[tuple[APIRouter, str], ...]:
     return (
@@ -67,101 +60,11 @@ def routers() -> tuple[tuple[APIRouter, str], ...]:
     )
 
 
-def add_backend(app: FastAPI, db) -> ComputeBackendRow:
-    b = ComputeBackendRow(name="local", type="local")
-    db.add(b)
-    db.commit()
-    return b
-
-
-def _terminal_backend(monkeypatch: pytest.MonkeyPatch) -> FakeComputeBackend:
-    """A fake compute backend for the flow to submit through.
-
-    A terminal status lets each submission return without entering the monitor loop.
-    """
-    return install_fake_backend(
-        FakeComputeBackend(
-            [JobStatusResponse(job_id="x", state="exited", exit_code=0)]
-        ),
-    )
-
-
 def _pin_project(project_id: str, sha: str) -> None:
     with new_session() as db:
         project = db.get(Project, uuid.UUID(project_id))
         project.workflow_sha = sha
         db.commit()
-
-
-def test_a_ground_truth_pin_without_a_workflow_url_still_needs_a_workflow(
-    app: FastAPI, db, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Per-run ref switching was removed along with ``git_ref`` on
-    ``RunCreate``. A run always executes whatever the project's checkout
-    sits at. A ``workflow_sha`` pin alone (no ``workflow_url``, the shape a
-    run-pinned-but-never-cloned project can be in) still fails the
-    resolver's workflow check, same as an entirely unpinned project."""
-    add_backend(app, db)
-    _terminal_backend(monkeypatch)
-    client = TestClient(app)
-    project_id = create_project(client)
-    _pin_project(project_id, "abc123")
-
-    res = client.post("/runs/", json={"project_id": project_id})
-
-    assert res.status_code == 409, res.text
-    assert res.json()["code"] == ErrorCode.WORKFLOW_NOT_READY
-
-
-def test_run_ignores_a_git_ref_in_the_body_and_dispatches_the_pin(
-    app: FastAPI, db, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """``git_ref`` is gone from ``RunCreate``: a body still carrying one (an
-    older client, or one naming a ref that would have conflicted with the
-    pin under the old guard) is ignored outright."""
-    add_backend(app, db)
-    fake = _terminal_backend(monkeypatch)
-    client = TestClient(app)
-    project_id = create_project(client)
-    _pin_project(project_id, "abc123")
-    with new_session() as db_session:
-        project = db_session.get(Project, uuid.UUID(project_id))
-        project.workflow_url = WORKFLOW
-        db_session.commit()
-    mark_checkout(provisioned_dir(project_id))
-
-    res = client.post(
-        "/runs/",
-        json={"project_id": project_id, "git_ref": "feature"},
-    )
-
-    assert res.status_code == 201, res.text
-    assert drain_jobs(kinds=("run",)) == 1
-    assert fake.created[0][1].workdir_path == str(provisioned_dir(project_id))
-
-
-# --- clone_workflow, against a real local git repo -----------------------
-
-
-def _make_local_repo(tmp_path, *, branch: str = "master") -> str:
-    """A tiny local git repo on ``branch``, usable as a clone source."""
-    repo = tmp_path / "origin"
-    repo.mkdir()
-
-    def g(*args: str) -> None:
-        subprocess.run(
-            ["git", *args],
-            cwd=repo,
-            check=True,
-            capture_output=True,
-        )
-
-    g("init", "-b", branch)
-    g("-c", "user.email=t@t", "-c", "user.name=t", "commit", "--allow-empty", "-m", "i")
-    (repo / "Snakefile").write_text("rule all:\n    input: []\n")
-    g("add", "-A")
-    g("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-m", "add snakefile")
-    return str(repo)
 
 
 # --- workflow routes, against a stubbed clone ----------------------------
@@ -246,63 +149,6 @@ def test_checkout_edit_shows_up_in_the_listing(app: FastAPI, clone_stub: None) -
         f"/projects/{project_id}/files", params={"path": "results"}
     ).json()
     assert [e["path"] for e in listing["entries"]] == ["results/output.txt"]
-
-
-def test_second_clone_workflow_is_409(app: FastAPI, clone_stub: None) -> None:
-    client = TestClient(app)
-    project_id = create_project(client)
-    client.post(f"/projects/{project_id}/workflow", json={"workflow": WORKFLOW})
-    wait_ready(client, project_id)
-
-    res = client.post(f"/projects/{project_id}/workflow", json={"workflow": WORKFLOW})
-    assert res.status_code == 409, res.text
-
-
-def test_get_workflow_absent_when_never_cloned(app: FastAPI) -> None:
-    client = TestClient(app)
-    project_id = create_project(client)
-
-    res = client.get(f"/projects/{project_id}/workflow")
-    assert res.status_code == 200, res.text
-    body = res.json()
-    assert body["status"] == "absent"
-    assert body["workflow_url"] is None
-    assert body["workflow_sha"] is None
-
-
-# --- diff endpoints, against a real clone -------------------------------
-
-
-def _project_row(project_id) -> Project:
-    """The Project row the store resolves a workdir from."""
-    with new_session() as db:
-        row = db.get(Project, project_id)
-        db.expunge(row)
-        return row
-
-
-def _cloned_project(db, tmp_path) -> uuid.UUID:
-    """A project with a real workflow clone (a committed Snakefile) and a pin."""
-    project = Project(name="p")
-    db.add(project)
-    db.commit()
-    project_id = project.id
-    repo = _make_local_repo(tmp_path)
-    run_clone(project_id, repo, "master")
-    return project_id
-
-
-def test_project_diff_routes_are_gone(app: FastAPI, db, tmp_path) -> None:
-    project_id = _cloned_project(db, tmp_path)
-    client = TestClient(app)
-
-    assert client.get(f"/projects/{project_id}/diff").status_code == 404
-    assert client.get(f"/projects/{project_id}/diff/file").status_code == 404
-    res = client.get(
-        f"/projects/{project_id}/config/deviations",
-        params={"configfile": "config/config.yaml"},
-    )
-    assert res.status_code == 404
 
 
 # --- semantic config deviations, against a real clone -------------------

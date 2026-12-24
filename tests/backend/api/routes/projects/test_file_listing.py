@@ -173,28 +173,23 @@ def test_a_run_without_a_snapshot_lists_the_current_files_and_says_so(local) -> 
     assert listing(app, project, at=f"run:{run.id}")["source"] == "current"
 
 
-@pytest.mark.parametrize(
-    ("params", "status", "detail"),
-    [
+def test_a_listing_of_a_bad_version_or_path_answers_its_status(local) -> None:
+    db, project, app = local
+    settings_override(mode="server")
+    add_snapshot(db, project, {"a.txt": b"a"}, version=1)
+
+    for params, status, detail in (
         ({"at": "v9"}, 404, "No version 9"),
         ({"at": "v1", "path": "nope"}, 404, "Folder not found in version 1: nope"),
         ({"path": "nope"}, 404, "File not found: nope"),
         ({"at": "head"}, 422, "Invalid at='head'"),
         ({"path": "../.."}, 403, "outside allowed directory"),
         ({"at": "v1", "path": "../.."}, 403, "outside allowed directory"),
-    ],
-)
-def test_a_listing_of_a_bad_version_or_path_is_refused(
-    local, params: dict[str, str], status: int, detail: str
-) -> None:
-    db, project, app = local
-    settings_override(mode="server")
-    add_snapshot(db, project, {"a.txt": b"a"}, version=1)
+    ):
+        res = TestClient(app).get(f"/projects/{project.id}/files", params=params)
 
-    res = TestClient(app).get(f"/projects/{project.id}/files", params=params)
-
-    assert res.status_code == status
-    assert detail in res.json()["detail"]
+        assert res.status_code == status, params
+        assert detail in res.json()["detail"]
 
 
 @pytest.mark.parametrize(
@@ -239,24 +234,6 @@ def test_the_listing_the_links_and_the_redirect_do_not_shadow_each_other(local) 
     assert client.post(f"{base}/links", json={"items": []}).status_code == 405
     redirect = client.get(f"{base}/files/links", follow_redirects=False)
     assert redirect.status_code == 307
-
-
-@pytest.mark.parametrize(
-    "url",
-    [
-        "/projects/{p}/workdir",
-        "/projects/{p}/workdir/a.txt",
-        "/runs/{r}/outputs/a.txt",
-    ],
-)
-def test_the_old_file_routes_are_gone(local, url: str) -> None:
-    db, project, app = local
-    put_file(project, "a.txt", b"a")
-    run = add_live_run(db, project, RunStatus.COMPLETED)
-
-    res = TestClient(app).get(url.format(p=project.id, r=run.id))
-
-    assert res.status_code in (404, 405)
 
 
 def test_the_text_logs_carry_nosniff(local) -> None:

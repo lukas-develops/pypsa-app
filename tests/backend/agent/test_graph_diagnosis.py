@@ -365,6 +365,25 @@ async def test_the_child_call_is_nested_stored_and_hidden_from_the_view(
     assert len(side) == 1
 
 
+async def test_cancelling_the_turn_mid_diagnosis_leaves_a_cancelled_report(
+    world: World,
+) -> None:
+    SCRIPT.hold = True
+    SCRIPT.entered = asyncio.Event()
+
+    async def drive() -> None:
+        await world.run()
+
+    task = asyncio.create_task(drive())
+    await asyncio.wait_for(SCRIPT.entered.wait(), 10)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    (report,) = world.reports()
+    assert report.outcome is Outcome.CANCELLED
+
+
 def test_the_report_rejects_a_cause_class_outside_the_taxonomy() -> None:
     def report(**extra: str) -> DiagnosisReport:
         return DiagnosisReport.model_validate_json(

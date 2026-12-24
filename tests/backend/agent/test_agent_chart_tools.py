@@ -676,17 +676,17 @@ async def test_place_charts_refuses_a_statistics_definition_on_compare(
     ],
 )
 async def test_place_charts_needs_exactly_one_target(
-    monkeypatch: pytest.MonkeyPatch, targets: dict[str, Any]
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch, targets: dict[str, Any]
 ) -> None:
     from pypsa_app.backend.services import boards
 
     stub = stub_service(monkeypatch, boards, "place_charts", returns=[])
 
     result = await charts_tools.place_charts(
-        run_context(bare_deps()), [{"definition": _raw()}], **targets
+        run_context(deps), [{"definition": _raw()}], **targets
     )
 
-    assert "error" in result
+    assert result == {"error": "give exactly one of network, compare and inputs"}
     assert stub.calls == []
 
 

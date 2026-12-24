@@ -21,6 +21,7 @@ from pypsa_app.backend.workdir.record import (
     read_stamp,
     write_network_record,
 )
+from recordstats import open_record
 
 
 def _network(name: str) -> pypsa.Network:
@@ -108,11 +109,14 @@ def test_a_dir_without_a_pypsa_schema_is_no_record_dir(
     assert not is_record_dir(tmp_path)
 
 
+@pytest.mark.parametrize(
+    "stamp_json", [{"format": "bad"}, {"unexpected": True}, ["not", "a", "stamp"]]
+)
 def test_a_stamp_failing_validation_reads_as_a_bare_converted_stamp(
-    record: Path,
+    record: Path, stamp_json: object
 ) -> None:
     manifest = json.loads((record / "manifest.json").read_text())
-    manifest["meta"]["pypsa_app"] = {"format": "bad"}
+    manifest["meta"]["pypsa_app"] = stamp_json
     (record / "manifest.json").write_text(json.dumps(manifest))
     stamp = read_stamp(record)
     assert stamp is not None
@@ -140,9 +144,13 @@ def test_write_joins_the_words_of_a_custom_column_name(tmp_path: Path) -> None:
     n.links["energy to power ratio"] = 6.0
     n.links["tag"] = "kept"
     write_network_record(n, tmp_path / "out.record")
-    assert "energy_to_power_ratio" in n.links.columns
-    assert "energy to power ratio" not in n.links.columns
-    assert "tag" in n.links.columns
+    with open_record(tmp_path / "out.record") as reader:
+        names = [c for c in reader.static_columns("Link") if "energy" in c]
+        frame = reader.static("Link", ["energy_to_power_ratio", "tag"])
+    assert names == ["energy_to_power_ratio"]
+    assert frame.to_dict("records") == [
+        {"name": "l", "energy_to_power_ratio": 6.0, "tag": "kept"}
+    ]
 
 
 def test_write_leaves_a_custom_column_whose_joined_name_is_taken(

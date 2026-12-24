@@ -148,29 +148,26 @@ def test_the_newest_chat_chart_with_the_id_wins(turn: _Turn) -> None:
     assert result["definition"]["query"] == {"metric": "curtailment"}
 
 
-def test_an_inactive_message_chart_is_not_found(turn: _Turn) -> None:
-    turn.message(["old"], active=False)
-
-    with pytest.raises(NotFoundError, match="create_chart result from this turn"):
-        turn.read(ChatChartRef(surface="chat", chart="old"))
-
-
-def test_another_sessions_chart_is_not_found(turn: _Turn) -> None:
+def test_a_chart_the_chat_does_not_show_is_not_found(turn: _Turn) -> None:
     other = add_session(turn.db, turn.user, turn.project)
-    turn.message(["theirs"], session=other)
-
-    with pytest.raises(NotFoundError):
-        turn.read(ChatChartRef(surface="chat", chart="theirs"))
-
-
-def test_a_legacy_part_without_chart_id_never_matches(turn: _Turn) -> None:
-    row = turn.message(["x"])
-    row.parts["parts"][0].pop("chart_id")
-    turn.db.query(AgentMessage).filter_by(id=row.id).update({"parts": row.parts})
+    turn.message(["inactive"], active=False)
+    turn.message(["another-session"], session=other)
+    without_id = turn.message(["x"])
+    without_id.parts["parts"][0].pop("chart_id")
+    turn.db.query(AgentMessage).filter_by(id=without_id.id).update(
+        {"parts": without_id.parts}
+    )
     turn.db.commit()
 
-    with pytest.raises(NotFoundError):
-        turn.read(ChatChartRef(surface="chat", chart="x"))
+    found = []
+    for chart in ("inactive", "another-session", "x"):
+        try:
+            turn.read(ChatChartRef(surface="chat", chart=chart))
+        except NotFoundError as e:
+            found.append(f"Chart '{chart}' is not in this chat" not in str(e))
+        else:
+            found.append(chart)
+    assert found == [False] * 3
 
 
 MARKDOWN = (
@@ -258,6 +255,10 @@ def test_a_board_entry_reads_back_by_id(turn: _Turn) -> None:
     assert result["scope"] == NETWORK
     assert result["entry_id"] == entry_id
     assert result["definition"] == definition_payload(definition)
+    with pytest.raises(NotFoundError, match="not on this board"):
+        turn.read(
+            BoardChartRef(surface="board", board="results", scope=NETWORK, entry="nope")
+        )
 
 
 def test_an_unknown_board_entry_is_not_found(turn: _Turn) -> None:

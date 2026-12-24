@@ -1,5 +1,5 @@
 /** Sections of the run page: the tab bar, section defaults, failure banner, and the state each switch keeps. */
-import { screen } from "@testing-library/react"
+import { screen, waitFor } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 import { RUN_JOBS } from "@/test/query-harness"
 import {
@@ -63,10 +63,24 @@ describe("RunPage sections", () => {
   it("writes the section into the tab's state on a section click", async () => {
     const { default: userEvent } = await import("@testing-library/user-event")
     setup()
+    http.route("/api/v1/projects/p1/boards/compare", {
+      scope_kind: "compare",
+      scope_id: RUN_ID,
+      name: "run",
+      version: "v1",
+      figures: [],
+      hidden: [],
+      skipped: [],
+    })
     await loaded()
-    await userEvent.click(screen.getByRole("tab", { name: /outputs/i }))
-    expect(tabState()).toMatchObject({ section: "outputs" })
-    expect(screen.getByRole("tab", { name: /outputs/i })).toHaveAttribute("aria-selected", "true")
+    for (const section of ["outputs", "compare"]) {
+      const tab = screen.getByRole("tab", { name: new RegExp(section, "i") })
+      await userEvent.click(tab)
+      expect(tabState()).toMatchObject({ section })
+      expect(tab).toHaveAttribute("aria-selected", "true")
+    }
+    const boards = () => http.requests.filter((r) => r.path.endsWith("/boards/compare"))
+    await waitFor(() => expect(boards()).toHaveLength(1))
   })
 
   it("keeps a picked job and an open panel across a switch to Outputs and back", async () => {

@@ -173,15 +173,15 @@ describe("ChartNodeView adjust action", () => {
     http.route("/api/v1/charts/render", RENDERED)
   })
 
-  it("sends the report format with the ordinal of the second chart", async () => {
+  it("sends the report format with the ordinal of a chart inside a row", async () => {
     const editor = mount(
-      `${line("One")}\n\n${line("Two")}`,
+      `${line("One")}\n\n:::row\n\n${line("Two")}\n\n${line("Three")}\n\n:::`,
       () => "Q3",
       () => "q3-report",
     )
-    await adjust(editor, "Two")
+    await adjust(editor, "Three")
     expect(useActiveSessions.getState().pendingMessage[PROJECT]).toBe(
-      'Adjust the chart "Two" in report Q3 (report q3-report, chart 2): group by carrier',
+      'Adjust the chart "Three" in report Q3 (report q3-report, chart 3): group by carrier',
     )
   })
 

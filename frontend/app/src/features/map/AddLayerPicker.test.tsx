@@ -106,7 +106,7 @@ describe("AddLayerPicker", () => {
     await waitFor(() => expect(draft()[0]).toMatchObject({ params: { form: "points" } }))
   })
 
-  it("groups the sources with their paths and searches the paths", async () => {
+  it("groups and searches the sources by path, adds a network as capacity_map and a .geojson as geometry", async () => {
     setup([])
     const search = await openAdd()
     expect(await screen.findByText("geo/regions.geojson")).toBeInTheDocument()
@@ -116,6 +116,19 @@ describe("AddLayerPicker", () => {
     await userEvent.type(search, "geo/")
     expect(screen.queryByText("cf.tif")).toBeNull()
     expect(screen.getByText("regions.geojson")).toBeInTheDocument()
+
+    await userEvent.clear(search)
+    await userEvent.click(await screen.findByText("base"))
+    await waitFor(() =>
+      expect(draft()[0]).toMatchObject({
+        type: "capacity_map",
+        source: { kind: "network", path: "networks/base.nc" },
+      }),
+    )
+
+    await openAdd()
+    await userEvent.click(await screen.findByText("regions.geojson"))
+    await waitFor(() => expect(draft().map((l) => l.type)).toEqual(["capacity_map", "geometry"]))
   })
 
   it("still seeds a layer's params after the tab is closed, and saves them", async () => {

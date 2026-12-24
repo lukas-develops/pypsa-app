@@ -123,6 +123,29 @@ def _skip_or_fail(reason: str | None, require_env: str) -> None:
     pytest.skip(reason)
 
 
+# The settings `_install_test_settings` built last, with what they were built from.
+_test_settings: tuple[Any, dict[str, str], Any] | None = None
+
+
+def _install_test_settings(settings_module: Any) -> None:
+    """Install the settings a test starts on, rebuilt only when their base changed.
+
+    A build reads every bundled model manifest. The model is frozen, so the tests
+    of a worker can share one.
+    """
+    global _test_settings
+    base = settings_module.current()
+    env = {k: v for k, v in os.environ.items() if k.startswith("PYPSA_APP_")}
+    if (
+        _test_settings is None
+        or _test_settings[0] is not base
+        or _test_settings[1] != env
+    ):
+        built = settings_module.install_overrides(app={"knowledge_dir": None})
+        _test_settings = (base, env, built)
+    settings_module.install(_test_settings[2])
+
+
 @pytest.fixture(autouse=True)
 def _process_state() -> Iterator[None]:
     """Isolate every test from process state (settings, singletons and the nudge).
@@ -140,7 +163,7 @@ def _process_state() -> Iterator[None]:
     from pypsa_app.backend.jobs.nudge import MemoryJobNudge
 
     instance = settings_module.current()
-    settings_module.install_overrides(app={"knowledge_dir": None})
+    _install_test_settings(settings_module)
     yield
     settings_module.install(instance)
     process_state.reset()

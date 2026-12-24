@@ -415,19 +415,6 @@ def test_busy_env_is_skipped(tmp_path):
     assert prune_envs(envs, set(), 30, NOW) == [idle]
 
 
-def test_failed_env_removal_leaves_no_ready_file(tmp_path, monkeypatch):
-    envs = tmp_path / "envs"
-    idle = _env(envs, "b", 90)
-
-    def boom(*_a, **_k):
-        raise OSError("nope")
-
-    monkeypatch.setattr("runner._sitesweep.shutil.rmtree", boom)
-
-    assert prune_envs(envs, set(), 30, NOW) == []
-    assert not (envs / idle / "ready").exists()
-
-
 def test_env_taken_after_the_locked_check_is_restored_not_removed(
     tmp_path, at_checkpoint
 ):

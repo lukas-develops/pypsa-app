@@ -356,26 +356,6 @@ def test_an_unknown_specs_key_fails() -> None:
     assert fail_codes(verdict) == ["specs-key-unknown"]
 
 
-def test_a_rung_on_the_ladder_with_a_covering_lever_passes() -> None:
-    verdict = check_citations(
-        [make_change()], settled={}, cards=FakeCards(_section()), workflow_sha=None
-    )
-
-    assert verdict.failed is False
-    assert _codes(verdict, "pass") == ["lever-match"]
-
-
-def test_a_rung_off_the_ladder_fails() -> None:
-    verdict = check_citations(
-        [make_change(rung="L0")],
-        settled={},
-        cards=FakeCards(_section()),
-        workflow_sha=None,
-    )
-
-    assert fail_codes(verdict) == ["rung-not-on-ladder"]
-
-
 def test_a_card_without_a_ladder_warns() -> None:
     verdict = check_citations(
         [make_change()],
@@ -426,14 +406,6 @@ def test_a_key_named_in_a_ladder_entry_config_passes(entry_key: str) -> None:
     assert "not-in-levers" not in _codes(verdict, "warn")
 
 
-def test_an_unresolvable_card_fails() -> None:
-    verdict = check_citations(
-        [make_change()], settled={}, cards=FakeCards(None), workflow_sha=None
-    )
-
-    assert fail_codes(verdict) == ["citation-unresolvable"]
-
-
 def test_a_mismatched_anchor_warns_and_a_prefix_is_silent() -> None:
     off = check_citations(
         [make_change()],
@@ -479,6 +451,7 @@ def test_a_resolver_over_the_fixture_knowledge_tree() -> None:
     )
 
     assert ok.failed is False
+    assert _codes(ok, "pass") == ["lever-match"]
     assert fail_codes(off) == ["rung-not-on-ladder"]
     assert fail_codes(missing) == ["citation-unresolvable"]
 

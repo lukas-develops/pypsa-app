@@ -13,7 +13,7 @@ from pypsa_app.backend.workdir.paths import project_dir
 from tests.backend.services.charts.inputs import write_project_grid
 from tests.support.door import add_pypsa_eur_run
 from tests.support.maps import map_layer_json
-from tests.support.networks import add_record_network, dispatch_network, solved
+from tests.support.record_copies import add_record_copy, solved_dispatch_network
 from tests.support.users import (
     add_member,
     add_project,
@@ -294,7 +294,7 @@ def test_sources_list_networks_and_workdir_files(
     write_project_grid(project, "runs/out/solar.nc")
     (project_dir(project) / "data" / "regions.json").write_text("{}")
     (project_dir(project) / "data" / "notes.csv").write_text("a,b\n")
-    add_record_network(project, "networks/a.record", solved(dispatch_network()))
+    add_record_copy(project, "networks/a.record", solved_dispatch_network)
 
     res = client.get("/maps/sources", params={"project_id": str(project.id)})
 

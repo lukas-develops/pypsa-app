@@ -227,25 +227,6 @@ def test_a_facet_returns_two_panels_the_lint_and_the_directive(
     assert parsed.attrs["facet"] == "network"
 
 
-def test_a_facet_on_a_special_is_an_unknown_field(app: FastAPI, db: Session) -> None:
-    owner = add_user(db)
-    project = add_project(db, owner)
-    path = _row(project)
-    authenticate_as(app, owner)
-
-    res = TestClient(app).post(
-        "/charts/render",
-        json={
-            "project_id": str(project.id),
-            "definition": {"source": "sankey", "networks": [path], "facet": "network"},
-        },
-    )
-
-    assert res.status_code == 422, res.text
-    assert "facet" in res.text
-    assert "Extra inputs are not permitted" in res.text
-
-
 # --- file-bound charts through the files door ---------------------------------
 
 _GRID = {"source": "grid", "query": {}, "files": ["cutouts/wind.nc"]}

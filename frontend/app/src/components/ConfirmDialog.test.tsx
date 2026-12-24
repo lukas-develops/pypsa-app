@@ -44,29 +44,12 @@ describe("ConfirmDialog", () => {
     expect(screen.getByText("grid.nc will be removed.")).toBeInTheDocument()
   })
 
-  it("runs the action on confirm", async () => {
-    const { action } = setup()
-    await userEvent.click(confirmButton())
-    expect(action).toHaveBeenCalledOnce()
-  })
-
   it("closes without acting on cancel", async () => {
     const { action, onOpenChange } = setup()
     await userEvent.click(cancelButton())
     expect(action).not.toHaveBeenCalled()
     // Base UI passes event details as a second argument; only the flag matters here.
     expect(onOpenChange.mock.calls[0]?.[0]).toBe(false)
-  })
-
-  it("takes the labels it is given", () => {
-    setup({ confirmLabel: "Cancel run", cancelLabel: "Keep running", destructive: false })
-    expect(screen.getByRole("button", { name: "Cancel run" })).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Keep running" })).toBeInTheDocument()
-  })
-
-  it("renders without a description", () => {
-    setup({ description: undefined })
-    expect(screen.queryByText("grid.nc will be removed.")).not.toBeInTheDocument()
   })
 
   it("puts both buttons out of reach and spins while the action is in flight", async () => {

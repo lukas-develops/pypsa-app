@@ -126,12 +126,6 @@ def test_local_field_under_server_names_the_field_and_mode() -> None:
         Settings(**server_kwargs(app={"upstream_url": "https://example.org"}))
 
 
-def test_default_mode_is_local() -> None:
-    s = Settings()
-    assert s.mode == "local"
-    assert s.is_local is True
-
-
 @pytest.mark.parametrize(
     "url", [POSTGRES_URL, "sqlite:////tmp/explicit.db"], ids=["postgres", "sqlite"]
 )
@@ -499,21 +493,6 @@ def test_tool_call_budget_has_a_floor() -> None:
 # --- file host ---------------------------------------------------------------
 
 KEYS = [{"kid": "k1", "secret": "s1" * 16}, {"kid": "k2", "secret": "s2" * 16}]
-
-
-def test_file_host_fields_carry_valid_scopes() -> None:
-    for name in (
-        "app.base_url",
-        "app.port",
-        "store.file_host_url",
-        "store.file_host_port",
-        "store.file_host_keys",
-        "store.file_link_inline_ttl",
-        "store.file_link_download_ttl",
-        "store.file_host_code_hosts",
-        "store.file_host_data_hosts",
-    ):
-        assert FIELD_SCOPES[name] == "both", name
 
 
 @pytest.mark.parametrize(

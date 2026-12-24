@@ -147,57 +147,36 @@ def _status(db: Session, run_id: uuid.UUID) -> RunStatus:
 
 
 @pytest.mark.usefixtures("_caps")
-async def test_an_unclaimed_queued_run_past_the_cap_fails_without_a_worker(
-    engine_db: Session, stopped: list[uuid.UUID]
-) -> None:
-    run_id = _run(engine_db, status=RunStatus.QUEUED, created_age=3600)
-
-    assert await reconcile.sweep_stuck_runs() == 1
-
-    assert _failed(engine_db) == {run_id}
-    assert stopped == []
-    engine_db.expire_all()
-    row = engine_db.get(Run, run_id)
-    assert (row.status, row.status_reason) == (RunStatus.FAILED, REASON_NO_WORKER)
-
-
-@pytest.mark.parametrize(
-    ("run_args", "worker_kinds", "swept"),
-    [
-        pytest.param({"created_age": 1}, None, 0, id="within-the-cap"),
-        pytest.param({}, ",run,", 0, id="a-live-run-worker-keeps-an-aged-run"),
-        pytest.param({}, ",task,", 1, id="a-tasks-only-worker-does-not"),
-        pytest.param({"claimed": True}, None, 0, id="claimed-without-a-worker"),
-        pytest.param({"claimed": True}, ",run,", 0, id="claimed-with-a-worker"),
-        pytest.param(
-            {"claimed": True, "lapsed": True}, None, 1, id="lapsed-and-no-run-worker"
-        ),
-        pytest.param(
-            {"claimed": True, "lapsed": True},
-            ",run,",
-            0,
-            id="lapsed-with-a-live-worker",
-        ),
-        pytest.param({"job": False}, None, 0, id="no-open-job"),
-    ],
-)
-@pytest.mark.usefixtures("_caps")
-async def test_the_queue_age_sweep_settles_only_an_orphaned_aged_run(
+async def test_the_queue_age_sweep_settles_only_orphaned_aged_runs(
     engine_db: Session,
-    run_args: dict[str, object],
-    worker_kinds: str | None,
-    swept: int,
 ) -> None:
-    run_id = _run(
-        engine_db, status=RunStatus.QUEUED, **{"created_age": 3600, **run_args}
-    )
-    if worker_kinds:
-        _worker(engine_db, kinds=worker_kinds)
+    names: dict[uuid.UUID, str] = {}
 
-    assert await reconcile.sweep_stuck_runs() == swept
-    assert _status(engine_db, run_id) == (
-        RunStatus.FAILED if swept else RunStatus.QUEUED
-    )
+    def queued(name: str, **run_args: object) -> None:
+        run_args = {"created_age": 3600, **run_args}
+        names[_run(engine_db, status=RunStatus.QUEUED, **run_args)] = name
+
+    def failed() -> set[str]:
+        return {names[run_id] for run_id in _failed(engine_db)}
+
+    queued("within the cap", created_age=1)
+    queued("claimed", claimed=True)
+    queued("no open job", job=False)
+    queued("lapsed", claimed=True, lapsed=True)
+    assert await reconcile.sweep_stuck_runs() == 1
+    assert failed() == {"lapsed"}
+
+    _worker(engine_db, kinds=",task,")
+    queued("beside a tasks-only worker")
+    assert await reconcile.sweep_stuck_runs() == 1
+    assert failed() == {"lapsed", "beside a tasks-only worker"}
+
+    _worker(engine_db)
+    queued("unclaimed beside a run worker")
+    queued("claimed beside a run worker", claimed=True)
+    queued("lapsed beside a run worker", claimed=True, lapsed=True)
+    assert await reconcile.sweep_stuck_runs() == 0
+    assert failed() == {"lapsed", "beside a tasks-only worker"}
 
 
 @pytest.mark.usefixtures("_caps")
@@ -304,14 +283,6 @@ async def test_a_run_deleted_mid_sweep_is_skipped_and_the_others_still_settle(
     assert engine_db.get(Run, doomed) is None
 
 
-@pytest.mark.usefixtures("_caps", "stopped")
-async def test_a_settled_run_is_not_swept_twice(engine_db: Session) -> None:
-    _run(engine_db, status=RunStatus.RUNNING, started_age=3600)
-
-    assert await reconcile.sweep_stuck_runs() == 1
-    assert await reconcile.sweep_stuck_runs() == 0
-
-
 @pytest.mark.usefixtures("_caps")
 async def test_one_sweep_settles_aged_queued_and_over_long_running_runs_together(
     engine_db: Session, stopped: list[uuid.UUID]
@@ -332,6 +303,8 @@ async def test_one_sweep_settles_aged_queued_and_over_long_running_runs_together
     ]:
         row = engine_db.get(Run, run_id)
         assert (row.status, row.status_reason) == (RunStatus.FAILED, reason)
+
+    assert await reconcile.sweep_stuck_runs() == 0
 
 
 # --- lifespan wiring ---------------------------------------------------------

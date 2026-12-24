@@ -551,16 +551,16 @@ async def test_a_call_the_exec_host_cannot_run_is_an_error_result(
 
 
 async def test_dry_run_reports_an_env_install_failure_and_runs_nothing(
-    deps: TurnDeps, rec: RecordingExecutor
+    bare: TurnDeps,
 ) -> None:
-    deps.exec = replace(
-        deps.exec, envs=FakeEnvs(EnvInstallError("pixi install failed: no space"))
+    bare.exec = replace(
+        bare.exec, envs=FakeEnvs(EnvInstallError("pixi install failed: no space"))
     )
 
-    result = await exec_tools.dry_run(run_context(deps), configfile="config.yaml")
+    result = await exec_tools.dry_run(run_context(bare), configfile="config.yaml")
 
     assert result == {"error": "pixi install failed: no space"}
-    assert rec.calls == []
+    assert bare.exec.executor.calls == []
 
 
 @pytest.mark.parametrize(

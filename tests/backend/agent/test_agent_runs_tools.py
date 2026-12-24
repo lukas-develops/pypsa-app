@@ -28,6 +28,7 @@ from pypsa_app.backend.services.assistant.results import (
 from pypsa_app.backend.services.projects.workflow import WorkflowReadyError
 from pypsa_app.backend.workdir.paths import WorkflowNotReadyError
 from tests.support.agent import (
+    bare_deps,
     run_context,
     tool_names,
 )
@@ -482,7 +483,9 @@ async def test_monitor_surfaces_error(
     assert deps.halt is None
 
 
-async def test_monitor_with_a_bad_subject_id_is_an_error(deps: TurnDeps) -> None:
+async def test_monitor_with_a_bad_subject_id_is_an_error() -> None:
+    deps = bare_deps()
+
     result = await runs_tools.monitor(run_context(deps), "unknown-1")
 
     assert "subject_id" in result["error"]
@@ -584,12 +587,12 @@ async def test_clone_workflow_forwards_the_model_or_url_as_the_workflow(
 
 
 async def test_clone_workflow_model_and_url_both_set_errors_without_a_call(
-    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     clone = stub_service(monkeypatch, turn_actions, "clone_session_workflow")
 
     result = await clone_tools.clone_workflow(
-        run_context(deps), model="pypsa-eur", url="http://repo"
+        run_context(bare_deps()), model="pypsa-eur", url="http://repo"
     )
 
     assert result == {"error": "pass model or url, not both"}

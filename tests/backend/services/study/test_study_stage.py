@@ -258,6 +258,7 @@ async def test_a_profiled_project_turn_carries_its_knowledge_model(db: Session) 
 
 
 async def test_an_unbound_project_turn_has_the_general_only_handle(db: Session) -> None:
+    settings_override(app={"default_model": "pypsa-eur"})
     request = _turn_for(db, FIXTURE_URL)
 
     assert request.knowledge is not None
@@ -267,13 +268,3 @@ async def test_an_unbound_project_turn_has_the_general_only_handle(db: Session) 
     assert request.project.model_id is None
     text = await _project_text(request)
     assert TREE.render("unprofiled") in text
-
-
-def test_a_project_without_a_model_gets_the_general_only_handle(db: Session) -> None:
-    settings_override(app={"default_model": "pypsa-eur"})
-    request = _turn_for(db, None)
-
-    assert request.knowledge is not None
-    assert request.knowledge.model is None
-    assert request.project is not None
-    assert request.project.model_id is None

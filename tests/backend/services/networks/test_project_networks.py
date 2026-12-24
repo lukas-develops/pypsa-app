@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import uuid
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
@@ -21,13 +22,13 @@ from pypsa_app.backend.api.routes.project_networks import router
 from pypsa_app.backend.errors import UnavailableError
 from pypsa_app.backend.models import (
     NetworkSourceVerdict,
+    Project,
     ProjectRole,
     SourceOrigin,
     User,
     VerdictKind,
 )
 from pypsa_app.backend.services.networks import export, reconcile, scan
-from pypsa_app.backend.services.networks.records import require_network
 from pypsa_app.backend.services.networks.verdicts import (
     prune_verdicts,
     read_verdicts,
@@ -44,7 +45,6 @@ from pypsa_app.backend.workdir.uploads import place_upload_source, publish_uploa
 from tests.support.git import mark_checkout
 from tests.support.jobs import drain_jobs
 from tests.support.networks import (
-    add_record_network,
     age_verdict,
     corrupt_stamp,
     cutout_stub_nc,
@@ -53,15 +53,13 @@ from tests.support.networks import (
     sited_network,
     unconvertible_network,
 )
-from tests.support.record_copies import add_record_copy, copy_record
+from tests.support.record_copies import add_record_copy, copy_record, template
 from tests.support.users import add_member, add_project, add_user, authenticate_as
 from tests.support.waiting import wait_for
 
 if TYPE_CHECKING:
     from fastapi import APIRouter, FastAPI
     from sqlalchemy.orm import Session
-
-    from pypsa_app.backend.models import Project
 
 
 def drained_until(check, **kwargs):
@@ -86,6 +84,10 @@ def _reconverted(client, project, rel, before, message, *, origin=None) -> dict:
     return drained_until(newer, timeout=60, interval=0.3, message=message)
 
 
+# One worker writes the record these tests read.
+reads_the_sited_record = pytest.mark.xdist_group("sited_record")
+
+
 @pytest.fixture
 def routers() -> tuple[tuple[APIRouter, str], ...]:
     return ((router, "/projects"),)
@@ -102,6 +104,15 @@ def env(
     root = project_dir(project)
     mark_checkout(root)
     return app, project, root
+
+
+@pytest.fixture
+def workdir() -> tuple[Project, Path]:
+    """A project without a row, for what only touches its files."""
+    project = Project(id=uuid.uuid4())
+    root = project_dir(project)
+    mark_checkout(root)
+    return project, root
 
 
 def tiny(name: str = "tiny", buses: int = 1) -> pypsa.Network:
@@ -326,9 +337,10 @@ def add_upload(project: Project, rel: str, network: pypsa.Network) -> str:
     return rel
 
 
+@reads_the_sited_record
 def test_a_record_opens_through_detail_components_and_map(env) -> None:
     app, project, _root = env
-    rel = add_record_network(project, "results/grid.record", sited_network())
+    rel = add_record_copy(project, "results/grid.record", sited_network)
     client = TestClient(app)
 
     detail = client.get(url(project, "detail"), params={"path": rel})
@@ -369,6 +381,7 @@ NO_RECORDS = (
 )
 
 
+@reads_the_sited_record
 def test_no_read_serves_a_path_that_is_no_visible_record(env) -> None:
     app, project, root = env
     add_record_copy(project, "results/grid.record", sited_network)
@@ -396,9 +409,10 @@ def test_no_read_serves_a_path_that_is_no_visible_record(env) -> None:
         assert ok.status_code == 200, (route, ok.text)
 
 
+@reads_the_sited_record
 def test_a_non_member_gets_404(env, db: Session) -> None:
     app, project, _root = env
-    rel = add_record_network(project, "grid.record", sited_network())
+    rel = add_record_copy(project, "grid.record", sited_network)
     authenticate_as(app, add_user(db))
 
     res = TestClient(app).get(url(project, "detail"), params={"path": rel})
@@ -506,9 +520,10 @@ def test_deleting_a_converted_record_is_409(env) -> None:
     assert (root / "study.record").is_dir()
 
 
+@reads_the_sited_record
 def test_deleting_a_workflow_record_is_409(env) -> None:
     app, project, root = env
-    rel = add_record_network(project, "results/grid.record", sited_network())
+    rel = add_record_copy(project, "results/grid.record", sited_network)
 
     res = TestClient(app).delete(url(project), params={"path": rel})
 
@@ -572,8 +587,8 @@ def test_a_fresh_record_is_not_swept_as_an_orphan(
     assert scan.scan(db, project, live=False).orphans == ["networks/up.record"]
 
 
-def test_discarding_an_orphan_keeps_a_record_whose_source_reappeared(env) -> None:
-    _app, project, root = env
+def test_discarding_an_orphan_keeps_a_record_whose_source_reappeared(workdir) -> None:
+    project, root = workdir
     source_rel = _upload_record(project, root)
 
     discard_orphan_record(project, "networks/up.record")
@@ -586,9 +601,9 @@ def test_discarding_an_orphan_keeps_a_record_whose_source_reappeared(env) -> Non
 
 
 def test_a_failing_orphan_removal_is_logged_not_raised(
-    env, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    workdir, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    _app, project, root = env
+    project, root = workdir
     source_rel = _upload_record(project, root)
     (root / source_rel).unlink()
 
@@ -602,8 +617,8 @@ def test_a_failing_orphan_removal_is_logged_not_raised(
     assert "Orphan record could not be removed" in caplog.text
 
 
-def test_publishing_never_overwrites_a_file_that_appeared_meanwhile(env) -> None:
-    _app, project, root = env
+def test_publishing_never_overwrites_a_file_that_appeared_meanwhile(workdir) -> None:
+    project, root = workdir
     staged = write_nc(tiny("up"), root / ".pypsa-app" / "uploads" / "x" / "up.nc")
     placed = place_upload_source(project, staged, "networks/up.nc", link=True)
     record = root / "networks" / "up.record"
@@ -627,9 +642,9 @@ def test_publishing_never_overwrites_a_file_that_appeared_meanwhile(env) -> None
 
 
 def test_a_failed_publish_takes_the_placed_source_and_record_with_it(
-    env, monkeypatch: pytest.MonkeyPatch
+    workdir, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _app, project, root = env
+    project, root = workdir
     source = write_nc(tiny("up"), root / "networks" / ".hidden-up.nc")
     _convert(
         source,
@@ -654,11 +669,11 @@ def test_a_failed_publish_takes_the_placed_source_and_record_with_it(
 
 
 def test_the_kernel_classifies_a_full_disk_as_transient(
-    env, monkeypatch: pytest.MonkeyPatch
+    workdir, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from pypsa_app.backend.workdir import record as kernel_record
 
-    _app, _project, root = env
+    _project, root = workdir
     source = write_nc(tiny(), root / "study.nc")
 
     def full(*_args, **_kwargs):
@@ -680,8 +695,8 @@ def test_the_kernel_classifies_a_full_disk_as_transient(
     assert list((root / ".pypsa-app" / "staging").iterdir()) == []
 
 
-def test_the_kernel_refuses_an_existing_dest_without_replace(env) -> None:
-    _app, _project, root = env
+def test_the_kernel_refuses_an_existing_dest_without_replace(workdir) -> None:
+    _project, root = workdir
     source = write_nc(tiny(), root / "study.nc")
     (root / "study.record").mkdir()
 
@@ -707,11 +722,10 @@ def test_a_record_is_current_right_after_an_upload_publishes(env, db) -> None:
     assert [e.state for e in listed.entries] == ["ready"]
 
 
+@reads_the_sited_record
 def test_export_response_leaves_no_temp_file_when_the_write_fails(
-    env, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    _app, project, _root = env
-    add_record_network(project, "results/grid.record", sited_network())
     scratch = tmp_path / "scratch"
 
     def boom(self: pypsa.Network, *_args: object, **_kwargs: object) -> None:
@@ -722,7 +736,7 @@ def test_export_response_leaves_no_temp_file_when_the_write_fails(
 
     with pytest.raises(RuntimeError, match="disk full"):
         export.export_response(
-            require_network(project, "results/grid.record"),
+            template(sited_network)[1],
             "results/grid.record",
             scratch_dir=scratch,
         )
@@ -730,11 +744,10 @@ def test_export_response_leaves_no_temp_file_when_the_write_fails(
     assert not list(scratch.iterdir())
 
 
+@reads_the_sited_record
 def test_export_response_leaves_no_temp_file_when_the_response_fails(
-    env, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    _app, project, _root = env
-    add_record_network(project, "results/grid.record", sited_network())
     scratch = tmp_path / "scratch"
 
     def boom(*_args: object, **_kwargs: object) -> None:
@@ -745,7 +758,7 @@ def test_export_response_leaves_no_temp_file_when_the_response_fails(
 
     with pytest.raises(RuntimeError, match="no response"):
         export.export_response(
-            require_network(project, "results/grid.record"),
+            template(sited_network)[1],
             "results/grid.record",
             scratch_dir=scratch,
         )

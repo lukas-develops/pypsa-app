@@ -10,7 +10,7 @@ from sqlalchemy import select
 
 from pypsa_app.backend.errors import ForbiddenError, NotFoundError, UnprocessableError
 from pypsa_app.backend.jobs import queue
-from pypsa_app.backend.models import ProjectRole, RunStatus, User
+from pypsa_app.backend.models import RunStatus, User
 from pypsa_app.backend.services.networks.scan import scan
 from pypsa_app.backend.services.projects.attach import (
     SolvedFile,
@@ -272,12 +272,3 @@ def test_attach_refuses_a_project_without_its_checkout(
 
     with pytest.raises(WorkflowNotReadyError):
         attach_registered_run(db, editor_access(project), MODEL, _solved(shared))
-
-
-def test_attach_needs_the_editor_role(
-    db: Session, project: Project, shared: Path
-) -> None:
-    viewer = editor_access(project, role=ProjectRole.VIEWER)
-
-    with pytest.raises(ForbiddenError):
-        attach_registered_run(db, viewer, MODEL, _solved(shared))

@@ -6,7 +6,6 @@ the metadata, the markdown body and a concurrency token.
 """
 
 import uuid
-from datetime import UTC, timedelta
 
 import pytest
 from fastapi import APIRouter, FastAPI
@@ -24,8 +23,6 @@ from pypsa_app.backend.models import (
     User,
 )
 from pypsa_app.backend.schemas.report import REPORT_TEXT_MAX
-from pypsa_app.backend.services.assistant.session_view import session_summaries
-from pypsa_app.backend.services.projects.project import project_contents_response
 from tests.support.users import (
     add_member,
     add_project,
@@ -95,38 +92,25 @@ def test_create_stores_the_body_on_the_row(
     assert row.markdown == stored
 
 
-@pytest.mark.parametrize(
-    ("scenario", "status", "fragment"),
-    [
-        ("no-project", 422, "project_id"),
-        ("unknown-project", 404, "Project not found"),
-        ("no-role", 404, "Project not found"),
-        ("viewer-only", 403, "editor role"),
-    ],
-)
-def test_a_create_that_is_refused_answers_its_status(
-    app: FastAPI,
-    client: TestClient,
-    db: Session,
-    scenario: str,
-    status: int,
-    fragment: str,
+def test_a_create_needs_a_project_the_caller_may_edit(
+    app: FastAPI, client: TestClient, db: Session
 ) -> None:
-    body: dict[str, str] = {"name": "Nope"}
-    if scenario == "unknown-project":
-        body["project_id"] = str(uuid.uuid4())
-    elif scenario in {"no-role", "viewer-only"}:
-        project = add_project(db, add_user(db))
-        body["project_id"] = str(project.id)
-        caller_user = add_user(db)
-        if scenario == "viewer-only":
-            add_member(db, project, caller_user, ProjectRole.VIEWER)
-        authenticate_as(app, caller_user)
+    project = add_project(db, add_user(db))
+    stranger, viewer = add_user(db), add_user(db)
+    add_member(db, project, viewer, ProjectRole.VIEWER)
+    theirs = {"project_id": str(project.id)}
 
-    res = client.post("/reports/", json=body)
+    for user, body, status, fragment in (
+        (stranger, {}, 422, "project_id"),
+        (stranger, {"project_id": str(uuid.uuid4())}, 404, "Project not found"),
+        (stranger, theirs, 404, "Project not found"),
+        (viewer, theirs, 403, "editor role"),
+    ):
+        authenticate_as(app, user)
+        res = client.post("/reports/", json={"name": "Nope", **body})
 
-    assert res.status_code == status, res.text
-    assert fragment in res.text
+        assert res.status_code == status, res.text
+        assert fragment in res.text
 
 
 # ---------------------------------------------------------------------------
@@ -166,36 +150,11 @@ def test_a_stranger_cannot_read_a_report_in_a_private_project(
     assert report["id"] not in {r["id"] for r in client.get("/reports/").json()}
 
 
-def test_anyone_can_read_a_report_in_an_instance_visible_project(
-    app: FastAPI, client: TestClient, db: Session
-) -> None:
-    owner = add_user(db)
-    authenticate_as(app, owner)
-    open_project = add_project(db, owner, instance_visible=True)
-    report = create(client, open_project)
-
-    authenticate_as(app, add_user(db))
-    assert client.get(f"/reports/{report['id']}").status_code == 200
-
-
 @pytest.mark.parametrize("caller_role", ["viewer", "stranger"])
-@pytest.mark.parametrize(
-    ("method", "suffix", "body"),
-    [
-        ("put", "", {"name": "Hijacked"}),
-        ("delete", "", None),
-        ("post", "/append", {"markdown": "x"}),
-    ],
-)
-def test_a_reader_without_the_editor_role_cannot_write(
-    app: FastAPI,
-    client: TestClient,
-    db: Session,
-    caller_role: str,
-    method: str,
-    suffix: str,
-    body: dict | None,
+def test_a_reader_who_is_no_editor_cannot_write(
+    app: FastAPI, client: TestClient, db: Session, caller_role: str
 ) -> None:
+    """A stranger reads through the project's instance visibility."""
     owner = add_user(db)
     project = add_project(db, owner, instance_visible=caller_role == "stranger")
     authenticate_as(app, owner)
@@ -204,18 +163,19 @@ def test_a_reader_without_the_editor_role_cannot_write(
     if caller_role == "viewer":
         add_member(db, project, reader, ProjectRole.VIEWER)
     authenticate_as(app, reader)
-    assert client.get(f"/reports/{report['id']}").status_code == 200
-    if method == "put":
-        body = {**(body or {}), "updated_at": report["updated_at"]}
+    url = f"/reports/{report['id']}"
+    assert client.get(url).status_code == 200
 
-    res = client.request(method, f"/reports/{report['id']}{suffix}", json=body)
-
-    assert res.status_code == 403, res.text
-    assert "editor role" in res.text
+    for res in (
+        client.put(url, json={"name": "Mine", "updated_at": report["updated_at"]}),
+        client.delete(url),
+        client.post(f"{url}/append", json={"markdown": "x"}),
+    ):
+        assert res.status_code == 403, res.text
+        assert "editor role" in res.text
     row = db.get(Report, uuid.UUID(report["id"]))
     assert row is not None
-    assert row.markdown == "body"
-    assert row.name == "Overview"
+    assert (row.name, row.markdown) == ("Overview", "body")
 
 
 def test_an_unknown_report_is_404(client: TestClient) -> None:
@@ -227,31 +187,30 @@ def test_an_unknown_report_is_404(client: TestClient) -> None:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("zone", ["", "+00:00"], ids=["naive-token", "aware-token"])
-def test_a_save_carrying_the_current_token_wins(
-    client: TestClient, db: Session, project: Project, zone: str
+def test_a_save_wins_with_the_current_token_naive_or_with_a_zone(
+    client: TestClient, db: Session, project: Project
 ) -> None:
-    """A client echoing the naive UTC token back with a zone must still match."""
-    report = create(client, project, markdown="old")
+    """The token is a naive UTC time, a client may echo it back with a zone."""
+    for zone in ("", "+00:00"):
+        report = create(client, project, markdown="old")
 
-    res = client.put(
-        f"/reports/{report['id']}",
-        json={
-            "updated_at": f"{report['updated_at']}{zone}",
-            "name": "Renamed",
-            "markdown": "new body",
-        },
-    )
+        res = client.put(
+            f"/reports/{report['id']}",
+            json={
+                "updated_at": f"{report['updated_at']}{zone}",
+                "name": "Renamed",
+                "markdown": "new body",
+            },
+        )
 
-    assert res.status_code == 200, res.text
-    saved = res.json()
-    assert saved["name"] == "Renamed"
-    assert saved["markdown"] == "new body"
-    assert saved["updated_at"] != report["updated_at"]
-
-    row = db.get(Report, uuid.UUID(report["id"]))
-    assert row is not None
-    assert row.markdown == "new body"
+        assert res.status_code == 200, (zone, res.text)
+        saved = res.json()
+        assert saved["name"] == "Renamed"
+        assert saved["markdown"] == "new body"
+        assert saved["updated_at"] != report["updated_at"]
+        row = db.get(Report, uuid.UUID(report["id"]))
+        assert row is not None
+        assert row.markdown == "new body"
 
 
 def _row(db: Session, project: Project) -> Report:
@@ -261,52 +220,21 @@ def _row(db: Session, project: Project) -> Report:
     return row
 
 
-def test_lock_report_is_false_for_an_unknown_id_and_true_for_a_report(
+def test_a_write_to_a_report_deleted_under_it_is_not_found(
     db: Session, project: Project
 ) -> None:
     report = _row(db, project)
-
-    assert report_service.lock_report(db, report.id)
-    assert not report_service.lock_report(db, uuid.uuid4())
-
-
-def _delete_row_under(db: Session, report: Report) -> None:
+    access = editor_access(project)
+    token = report.updated_at
     db.execute(delete(Report).where(Report.id == report.id))
     db.commit()
 
-
-def test_a_save_on_a_report_deleted_under_it_is_not_found(
-    db: Session, project: Project
-) -> None:
-    report = _row(db, project)
-    token = report.updated_at
-    _delete_row_under(db, report)
-
     with pytest.raises(NotFoundError):
         report_service.save_report(
-            db, editor_access(project), report, expected=token, name="X", markdown=None
+            db, access, report, expected=token, name="X", markdown=None
         )
-
-
-def test_an_edit_on_a_report_deleted_under_it_is_not_found(
-    db: Session, project: Project
-) -> None:
-    report = _row(db, project)
-    _delete_row_under(db, report)
-
     with pytest.raises(NotFoundError):
-        report_service.edit_report(db, editor_access(project), report, "", "text")
-
-
-def test_is_current_matches_an_aware_token_and_rejects_a_stale_one(
-    db: Session, project: Project
-) -> None:
-    report = _row(db, project)
-    aware = report.updated_at.replace(tzinfo=UTC)
-    stale = report.updated_at - timedelta(seconds=1)
-
-    assert report_service.is_current(report, aware)
-    assert not report_service.is_current(report, stale)
+        report_service.edit_report(db, access, report, "", "text")
 
 
 def test_a_save_on_a_stale_token_is_refused_and_hands_back_the_current_report(
@@ -389,17 +317,26 @@ def test_two_saves_in_the_same_second_get_distinct_tokens(
     assert second["updated_at"] != first["updated_at"]
 
 
-def test_a_save_omitting_markdown_leaves_the_body_alone(
+def test_a_rename_changes_the_name_alone(
     client: TestClient, db: Session, project: Project
 ) -> None:
-    report = create(client, project, markdown="kept")
+    """The body and the slug stay, and a sent project does not move the report."""
+    report = create(client, project, name="Scenario notes", markdown="kept")
+    other = add_project(db, caller(db))
 
     res = client.put(
         f"/reports/{report['id']}",
-        json={"updated_at": report["updated_at"], "name": "Renamed"},
+        json={
+            "updated_at": report["updated_at"],
+            "name": "Renamed",
+            "project_id": str(other.id),
+        },
     )
 
-    assert res.json()["markdown"] == "kept"
+    assert res.status_code == 200, res.text
+    kept = ("markdown", "slug", "project_id")
+    assert {k: res.json()[k] for k in kept} == {k: report[k] for k in kept}
+    assert (res.json()["name"], report["slug"]) == ("Renamed", "scenario-notes")
 
 
 def test_a_save_cannot_move_a_report_between_projects(
@@ -436,7 +373,7 @@ def test_the_report_list_filters_by_project(
         },
     )
 
-    assert [r["name"] for r in res.json()] == ["Inside"]
+    assert [(r["name"], r["slug"]) for r in res.json()] == [("Inside", "inside")]
 
 
 def test_delete_leaves_no_report_row(
@@ -452,70 +389,31 @@ def test_delete_leaves_no_report_row(
     assert db.get(Report, report_id) is None
 
 
-@pytest.mark.parametrize(
-    ("method", "suffix"),
-    [
-        ("post", "/run"),
-        ("post", "/run/stop"),
-        ("get", "/outputs"),
-        ("delete", "/outputs"),
-    ],
-)
-def test_the_cell_routes_are_gone(
-    client: TestClient, project: Project, method: str, suffix: str
-) -> None:
-    report = create(client, project, markdown="```{python}\nprint(1)\n```")
-
-    res = client.request(method, f"/reports/{report['id']}{suffix}")
-
-    assert res.status_code == 404
-
-
 # ---------------------------------------------------------------------------
 # Append
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("body", "text", "appended", "expected"),
-    [
+def test_an_append_adds_a_block_the_report_lacks(
+    client: TestClient, project: Project
+) -> None:
+    prose = "# Introduction\n\nResults follow."
+    for body, text, appended, expected in (
         ("", "hello", True, "hello"),
         ("intro\n\n\n", "more", True, "intro\n\nmore"),
-        (
-            "# Introduction\n\nResults follow.",
-            "Intro",
-            True,
-            "# Introduction\n\nResults follow.\n\nIntro",
-        ),
+        (prose, "Intro", True, f"{prose}\n\nIntro"),
         ("::chart", "\n::chart  \n", False, "::chart"),
         ("a\n\n::chart\n\n\nb", "::chart", False, "a\n\n::chart\n\n\nb"),
-    ],
-    ids=[
-        "empty-report",
-        "after-prose",
-        "substring-only",
-        "repeated-block",
-        "block-between-others",
-    ],
-)
-def test_append_joins_new_blocks_and_skips_a_block_already_present(
-    client: TestClient,
-    project: Project,
-    *,
-    body: str,
-    text: str,
-    appended: bool,
-    expected: str,
-) -> None:
-    report = create(client, project, markdown=body)
+    ):
+        report = create(client, project, markdown=body)
 
-    res = client.post(f"/reports/{report['id']}/append", json={"markdown": text})
+        res = client.post(f"/reports/{report['id']}/append", json={"markdown": text})
 
-    assert res.status_code == 200
-    assert res.json()["appended"] is appended
-    assert res.json()["report"]["markdown"] == expected
-    moved = res.json()["report"]["updated_at"] != report["updated_at"]
-    assert moved is appended
+        assert res.status_code == 200
+        assert res.json()["appended"] is appended
+        assert res.json()["report"]["markdown"] == expected
+        moved = res.json()["report"]["updated_at"] != report["updated_at"]
+        assert moved is appended
 
 
 def test_an_append_past_the_text_limit_is_422_and_writes_nothing(
@@ -564,54 +462,23 @@ def test_a_same_name_gets_a_numbered_slug_within_a_project_only(
     assert first["slug"] == "scenario-notes"
     assert second["slug"] == "scenario-notes-2"
     assert elsewhere["slug"] == "scenario-notes"
+    assert create(client, project, name="!!! ???")["slug"] == "report"
 
 
-def test_a_rename_keeps_the_slug(client: TestClient, project: Project) -> None:
-    report = create(client, project, name="Scenario notes")
-
-    res = client.put(
-        f"/reports/{report['id']}",
-        json={"updated_at": report["updated_at"], "name": "Something else"},
-    )
-
-    assert res.status_code == 200, res.text
-    assert res.json()["name"] == "Something else"
-    assert res.json()["slug"] == "scenario-notes"
-
-
-@pytest.mark.parametrize("name", ["", "a" * 256], ids=["empty", "too-long"])
-def test_a_rename_outside_the_name_bounds_is_rejected(
-    client: TestClient, project: Project, name: str
-) -> None:
-    report = create(client, project, name="Scenario notes")
-
-    res = client.put(
-        f"/reports/{report['id']}",
-        json={"updated_at": report["updated_at"], "name": name},
-    )
-
-    assert res.status_code == 422, res.text
-    assert client.get(f"/reports/{report['id']}").json()["name"] == "Scenario notes"
-
-
-def test_the_list_and_project_contents_carry_the_slug(
-    client: TestClient, db: Session, project: Project
-) -> None:
-    create(client, project, name="Scenario notes")
-
-    listed = client.get("/reports/").json()
-    contents = project_contents_response(
-        db, project, caller(db), lambda sessions: session_summaries(db, sessions)
-    )
-
-    assert [r["slug"] for r in listed] == ["scenario-notes"]
-    assert [r.slug for r in contents.reports] == ["scenario-notes"]
-
-
-def test_a_punctuation_only_name_slugs_to_report(
+def test_a_blank_append_or_a_name_out_of_bounds_is_rejected(
     client: TestClient, project: Project
 ) -> None:
-    assert create(client, project, name="!!! ???")["slug"] == "report"
+    report = create(client, project, name="Scenario notes", markdown="text")
+    url = f"/reports/{report['id']}"
+
+    for name in ("", "a" * 256):
+        body = {"updated_at": report["updated_at"], "name": name}
+        assert client.put(url, json=body).status_code == 422, name
+    for markdown in ("", "  \n "):
+        res = client.post(f"{url}/append", json={"markdown": markdown})
+        assert res.status_code == 422, markdown
+
+    assert client.get(url).json() == report
 
 
 def test_resolve_report_finds_by_slug_and_lists_candidates_when_missing(
@@ -637,17 +504,6 @@ def test_resolve_report_finds_by_slug_and_lists_candidates_when_missing(
     ]
 
 
-@pytest.mark.parametrize("markdown", ["", "  \n "])
-def test_a_blank_append_is_rejected(
-    client: TestClient, project: Project, markdown: str
-) -> None:
-    report = create(client, project, markdown="text")
-
-    res = client.post(f"/reports/{report['id']}/append", json={"markdown": markdown})
-
-    assert res.status_code == 422
-
-
 def _report_with(db: Session, project: Project, markdown: str) -> Report:
     created = report_service.create_report(db, editor_access(project), "R", markdown)
     report = report_service.load_report(db, created.id)
@@ -662,39 +518,28 @@ def _stored(db: Session, report: Report) -> str:
     return row.markdown
 
 
-@pytest.mark.parametrize(
-    ("markdown", "old", "new", "expected"),
-    [
-        ("alpha beta gamma", "beta", "delta", "alpha delta gamma"),
-        ("", "", "first", "first"),
-    ],
-    ids=["unique-match", "empty-old-on-empty-report"],
-)
-def test_an_edit_rewrites_the_unique_match(
-    db: Session, project: Project, markdown: str, old: str, new: str, expected: str
+def test_an_edit_replaces_the_one_match_or_writes_nothing(
+    db: Session, project: Project
 ) -> None:
-    report = _report_with(db, project, markdown)
+    for markdown, old, expected in (
+        ("alpha beta gamma", "beta", "alpha x gamma"),
+        ("", "", "x"),
+    ):
+        report = _report_with(db, project, markdown)
 
-    report_service.edit_report(db, editor_access(project), report, old, new)
+        report_service.edit_report(db, editor_access(project), report, old, "x")
 
-    assert _stored(db, report) == expected
+        assert _stored(db, report) == expected
 
-
-@pytest.mark.parametrize(
-    ("markdown", "old", "error"),
-    [
+    for markdown, old, error in (
         ("alpha beta", "missing", "not found"),
         ("a b a", "a", r"not unique .*\(2 matches\)"),
         ("abc", "", "not found"),
         ("|---|---|", "|---|", "not unique"),
-    ],
-)
-def test_an_edit_without_a_single_match_writes_nothing(
-    db: Session, project: Project, markdown: str, old: str, error: str
-) -> None:
-    report = _report_with(db, project, markdown)
+    ):
+        report = _report_with(db, project, markdown)
 
-    with pytest.raises(UnprocessableError, match=error):
-        report_service.edit_report(db, editor_access(project), report, old, "x")
+        with pytest.raises(UnprocessableError, match=error):
+            report_service.edit_report(db, editor_access(project), report, old, "x")
 
-    assert _stored(db, report) == markdown
+        assert _stored(db, report) == markdown

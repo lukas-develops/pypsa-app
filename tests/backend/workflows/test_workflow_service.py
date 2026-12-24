@@ -8,6 +8,7 @@ is no checkout on disk yet.
 
 from __future__ import annotations
 
+import uuid
 from typing import TYPE_CHECKING
 
 import pytest
@@ -356,59 +357,45 @@ def _open_clone(db: Session, project: Project) -> None:
     db.commit()
 
 
-def _failed_clone(db: Session, project: Project, error: str) -> None:
-    project.workflow_error = error
-    db.commit()
-
-
-async def test_workflow_status_is_absent_with_nothing(db: Session) -> None:
-    project = Project(name="p")
-    db.add(project)
-    db.commit()
-
-    info = await workflow_status(db, project)
-
-    assert info.status == "absent"
-
-
-async def test_workflow_status_is_cloning_while_the_clone_job_is_open(
+async def test_workflow_status_reads_the_checkout_the_job_then_the_error(
     db: Session,
 ) -> None:
-    project = Project(name="p")
-    db.add(project)
-    db.commit()
-    _open_clone(db, project)
+    def project(**fields: str) -> Project:
+        row = Project(name="p", **fields)
+        db.add(row)
+        db.commit()
+        return row
 
-    info = await workflow_status(db, project)
+    async def status(row: Project) -> tuple[str, str | None]:
+        info = await workflow_status(db, row)
+        return info.status, info.error
 
-    assert info.status == "cloning"
+    assert await status(project()) == ("absent", None)
+    failed = project(workflow_error="repository not found")
+    assert await status(failed) == ("failed", "repository not found")
+    cloning = project()
+    _open_clone(db, cloning)
+    assert await status(cloning) == ("cloning", None)
 
+    # A `.git` lands before the clone's sha is written, so the job still answers.
+    git("init", "-b", "main", cwd=_made(project_dir(cloning)))
+    assert await status(cloning) == ("cloning", None)
 
-async def test_workflow_status_with_a_git_dir_but_no_sha_and_an_open_job_is_cloning(
-    db: Session,
-) -> None:
-    """A `.git` dir lands before the clone's sha is written, so a project caught in that
-    window falls through to the open job rather than reading `ready`.
-    """
-    project = Project(name="p")
-    db.add(project)
-    db.commit()
-    dest = project_dir(project)
-    dest.mkdir(parents=True)
-    git("init", "-b", "main", cwd=dest)
-    assert project.workflow_sha is None
-    _open_clone(db, project)
-
-    info = await workflow_status(db, project)
-
-    assert info.status == "cloning"
+    ready = project(workflow_sha="a" * 40)
+    mark_checkout(project_dir(ready))
+    _open_clone(db, ready)
+    assert await status(ready) == ("ready", None)
 
 
-def test_a_provisioned_checkout_without_a_sha_is_not_ready(db: Session) -> None:
+def _made(path: Path) -> Path:
+    path.mkdir(parents=True)
+    return path
+
+
+def test_a_provisioned_checkout_without_a_sha_is_not_ready(tmp_path: Path) -> None:
     """Mid-clone, `git init` has landed but the sha is not recorded yet."""
-    project = Project(name="p")
-    db.add(project)
-    db.commit()
+    settings_override(app={"data_dir": str(tmp_path)})
+    project = Project(id=uuid.uuid4(), name="p")
     mark_checkout(project_dir(project))
 
     assert not has_workflow(project)
@@ -417,39 +404,11 @@ def test_a_provisioned_checkout_without_a_sha_is_not_ready(db: Session) -> None:
     assert has_workflow(project)
 
 
-def test_a_registered_checkout_without_a_sha_is_ready(
-    db: Session, tmp_path: Path
-) -> None:
+def test_a_registered_checkout_without_a_sha_is_ready(tmp_path: Path) -> None:
     """Registration records no sha for an unborn HEAD, and never clones."""
     root = tmp_path / "registered"
     mark_checkout(root)
     project = Project(name="p", path=str(root))
-    db.add(project)
-    db.commit()
 
     assert project.workflow_sha is None
     assert has_workflow(project)
-
-
-async def test_workflow_status_is_failed_from_the_column(db: Session) -> None:
-    project = Project(name="p")
-    db.add(project)
-    db.commit()
-    _failed_clone(db, project, "repository not found")
-
-    info = await workflow_status(db, project)
-
-    assert info.status == "failed"
-    assert info.error == "repository not found"
-
-
-async def test_workflow_status_ready_wins_over_an_open_job(db: Session) -> None:
-    project = Project(name="p", workflow_sha="a" * 40)
-    db.add(project)
-    db.commit()
-    mark_checkout(project_dir(project))
-    _open_clone(db, project)
-
-    info = await workflow_status(db, project)
-
-    assert info.status == "ready"

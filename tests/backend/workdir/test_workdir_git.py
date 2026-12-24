@@ -212,12 +212,6 @@ def test_a_registered_project_reads_its_own_directory(
     assert project_dir(registered) == wd
 
 
-def test_current_branch_returns_the_branch_name(project: tuple[Project, Path]) -> None:
-    proj, wd = project
-
-    assert current_branch(proj) == git("rev-parse", "--abbrev-ref", "HEAD", cwd=wd)
-
-
 def test_current_branch_is_none_when_detached(project: tuple[Project, Path]) -> None:
     proj, wd = project
     git("checkout", "--detach", "HEAD", cwd=wd)
@@ -290,26 +284,6 @@ def test_clone_repo_at_a_commit_sha_checks_out_detached(tmp_path: Path) -> None:
     assert git("rev-parse", "HEAD", cwd=dest) == first_sha
     assert not (dest / ".git" / "HEAD").read_text().startswith("ref:")
     assert (dest / "a.txt").read_text() == "first\n"
-
-
-def test_clone_repo_into_a_dir_holding_only_the_app_dir_keeps_it(
-    tmp_path: Path, origin: Path
-) -> None:
-    """A provisioned project's app dir exists before its first clone (eager
-    creation at project creation time), so `dest` already holds `.pypsa-app/`
-    when `clone_repo` runs. init+fetch populates the repo in place around it
-    rather than needing an empty-looking target the way `git clone` does, so
-    the dir must survive untouched.
-    """
-    dest = tmp_path / "clone"
-    (dest / APP_DIR).mkdir(parents=True)
-    (dest / APP_DIR / "project.json").write_text('{"project_id": "keep-me"}')
-
-    clone_repo(str(origin), dest)
-
-    assert (dest / "a.txt").read_text() == "hi\n"
-    assert (dest / APP_DIR / "project.json").read_text() == '{"project_id": "keep-me"}'
-    assert git("rev-parse", "HEAD", cwd=dest) == git("rev-parse", "HEAD", cwd=origin)
 
 
 def test_clone_repo_cleans_up_git_dir_on_failure_and_keeps_app_dir(

@@ -14,6 +14,7 @@ import os
 # OpenStreetMap context.
 os.environ["PYPSA_APP_APP_OSM_TILES_URL"] = "none"
 
+import gc
 import sys
 from collections.abc import Iterator
 from pathlib import Path
@@ -84,6 +85,16 @@ def pytest_terminal_summary(terminalreporter: Any) -> None:
     line = backends.summary_line(backends.current())
     if line is not None:
         terminalreporter.write_line(line)
+
+
+def pytest_collection_finish() -> None:
+    """Take what imports and collection built out of every later garbage collection.
+
+    It lives until the session ends, and walking it again and again took a tenth
+    of the CPU.
+    """
+    gc.collect()
+    gc.freeze()
 
 
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:

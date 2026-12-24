@@ -59,7 +59,7 @@ def add_record_copy(
 def recorded_copy(build: Callable[[], pypsa.Network]) -> RecordedNetwork:
     """`write_record_network` with a copy of `build`'s record, in a new project."""
     with new_session() as db:
-        system = db.scalar(select(User).where(User.username == "system"))
+        system = db.scalars(select(User).where(User.username == "system")).one()
         project = add_project(db, system)
     rel = f"networks/{uuid.uuid4().hex[:8]}.record"
     add_record_copy(project, rel, build)

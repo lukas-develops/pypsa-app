@@ -213,3 +213,11 @@ def test_every_value_zero_is_refused(
     with pytest.raises(UnprocessableError) as raised:
         render_payload("cost_treemap", {}, f.records, f.networks)
     assert raised.value.detail == "every value is zero; nothing to draw"
+
+
+@group_of("multi_period")
+def test_a_network_with_several_periods_is_refused(
+    stats_fixtures: FixtureStore,
+) -> None:
+    with pytest.raises(UnprocessableError, match="several periods"):
+        render(stats_fixtures, "multi_period")

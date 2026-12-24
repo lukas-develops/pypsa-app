@@ -463,6 +463,14 @@ def test_lines_monthly_shape_on_prices(stats_fixtures: FixtureStore) -> None:
     assert payload.unit == "currency / MWh"
 
 
+@group_of("multi_period")
+def test_an_asked_period_reaches_the_members(stats_fixtures: FixtureStore) -> None:
+    f = stats_fixtures.get("multi_period")
+    query = {"metric": "supply", "by": "none", "period": 2099}
+    with pytest.raises(UnprocessableError, match="no investment period 2099"):
+        render(["a", "b"], f.records * 2, query=query)
+
+
 @group_of("scenarios")
 def test_the_lint_names_the_members_the_reference_and_a_refused_form(
     stats_fixtures: FixtureStore,

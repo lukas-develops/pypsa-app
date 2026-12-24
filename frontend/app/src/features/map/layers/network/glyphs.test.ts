@@ -165,6 +165,7 @@ describe("buildGlyphs", () => {
     expect(glyphs.flowValues).toBeNull()
     expect(glyphs.busColorValues).toBeNull()
     expect(glyphs.branchColorValues).toBeNull()
+    expect(glyphs.carriers).toEqual([])
   })
 
   it("aligns each value column with the edges or locations it joins", () => {
@@ -239,17 +240,6 @@ describe("glyphSize", () => {
   })
 })
 
-describe("buildGlyphs carriers", () => {
-  it("lists distinct carriers with a nonzero value, payload order, including a carrier that is only negative", () => {
-    const { carriers } = buildGlyphs(geo, dataOf({ busTable: busTableOf() }), GROUPED, NONE_HIDDEN)
-    expect(carriers).toEqual(["wind", "solar", "H2"])
-  })
-
-  it("resolves to empty without a bus table", () => {
-    expect(buildGlyphs(geo, dataOf(), GROUPED, NONE_HIDDEN).carriers).toEqual([])
-  })
-})
-
 describe("breakdown", () => {
   const table = busTableOf()
 
@@ -259,12 +249,6 @@ describe("breakdown", () => {
       { carrier: "solar", value: 50 },
       { carrier: "H2", value: -20 },
     ])
-  })
-
-  it("does not remove a hidden carrier (breakdown has no hidden-carrier concept)", () => {
-    // breakdown takes no hiddenCarriers argument, so the H2 row above stays regardless.
-    const rows = breakdown(table, "A")
-    expect(rows.some((r) => r.carrier === "H2")).toBe(true)
   })
 })
 

@@ -1,4 +1,4 @@
-/** A missing join file offers a repair that swaps the primary source. */
+/** Which repairs and marks a row offers for its layer's source. */
 import { expect, it } from "vitest"
 import { PROJECT, renderAppHook, stubFetch, testQueryClient } from "@/test/query-harness"
 import type { LayerInstance } from "./layers/contract"

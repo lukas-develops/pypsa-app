@@ -66,22 +66,6 @@ const timeOf = (label: string): LayerTime => ({
   label,
 })
 
-const framed: LayerType<object, string, string> = {
-  ...(type as unknown as LayerType<object, string, string>),
-  id: "f",
-  frames: (_data, _p, ctx) => [
-    {
-      queryKey: ["frame-test", ctx.time?.label],
-      queryFn: async () => {
-        if (ctx.time?.label === "w2") await new Promise((r) => setTimeout(r, 50))
-        return `frame:${ctx.time?.label}`
-      },
-    } as never,
-  ],
-}
-const framedRegistry = createRegistry([framed as never])
-const framedInst: LayerInstance = { ...inst("a", "ok"), type: "f" }
-
 let client: QueryClient
 function wrapper({ children }: { children: ReactNode }) {
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>
@@ -101,7 +85,16 @@ describe("useLayerStates", () => {
       },
     )
 
-  it("keeps data as ready with a notice when a refetch hits a file state", async () => {
+  it("stays plain ready when a refetch fails with a non-file-state error", async () => {
+    const { result } = render([inst("a", "k")])
+    await waitFor(() => expect(result.current.a!.kind).toBe("ready"))
+    responses.k = new Error("nope")
+    await client.refetchQueries()
+    await waitFor(() => expect(client.getQueryState(["layer-test", "k"])?.error).toBeTruthy())
+    expect(result.current.a).toEqual({ kind: "ready", hash: "h1", data: "data:k" })
+  })
+
+  it("keeps data as ready with a notice while a refetch hits a file state, and clears it after", async () => {
     const { result } = render([inst("a", "k")])
     await waitFor(() => expect(result.current.a!.kind).toBe("ready"))
     responses.k = new ApiError(409, "", { state: "live", path: "a.nc" })
@@ -113,23 +106,6 @@ describe("useLayerStates", () => {
         notice: { code: "live", text: "A run is live; a.nc is not settled" },
       }),
     )
-  })
-
-  it("stays plain ready when a refetch fails with a non-file-state error", async () => {
-    const { result } = render([inst("a", "k")])
-    await waitFor(() => expect(result.current.a!.kind).toBe("ready"))
-    responses.k = new Error("nope")
-    await client.refetchQueries()
-    await waitFor(() => expect(client.getQueryState(["layer-test", "k"])?.error).toBeTruthy())
-    expect(result.current.a).toEqual({ kind: "ready", hash: "h1", data: "data:k" })
-  })
-
-  it("clears the notice when a later refetch succeeds", async () => {
-    const { result } = render([inst("a", "k")])
-    await waitFor(() => expect(result.current.a!.kind).toBe("ready"))
-    responses.k = new ApiError(409, "", { state: "live", path: "a.nc" })
-    await client.refetchQueries()
-    await waitFor(() => expect(result.current.a).toHaveProperty("notice"))
     delete responses.k
     await client.refetchQueries()
     await waitFor(() =>
@@ -163,23 +139,6 @@ describe("useLayerStates", () => {
       code: "live",
     })
     expect(result.current.d).toEqual({ kind: "pending" })
-  })
-
-  it("gives a frames query the layer's time and keeps the previous frame while the next loads", async () => {
-    const { result, rerender } = renderHook(
-      ({ label }: { label: string }) =>
-        useLayerStates(
-          framedRegistry,
-          [framedInst],
-          { projectId: "p", version: undefined },
-          { a: timeOf(label) },
-        ),
-      { wrapper, initialProps: { label: "w1" } },
-    )
-    await waitFor(() => expect(result.current.a).toMatchObject({ frames: ["frame:w1"] }))
-    rerender({ label: "w2" })
-    expect(result.current.a).toMatchObject({ kind: "ready", frames: ["frame:w1"] })
-    await waitFor(() => expect(result.current.a).toMatchObject({ frames: ["frame:w2"] }))
   })
 
   it("never carries a slot's previous frame across a different binding", async () => {

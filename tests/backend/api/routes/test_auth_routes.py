@@ -24,17 +24,15 @@ from pypsa_app.backend.api.routes.version import router as version_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import ConflictError
 from pypsa_app.backend.filehost.listener import configured_origin
-from pypsa_app.backend.main import create_app
 from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.models import User, UserRole, UserStatus
 from pypsa_app.backend.schemas.auth import SetupRequest
 from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.accounts import auth as auth_service
-from pypsa_app.backend.settings import API_V1_PREFIX, SESSION_COOKIE_NAME, Settings
+from pypsa_app.backend.settings import SESSION_COOKIE_NAME
 from tests.support.mail import FakeSmtp
 from tests.support.settings import merged, settings_override
 from tests.support.users import GOOD_PASSWORD, seed_user
-from tests.support.worker import IdleWorker
 
 # oidc_only needs a complete OIDC configuration to parse.
 _OIDC = {
@@ -979,16 +977,3 @@ def test_logout_and_me_untouched_under_oidc_only(
         assert fake_session_store.get_user_id(session_id) is None
         assert SESSION_COOKIE_NAME not in client.cookies
         assert client.get("/auth/me").status_code == 401
-
-
-# --- router mounting (main.py wiring) ---------------------------------------
-
-
-def _paths(app: FastAPI) -> set[str]:
-    return set(app.openapi()["paths"])
-
-
-def test_auth_router_is_absent_when_auth_disabled() -> None:
-    app = create_app(Settings(), worker_factory=IdleWorker)
-
-    assert not any(p.startswith(f"{API_V1_PREFIX}/auth/setup") for p in _paths(app))

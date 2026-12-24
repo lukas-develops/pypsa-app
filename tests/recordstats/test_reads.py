@@ -306,13 +306,16 @@ def test_weightings_are_exact_per_column(shared: Shared) -> None:
 
     frame = reader.weightings()
 
-    assert list(frame.columns) == [
-        "period",
-        "snapshot",
-        "objective",
-        "generators",
-        "stores",
-    ]
+    # The view itself is open to SQL, so its columns count too.
+    view = reader.query(f'SELECT * FROM "{reader.snapshot_weightings}"')
+    for columns in (view.columns, frame.columns):
+        assert list(columns) == [
+            "period",
+            "snapshot",
+            "objective",
+            "generators",
+            "stores",
+        ]
     assert frame["period"].isna().all()
     assert list(frame["snapshot"]) == list(n.snapshots)
     for column in ("objective", "generators", "stores"):

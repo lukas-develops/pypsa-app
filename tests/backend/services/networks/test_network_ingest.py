@@ -80,15 +80,23 @@ def routers() -> tuple[tuple[APIRouter, str], ...]:
     )
 
 
+_EXPORTS: dict[str, bytes] = {}
+
+
 @pytest.fixture
 def sources(sample_network: pypsa.Network, tmp_path: Path) -> dict[str, Path]:
-    """The same tiny network exported to each accepted source format."""
+    """The same tiny network in each accepted source format, exported once."""
     src = tmp_path / "sources"
     src.mkdir()
-    sample_network.export_to_netcdf(src / "grid.nc")
-    sample_network.export_to_hdf5(src / "grid.h5")
-    sample_network.export_to_excel(src / "grid.xlsx")
-    return {suffix: src / f"grid{suffix}" for suffix in FORMATS}
+    paths = {suffix: src / f"grid{suffix}" for suffix in FORMATS}
+    if not _EXPORTS:
+        sample_network.export_to_netcdf(paths[".nc"])
+        sample_network.export_to_hdf5(paths[".h5"])
+        sample_network.export_to_excel(paths[".xlsx"])
+        _EXPORTS.update({s: path.read_bytes() for s, path in paths.items()})
+    for suffix, path in paths.items():
+        path.write_bytes(_EXPORTS[suffix])
+    return paths
 
 
 @pytest.fixture

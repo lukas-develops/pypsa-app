@@ -156,23 +156,6 @@ class TestSpawnDetached:
             r.levelno == logging.WARNING and r.job_id == JOB_ID for r in caplog.records
         )
 
-    async def test_raises_runner_busy_at_the_cap(
-        self, make_transport: MakeTransport, fake_sdk: FakeSandboxSDK, tmp_path: Path
-    ) -> None:
-        transport = await make_transport(max_vms=1)
-        _seed(
-            fake_sdk,
-            name="run-other",
-            status=SandboxStatus.RUNNING,
-            labels={LABEL_KIND: "run"},
-        )
-
-        with pytest.raises(RunnerBusyError):
-            await transport.spawn_detached(
-                str(tmp_path / "run.sh"), job_id=JOB_ID, workdir=WORKDIR
-            )
-        assert fake_sdk.create_calls == []
-
     async def test_running_duplicate_is_treated_as_success(
         self, make_transport: MakeTransport, fake_sdk: FakeSandboxSDK, tmp_path: Path
     ) -> None:

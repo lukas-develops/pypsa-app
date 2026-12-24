@@ -170,13 +170,13 @@ PAIRS: list[tuple[MapTarget, str]] = [
 _UNMEASURED = {("branch", "emissions"), ("branch", "curtailment")}
 
 
-@group_of("eur_validator")
+@group_of("eur_validator", "map")
 def test_the_listed_statistics_are_the_solved_record_rule(record: Path) -> None:
     assert sorted(_listed(record)) == sorted(PAIRS)
     assert {t for t, _ in PAIRS} == {"bus", "branch"}
 
 
-@group_of("eur_validator")
+@group_of("eur_validator", "map")
 @pytest.mark.parametrize(
     ("target", "metric"), PAIRS, ids=[f"{t}-{m}" for t, m in PAIRS]
 )
@@ -216,7 +216,7 @@ def test_the_bus_side_has_no_transmission_carriers_and_the_branch_side_is_drawn(
     assert {"Line", "Link"} <= set(branch.component)
 
 
-@group_of("eur_validator")
+@group_of("eur_validator", "map")
 def test_a_static_statistic_is_one_row_and_no_steps(record: Path) -> None:
     body = network_source_values(
         record,
@@ -235,7 +235,7 @@ def test_a_static_statistic_is_one_row_and_no_steps(record: Path) -> None:
     assert body.signed is False
 
 
-@group_of("eur_validator")
+@group_of("eur_validator", "map")
 @pytest.mark.parametrize(
     ("target", "metric"), [("bus", "energy_balance"), ("branch", "transmission")]
 )
@@ -276,7 +276,7 @@ def test_stepped_statistics_equal_the_engine(
     assert body.members
 
 
-@group_of("eur_validator")
+@group_of("eur_validator", "map")
 @pytest.mark.parametrize(
     ("target", "metric"),
     [

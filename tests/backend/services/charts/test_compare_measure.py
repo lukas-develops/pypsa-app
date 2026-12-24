@@ -32,7 +32,7 @@ def first_member(stats_fixtures: FixtureStore, name: str) -> Member:
     return member
 
 
-@group_of("scenarios")
+@group_of("scenarios", "measure")
 def test_a_single_period_member_has_no_period(stats_fixtures: FixtureStore) -> None:
     f = stats_fixtures.get("scenarios")
     for asked in (None, 2030):
@@ -89,7 +89,7 @@ def test_pathway_horizons_rise_with_the_order(stats_fixtures: FixtureStore) -> N
     assert len(set(horizons)) == len(horizons)
 
 
-@group_of("scenarios")
+@group_of("scenarios", "measure")
 @pytest.mark.parametrize(
     ("horizons", "expected"),
     [
@@ -110,7 +110,7 @@ def test_ordinal_needs_strictly_rising_horizons(
     assert ordinal(members) is expected
 
 
-@group_of("scenarios")
+@group_of("scenarios", "measure")
 def test_storage_on_a_non_capacity_metric_is_refused(
     stats_fixtures: FixtureStore,
 ) -> None:
@@ -119,7 +119,7 @@ def test_storage_on_a_non_capacity_metric_is_refused(
         measure(member, "supply", storage=True)
 
 
-@group_of("scenarios")
+@group_of("scenarios", "measure")
 @pytest.mark.parametrize(
     ("cost_type", "time", "columns"),
     [

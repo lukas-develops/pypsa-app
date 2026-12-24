@@ -77,7 +77,7 @@ def test_the_indicator_table_is_fixed() -> None:
     }
 
 
-@group_of("scenarios")
+@group_of("scenarios", "scorecard")
 def test_scorecard_frame_and_encoding(
     stats_fixtures: FixtureStore, sweep_card: ChartPayload
 ) -> None:
@@ -109,7 +109,7 @@ def test_scorecard_frame_and_encoding(
     assert payload.reference == f.networks[0]
 
 
-@group_of("scenarios")
+@group_of("scenarios", "scorecard")
 def test_change_is_the_percent_against_the_reference(
     stats_fixtures: FixtureStore, sweep_card: ChartPayload
 ) -> None:
@@ -129,7 +129,7 @@ def test_change_is_the_percent_against_the_reference(
     )
 
 
-@group_of("scenarios")
+@group_of("scenarios", "scorecard")
 def test_an_indicator_measured_on_one_member_is_dropped(
     stats_fixtures: FixtureStore,
 ) -> None:
@@ -143,7 +143,7 @@ def test_an_indicator_measured_on_one_member_is_dropped(
     assert any("Hydrogen production dropped" in n for n in payload.notes)
 
 
-@group_of("scenarios")
+@group_of("scenarios", "scorecard")
 def test_no_indicator_left_is_refused(stats_fixtures: FixtureStore) -> None:
     """Every indicator measured on the first member only leaves none to draw."""
     f = stats_fixtures.get("scenarios")

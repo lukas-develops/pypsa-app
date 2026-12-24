@@ -254,7 +254,7 @@ def _period_window(
     }
 
 
-@group_of("multi_period")
+@group_of("multi_period", "steps")
 @pytest.mark.parametrize("step", [None, "snapshot"])
 @pytest.mark.parametrize("hours", [None, (1, 3)], ids=["whole-period", "two-hours"])
 def test_a_window_keeps_the_full_static_cost_of_the_periods_it_touches(
@@ -275,7 +275,7 @@ def test_a_window_keeps_the_full_static_cost_of_the_periods_it_touches(
     assert windowed.reindex(kept.index).to_numpy() == pytest.approx(kept.to_numpy())
 
 
-@group_of("multi_period")
+@group_of("multi_period", "steps")
 def test_multi_period_buckets_partition_per_period(
     stats_fixtures: FixtureStore,
 ) -> None:
@@ -308,7 +308,7 @@ def test_multi_period_buckets_partition_per_period(
         )
 
 
-@group_of("multi_period")
+@group_of("multi_period", "steps")
 def test_multi_period_static_cost_lands_in_each_periods_first_bucket(
     stats_fixtures: FixtureStore,
 ) -> None:

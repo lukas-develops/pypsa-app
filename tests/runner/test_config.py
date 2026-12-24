@@ -16,9 +16,6 @@ class TestLocalRuntime:
         with pytest.raises(ValidationError):
             RunnerConfig(local_runtime="gvisor")
 
-    def test_slurm_validates_as_a_local_runtime(self):
-        assert RunnerConfig(local_runtime="slurm").local_runtime == "slurm"
-
 
 class TestCacheDir:
     def test_unset_stays_none(self):

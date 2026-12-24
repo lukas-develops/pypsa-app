@@ -19,14 +19,17 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services.runs.compute import BackendBusyError
 from pypsa_app.backend.services.runs.status import (
     REASON_SUBMIT_FAILED,
+    REASON_WORKDIR_UNAVAILABLE,
 )
 from pypsa_app.worker.jobs import _stopping
 from pypsa_app.worker.jobs import run as run_job
+from pypsa_app.worker.jobs.run import _supervise
 from runner._models import JobStatusResponse
 from tests.support.fakes.compute import (
     FakeComputeBackend,
     install_fake_backend,
 )
+from tests.support.timing import fast_timing
 
 if TYPE_CHECKING:
     import uuid
@@ -36,7 +39,9 @@ if TYPE_CHECKING:
 
 from tests.worker.jobs.run.helpers import (
     RunWorld,
+    _backend,
     _execute,
+    _project,
     _queued_run,
 )
 
@@ -180,6 +185,23 @@ def _assert_untouched_after_worker_stopping(
     job = queue.open_job(db, "run", run.id)
     assert job is not None
     assert job.cancel_requested is False
+
+
+async def test_worker_stopping_during_the_busy_poll_leaves_the_row_and_job_untouched(
+    db: Session, monkeypatch: pytest.MonkeyPatch, run_world: RunWorld
+) -> None:
+    project, backend_row = run_world
+    run = _queued_run(db, project, backend_row)
+    fake = FakeComputeBackend([BackendBusyError("the exec host has no free slot")])
+    install_fake_backend(fake)
+
+    async def _stop(_seconds: float) -> None:
+        raise run_job.WorkerStopping
+
+    with pytest.raises(run_job.WorkerStopping):
+        await _execute(run, fast_timing(sleep=_stop))
+
+    _assert_untouched_after_worker_stopping(db, run, fake, RunStatus.QUEUED)
 
 
 async def test_worker_stopping_during_create_leaves_the_row_and_job_untouched(
@@ -326,4 +348,20 @@ async def test_a_fourth_transient_launch_failure_settles_failed_submit_failed(
     row = db.get(Run, run.id)
     assert row.status is RunStatus.FAILED
     assert row.status_reason == REASON_SUBMIT_FAILED
+    assert queue.open_job(db, "run", run.id) is None
+
+
+def test_a_workdir_that_cannot_be_restored_fails_the_run_at_entry(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    run = _queued_run(db, project, _backend(db))
+    monkeypatch.setattr(_supervise, "ensure_current", lambda *_a, **_k: 1 / 0)
+
+    assert run_job.entry(run.id) == 0
+
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.FAILED
+    assert row.status_reason == REASON_WORKDIR_UNAVAILABLE
     assert queue.open_job(db, "run", run.id) is None

@@ -14,6 +14,7 @@ from pypsa_app.backend.errors import (
     ConflictError,
     NotFoundError,
     UnavailableError,
+    UnprocessableError,
 )
 from pypsa_app.backend.models import (
     Project,
@@ -402,6 +403,28 @@ async def test_failed_job_row_carries_the_rule_log_tail_after_the_run(
     (job,) = job_rows(db, run.id)
     assert "== tail of logs/solve.log" in job.traceback
     assert job.error_message == "ValueError: infeasible\nError in rule solve:"
+
+
+async def test_an_env_that_does_not_install_fails_the_run_before_any_create(
+    db: Session, run_world: RunWorld
+) -> None:
+    class _NoEnv(FakeComputeBackend):
+        async def ensure_env(self, workdir: str) -> None:
+            msg = "pixi install failed"
+            raise UnprocessableError(msg)
+
+    project, backend_row = run_world
+    run = _queued_run(db, project, backend_row)
+    fake = _NoEnv()
+    install_fake_backend(fake)
+
+    with pytest.raises(UnprocessableError):
+        await _execute(run)
+
+    assert fake.created == []
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert (row.status, row.status_reason) == (RunStatus.FAILED, "pixi install failed")
 
 
 async def test_launch_refusal_detail_becomes_the_reason_without_a_retry(

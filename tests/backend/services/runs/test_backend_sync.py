@@ -252,6 +252,13 @@ def test_load_configured_backends_fails_on_an_explicit_missing_file(
         load_configured_backends(db)
 
 
+def test_load_configured_backends_fails_on_a_malformed_file(db: Session) -> None:
+    settings.backends_file_path.write_text("not-a-backends-document: true\n")
+
+    with pytest.raises(UnavailableError, match="backends"):
+        load_configured_backends(db)
+
+
 @pytest.mark.parametrize(
     ("overrides", "has_sentinel"),
     [

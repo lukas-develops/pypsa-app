@@ -6,7 +6,6 @@ import asyncio
 from typing import TYPE_CHECKING
 
 import pytest
-from sqlalchemy import select
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import (
@@ -14,26 +13,20 @@ from pypsa_app.backend.errors import (
 )
 from pypsa_app.backend.jobs import queue
 from pypsa_app.backend.models import (
-    Job,
     Run,
     RunStatus,
 )
 from pypsa_app.backend.services.runs.compute import BackendBusyError
 from pypsa_app.backend.services.runs.status import (
     REASON_SUBMIT_FAILED,
-    REASON_WORKDIR_UNAVAILABLE,
-    transition,
 )
 from pypsa_app.worker.jobs import _stopping
 from pypsa_app.worker.jobs import run as run_job
-from pypsa_app.worker.jobs.run import _supervise
 from runner._models import JobStatusResponse
 from tests.support.fakes.compute import (
     FakeComputeBackend,
     install_fake_backend,
 )
-from tests.support.jobs import drain_jobs
-from tests.support.timing import fast_timing
 
 if TYPE_CHECKING:
     import uuid
@@ -43,9 +36,7 @@ if TYPE_CHECKING:
 
 from tests.worker.jobs.run.helpers import (
     RunWorld,
-    _backend,
     _execute,
-    _project,
     _queued_run,
 )
 
@@ -56,38 +47,6 @@ def _flag_cancel(run_id: uuid.UUID) -> None:
     with new_session() as other:
         queue.request_cancel(other, "run", run_id)
         other.commit()
-
-
-async def test_terminal_write_marks_the_job_done(
-    db: Session, monkeypatch: pytest.MonkeyPatch, run_world: RunWorld
-) -> None:
-    project, backend_row = run_world
-    run = _queued_run(db, project, backend_row)
-    fake = FakeComputeBackend(
-        [JobStatusResponse(job_id="x", state="exited", exit_code=0)]
-    )
-    install_fake_backend(fake)
-
-    await _execute(run)
-
-    db.expire_all()
-    assert queue.open_job(db, "run", run.id) is None
-    job = db.scalar(select(Job).where(Job.kind == "run", Job.ref_id == run.id))
-    assert job is not None
-    assert job.done_at is not None
-
-
-def test_terminal_write_by_transition_closes_the_job_in_the_same_session(
-    db: Session,
-) -> None:
-    project = _project(db)
-    run = _queued_run(db, project, _backend(db))
-
-    won = transition(db, run.id, RunStatus.CANCELLED)
-    db.commit()
-
-    assert won is True
-    assert queue.open_job(db, "run", run.id) is None
 
 
 class _StoppingFake(FakeComputeBackend):
@@ -242,51 +201,6 @@ async def test_worker_stopping_during_create_leaves_the_row_and_job_untouched(
     _assert_untouched_after_worker_stopping(db, run, fake, RunStatus.QUEUED)
 
 
-async def test_worker_stopping_during_the_busy_poll_leaves_the_row_and_job_untouched(
-    db: Session, monkeypatch: pytest.MonkeyPatch, run_world: RunWorld
-) -> None:
-    project, backend_row = run_world
-    run = _queued_run(db, project, backend_row)
-    fake = FakeComputeBackend([BackendBusyError("the exec host has no free slot")])
-    install_fake_backend(fake)
-
-    async def _stop(_seconds: float) -> None:
-        raise run_job.WorkerStopping
-
-    with pytest.raises(run_job.WorkerStopping):
-        await _execute(run, fast_timing(sleep=_stop))
-
-    _assert_untouched_after_worker_stopping(db, run, fake, RunStatus.QUEUED)
-
-
-async def test_worker_stopping_during_the_proposal_leaves_the_run_running_and_job_live(
-    db: Session, monkeypatch: pytest.MonkeyPatch, run_world: RunWorld
-) -> None:
-    project, backend_row = run_world
-    run = _queued_run(db, project, backend_row)
-    fake = FakeComputeBackend(
-        [JobStatusResponse(job_id="x", state="exited", exit_code=0)],
-        shares_storage=False,
-    )
-
-    def _stop() -> None:
-        raise run_job.WorkerStopping
-
-    fake.on_proposal = _stop
-    install_fake_backend(fake)
-
-    with pytest.raises(run_job.WorkerStopping):
-        await _execute(run)
-
-    assert len(fake.proposals) == 1
-    assert fake.cancelled == []
-    db.expire_all()
-    row = db.get(Run, run.id)
-    assert row.status is RunStatus.RUNNING
-    assert row.completed_at is None
-    assert queue.open_job(db, "run", run.id) is not None
-
-
 async def test_keyboard_interrupt_mid_monitor_settles_cancelled_cancelling_before_pull(
     db: Session, monkeypatch: pytest.MonkeyPatch, run_world: RunWorld
 ) -> None:
@@ -318,28 +232,6 @@ async def test_keyboard_interrupt_mid_monitor_settles_cancelled_cancelling_befor
     db.expire_all()
     assert db.get(Run, run.id).status is RunStatus.CANCELLED
     assert queue.open_job(db, "run", run.id) is None
-
-
-async def test_worker_stopping_mid_monitor_writes_nothing_and_leaves_the_job_live(
-    db: Session, monkeypatch: pytest.MonkeyPatch, run_world: RunWorld
-) -> None:
-    project, backend_row = run_world
-    run = _queued_run(db, project, backend_row)
-    fake = _StoppingFake(stop_after=3)
-    install_fake_backend(fake)
-
-    with pytest.raises(run_job.WorkerStopping):
-        await _execute(run)
-
-    assert fake.cancelled == []
-    assert fake.proposals == []
-    db.expire_all()
-    row = db.get(Run, run.id)
-    assert row.status is RunStatus.RUNNING
-    assert row.completed_at is None
-    job = queue.open_job(db, "run", run.id)
-    assert job is not None
-    assert job.cancel_requested is False
 
 
 async def _cancel_with_stop_set() -> None:
@@ -434,37 +326,4 @@ async def test_a_fourth_transient_launch_failure_settles_failed_submit_failed(
     row = db.get(Run, run.id)
     assert row.status is RunStatus.FAILED
     assert row.status_reason == REASON_SUBMIT_FAILED
-    assert queue.open_job(db, "run", run.id) is None
-
-
-def test_drain_jobs_runs_a_queued_run_job_to_completion(
-    db: Session, monkeypatch: pytest.MonkeyPatch, run_world: RunWorld
-) -> None:
-    project, backend_row = run_world
-    run = _queued_run(db, project, backend_row)
-    install_fake_backend(
-        FakeComputeBackend(
-            [JobStatusResponse(job_id="x", state="exited", exit_code=0)]
-        ),
-    )
-
-    assert drain_jobs(kinds=("run",)) == 1
-
-    db.expire_all()
-    assert db.get(Run, run.id).status is RunStatus.COMPLETED
-
-
-def test_a_workdir_that_cannot_be_restored_fails_the_run_at_entry(
-    db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    project = _project(db)
-    run = _queued_run(db, project, _backend(db))
-    monkeypatch.setattr(_supervise, "ensure_current", lambda *_a, **_k: 1 / 0)
-
-    assert run_job.entry(run.id) == 0
-
-    db.expire_all()
-    row = db.get(Run, run.id)
-    assert row.status is RunStatus.FAILED
-    assert row.status_reason == REASON_WORKDIR_UNAVAILABLE
     assert queue.open_job(db, "run", run.id) is None

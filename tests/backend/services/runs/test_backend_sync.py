@@ -16,6 +16,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import ForbiddenError, UnavailableError
 from pypsa_app.backend.models import ComputeBackendRow, Run, RunStatus
 from pypsa_app.backend.services import runtime_settings
@@ -151,8 +152,8 @@ def test_sync_backends_reactivates_a_row_configured_again(db: Session) -> None:
 def test_sync_backends_commits(db: Session) -> None:
     sync_backends(db, [slurm_spec("cluster")])
 
-    with_fresh_read = db.scalars(select(ComputeBackendRow)).all()
-    assert [r.name for r in with_fresh_read] == ["cluster"]
+    with new_session() as fresh:
+        assert fresh.scalars(select(ComputeBackendRow.name)).all() == ["cluster"]
 
 
 def test_sync_backends_second_sync_of_local_spec_reuses_the_row(db: Session) -> None:
@@ -240,16 +241,6 @@ def test_load_configured_backends_retires_an_entry_removed_from_the_file(
     assert cluster.is_active is False
     with pytest.raises(UnavailableError, match="inactive"):
         resolve_backend(cluster)
-
-
-def test_load_configured_backends_has_no_sentinel_without_an_exec_runtime(
-    db: Session,
-) -> None:
-    settings_override(mode="server", runs={"exec_runtime": "disabled"})
-
-    rows = load_configured_backends(db)
-
-    assert rows == []
 
 
 def test_load_configured_backends_fails_on_an_explicit_missing_file(
@@ -370,8 +361,10 @@ def test_fail_orphaned_runs_fails_only_active_runs_on_an_inactive_local_row(
     finished = _local_run(db, retired, RunStatus.COMPLETED)
     elsewhere = _local_run(db, live, RunStatus.QUEUED)
 
-    fail_orphaned_runs(db)
+    outcome = fail_orphaned_runs(db)
 
+    # A worker can die after `create` and before it records RUNNING.
+    assert set(outcome.stop_ids) == {orphan.id, silent.id}
     db.expire_all()
     assert orphan.status is RunStatus.FAILED
     assert orphan.status_reason == REASON_LOCAL_BACKEND_OFF
@@ -394,18 +387,6 @@ def test_a_run_on_local_is_refused_and_the_default_is_the_file_backend_with_loca
     with pytest.raises(ForbiddenError, match="access to the requested backend"):
         select_backend(available, name=LOCAL_BACKEND_NAME)
     assert select_backend(available).name == "cluster"
-
-
-def test_fail_orphaned_runs_stops_a_queued_run_whose_job_may_exist(
-    db: Session,
-) -> None:
-    """A worker can die after `create` and before it records RUNNING."""
-    retired = add_backend(db, LOCAL_BACKEND_NAME, is_active=False)
-    queued = _local_run(db, retired, RunStatus.QUEUED)
-
-    outcome = fail_orphaned_runs(db)
-
-    assert queued.id in outcome.stop_ids
 
 
 def test_fail_orphaned_runs_leaves_a_run_on_an_inactive_slurm_row(

@@ -86,15 +86,16 @@ afterEach(() => {
 })
 
 describe("WorkdirTree", () => {
-  it("renders the root with directories collapsed and no child requests", async () => {
+  it("renders the root with sizes, directories collapsed and no child requests", async () => {
     routeDirs({
-      "": [dir("results"), file("config.yaml", 100)],
+      "": [dir("results"), file("config.yaml", 4096)],
       results: [file("results/base.nc", 2048)],
     })
     mount()
 
     expect(await screen.findByText("results")).toBeInTheDocument()
-    expect(screen.getByText("config.yaml")).toBeInTheDocument()
+    expect(within(screen.getByTitle("config.yaml")).getByText("4.0 KB")).toBeInTheDocument()
+    expect(screen.queryByRole("progressbar")).toBeNull()
     expect(screen.queryByText("base.nc")).not.toBeInTheDocument()
     expect(dirRequests("results")).toHaveLength(0)
   })
@@ -143,15 +144,6 @@ describe("WorkdirTree", () => {
     await vi.advanceTimersByTimeAsync(5000)
     expect(dirRequests("").length).toBeGreaterThan(rootBefore)
     expect(dirRequests("results")).toHaveLength(resultsBefore)
-  })
-
-  it("renders a lazily linked file as an ordinary file, with no fill bar", async () => {
-    routeDirs({ "": [file("base.nc", 4096), file("config.yaml", 100)] })
-    mount()
-
-    const row = await screen.findByTitle("base.nc")
-    expect(within(row).getByText("4.0 KB")).toBeInTheDocument()
-    expect(screen.queryByRole("progressbar")).toBeNull()
   })
 
   it("polls a non-live listing never", async () => {

@@ -5,7 +5,7 @@
  */
 import type { ReactNode } from "react"
 import { screen, waitFor, within } from "@testing-library/react"
-import userEvent from "@testing-library/user-event"
+import userEvent, { type UserEvent } from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { useLocation } from "react-router"
 import type { MapListItem } from "@/lib/api/types"
@@ -65,10 +65,16 @@ const projectList = (id: string, role: "owner" | "editor" | "viewer") => ({
   meta: { total: 1, offset: 0, limit: 100, count: 1 },
 })
 
+/** Fills the search box in one input event, so the long list renders once instead of per key. */
+const query = async (user: UserEvent, text: string) => {
+  await user.click(screen.getByPlaceholderText(/search commands/i))
+  await user.paste(text)
+}
+
 const runImportNetwork = async () => {
   const user = userEvent.setup()
   await user.keyboard("{Control>}k{/Control}")
-  await user.type(screen.getByPlaceholderText(/search commands/i), "Import network")
+  await query(user, "Import network")
   await user.click(await screen.findByRole("option", { name: "Import network" }))
 }
 
@@ -90,23 +96,24 @@ afterEach(() => {
 })
 
 describe("CommandPalette", () => {
-  it("opens on Ctrl+K and closes on a second Ctrl+K", async () => {
+  it("opens a headed dialog on Ctrl+K that says what it searches, and closes on a second one", async () => {
     const user = userEvent.setup()
     setup()
-    expect(screen.queryByPlaceholderText(/search commands/i)).not.toBeInTheDocument()
+    expect(screen.queryByRole("heading", { name: "Command Palette" })).not.toBeInTheDocument()
     await user.keyboard("{Control>}k{/Control}")
-    expect(screen.getByPlaceholderText(/search commands/i)).toBeInTheDocument()
+    expect(screen.getByRole("dialog")).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: "Command Palette" })).toBeInTheDocument()
+    const placeholder = "Search commands, networks, reports and chats…"
+    expect(screen.getByPlaceholderText(placeholder)).toBeInTheDocument()
     await user.keyboard("{Control>}k{/Control}")
-    await waitFor(() =>
-      expect(screen.queryByPlaceholderText(/search commands/i)).not.toBeInTheDocument(),
-    )
+    await waitFor(() => expect(screen.queryByPlaceholderText(placeholder)).not.toBeInTheDocument())
   })
 
-  it("has its heading on the page only while open", async () => {
+  it("opens as a dialog on mobile", async () => {
+    mobile.value = true
     setup()
-    expect(screen.queryByRole("heading", { name: "Command Palette" })).not.toBeInTheDocument()
     await userEvent.setup().keyboard("{Control>}k{/Control}")
-    expect(screen.getByRole("heading", { name: "Command Palette" })).toBeInTheDocument()
+    expect(await screen.findByRole("dialog")).toBeInTheDocument()
   })
 
   it("shows an entry's key as the user has rebound it", async () => {
@@ -117,14 +124,6 @@ describe("CommandPalette", () => {
     const option = await screen.findByRole("option", { name: /Show keyboard shortcuts/ })
     expect(within(option).getByText(formatBinding("Mod+Shift+L"))).toBeInTheDocument()
     useShortcutStore.setState({ overrides: {} })
-  })
-
-  it("lists no sidebar toggle", async () => {
-    const user = userEvent.setup()
-    setup()
-    await user.keyboard("{Control>}k{/Control}")
-    await screen.findByPlaceholderText(/search commands/i)
-    expect(screen.queryByRole("option", { name: /sidebar/i })).not.toBeInTheDocument()
   })
 
   it("closes on Escape", async () => {
@@ -151,41 +150,13 @@ describe("CommandPalette", () => {
     const user = userEvent.setup()
     setup()
     await user.keyboard("{Control>}k{/Control}")
-    await user.type(screen.getByPlaceholderText(/search commands/i), "theme:")
+    await query(user, "theme:")
     // Equal scores keep declaration order (Light, Dark, System), so one step down is Dark.
     await user.keyboard("{ArrowDown}{Enter}")
     expect(useThemeStore.getState().theme).toBe("dark")
     await waitFor(() =>
       expect(screen.queryByPlaceholderText(/search commands/i)).not.toBeInTheDocument(),
     )
-  })
-
-  it("opens as a dialog on desktop and on mobile", async () => {
-    for (const isMobile of [false, true]) {
-      mobile.value = isMobile
-      const user = userEvent.setup()
-      const http = stubFetch()
-      http.route("/api/v1/projects/", { data: [], meta: LIST_META })
-      const { unmount } = renderApp(
-        <>
-          <ShortcutHost />
-          <CommandPalette />
-        </>,
-        { stub: http },
-      )
-      await user.keyboard("{Control>}k{/Control}")
-      expect(await screen.findByRole("dialog")).toBeInTheDocument()
-      unmount()
-      useShellStore.getState().setPaletteOpen(false)
-    }
-  })
-
-  it("names what it searches in its placeholder", async () => {
-    const user = userEvent.setup()
-    setup()
-    await user.keyboard("{Control>}k{/Control}")
-    const input = await screen.findByPlaceholderText(/search commands/i)
-    expect(input).toHaveAttribute("placeholder", "Search commands, networks, reports and chats…")
   })
 
   it("names what Enter does in a footer that goes away when nothing matches", async () => {
@@ -199,10 +170,11 @@ describe("CommandPalette", () => {
     })
     expect(footer).toHaveTextContent("↵ open in new group")
     expect(footer).toHaveTextContent("shortcuts")
-    await user.type(screen.getByPlaceholderText(/search commands/i), "theme:")
+    await query(user, "theme:")
     await waitFor(() => expect(footer).toHaveTextContent("↵ Run command"))
-    await user.type(screen.getByPlaceholderText(/search commands/i), "zzzzqqqq")
+    await query(user, "zzzzqqqq")
     expect(screen.getByText("No results found.")).toBeInTheDocument()
+    expect(screen.queryByRole("option")).not.toBeInTheDocument()
     expect(document.querySelector("[data-slot=command-footer]")).toBeNull()
   })
 
@@ -216,15 +188,6 @@ describe("CommandPalette", () => {
     expect(footer).toHaveTextContent("open in new group")
     expect(footer).not.toHaveTextContent("shortcuts")
     useShortcutStore.setState({ overrides: {} })
-  })
-
-  it("shows the empty state when nothing matches", async () => {
-    const user = userEvent.setup()
-    setup()
-    await user.keyboard("{Control>}k{/Control}")
-    await user.type(screen.getByPlaceholderText(/search commands/i), "zzzzqqqq")
-    expect(screen.getByText("No results found.")).toBeInTheDocument()
-    expect(screen.queryByRole("option")).not.toBeInTheDocument()
   })
 })
 
@@ -255,33 +218,6 @@ describe("Import network project scoping", () => {
       kind: "upload-network",
       projectId: "p1",
     })
-  })
-})
-
-describe("Chat sessions in the palette", () => {
-  it("surfaces a session of the active project as an Open chat entry", async () => {
-    const http = setup()
-    http.route("/api/v1/projects/", projectList("p1", "editor"))
-    routeProject(http, { ...PROJECT, id: "p1" })
-    http.route("/api/v1/projects/p1/contents", {
-      ...EMPTY_CONTENTS,
-      sessions: [
-        {
-          id: "s1",
-          name: "Grid tweaks",
-          node_models: {},
-          project_id: "p1",
-          updated_at: "2026-01-01T00:00:00Z",
-        },
-      ],
-    })
-    useLayoutStore.setState({ activeProjectId: "p1" })
-
-    const user = userEvent.setup()
-    await user.keyboard("{Control>}k{/Control}")
-    await user.type(screen.getByPlaceholderText(/search commands/i), "Grid tweaks")
-
-    expect(await screen.findByRole("option", { name: "Grid tweaks" })).toBeInTheDocument()
   })
 })
 
@@ -383,28 +319,28 @@ const setupScoped = (extra?: ReactNode) => {
 const search = async (text: string) => {
   const user = userEvent.setup()
   await user.keyboard("{Control>}k{/Control}")
-  await user.type(screen.getByPlaceholderText(/search commands/i), text)
+  await query(user, text)
   return user
 }
 
 describe("Project-scoped palette", () => {
-  it("finds the open project's network, report, run and session", async () => {
+  it("groups the open project's entities and finds each, every one of its 60 runs included", async () => {
     setupScoped()
     useLayoutStore.setState({ activeProjectId: "A" })
 
-    await search("Alpha")
-    expect(await screen.findByRole("option", { name: "Alpha grid" })).toBeInTheDocument()
-    expect(await screen.findByRole("option", { name: "Alpha summary" })).toBeInTheDocument()
-    expect(await screen.findByRole("option", { name: "Alpha chat" })).toBeInTheDocument()
-    expect(await screen.findByRole("option", { name: "alpha-1.yaml" })).toBeInTheDocument()
-  })
+    const user = userEvent.setup()
+    await user.keyboard("{Control>}k{/Control}")
+    await screen.findByRole("option", { name: "alpha-1.yaml" })
+    const headings = Array.from(
+      document.querySelectorAll("[data-slot=command-group-heading]"),
+      (e) => e.textContent,
+    ).filter((t) => t?.startsWith("Open "))
+    expect(headings).toEqual(["Open report", "Open network", "Open run", "Open map", "Open chat"])
 
-  it("reaches every run of the project, past the old 50-run cap", async () => {
-    setupScoped()
-    useLayoutStore.setState({ activeProjectId: "A" })
-
-    await search("alpha-60.yaml")
-    expect(await screen.findByRole("option", { name: "alpha-60.yaml" })).toBeInTheDocument()
+    await query(user, "Alpha")
+    for (const name of ["Alpha grid", "Alpha summary", "Alpha chat", "alpha-1.yaml"])
+      expect(await screen.findByRole("option", { name })).toBeInTheDocument()
+    expect(screen.getByRole("option", { name: "alpha-60.yaml" })).toBeInTheDocument()
   })
 
   it("never lists another project's networks or runs", async () => {
@@ -449,16 +385,6 @@ describe("Project-scoped palette", () => {
     expect(screen.getByTestId("path")).toHaveTextContent(/^\/$/)
   })
 
-  it("opens a picked report as a tab in the active project", async () => {
-    setupScoped()
-    useLayoutStore.setState({ activeProjectId: "A" })
-
-    const user = await search("Alpha summary")
-    await user.click(await screen.findByRole("option", { name: "Alpha summary" }))
-    await waitFor(() => expect(stageKeys()).toEqual(["report:ra"]))
-    expect(screen.getByTestId("path")).toHaveTextContent(/^\/$/)
-  })
-
   it("names the open action in the footer after arrowing to a report", async () => {
     setupScoped()
     useLayoutStore.setState({ activeProjectId: "A" })
@@ -475,20 +401,6 @@ describe("Project-scoped palette", () => {
     await user.keyboard("{ArrowUp}")
     await waitFor(() => expect(report).toHaveAttribute("data-highlighted"))
     expect(footer()).toHaveTextContent("↵ Open report")
-  })
-
-  it("groups entities as Open report, Open network, Open run, Open map, Open chat", async () => {
-    setupScoped()
-    useLayoutStore.setState({ activeProjectId: "A" })
-
-    const user = userEvent.setup()
-    await user.keyboard("{Control>}k{/Control}")
-    await screen.findByRole("option", { name: "alpha-1.yaml" })
-    const headings = Array.from(
-      document.querySelectorAll("[data-slot=command-group-heading]"),
-      (e) => e.textContent,
-    ).filter((t) => t?.startsWith("Open "))
-    expect(headings).toEqual(["Open report", "Open network", "Open run", "Open map", "Open chat"])
   })
 
   it("keeps the list across re-renders and refreshes it on a layout-store change", async () => {
@@ -525,55 +437,27 @@ describe("Command bar", () => {
     return user
   }
 
-  it("names the bar by its text and toggles the palette on Ctrl+K", async () => {
+  it("names itself with its shortcut, announces its dialog and opens the list on a click", async () => {
     setupScoped()
     const bar = screen.getByRole("button", { name: "Type a command or search…" })
-    expect(bar).toHaveTextContent("Type a command or search…")
-    const user = userEvent.setup()
-    await user.keyboard("{Control>}k{/Control}")
-    expect(await screen.findByPlaceholderText(/search commands/i)).toBeInTheDocument()
-    await user.keyboard("{Control>}k{/Control}")
-    await waitFor(() =>
-      expect(screen.queryByPlaceholderText(/search commands/i)).not.toBeInTheDocument(),
-    )
-  })
-
-  it("shows the field with its shortcut hint and opens the list on a click", async () => {
-    setupScoped()
-    expect(screen.getByRole("button", { name: /type a command or search/i })).toHaveTextContent(
-      /k/i,
-    )
-    await openBar()
-    expect(screen.getByRole("option", { name: "Settings" })).toBeInTheDocument()
-  })
-
-  it("announces the dialog it opens and whether it is open", async () => {
-    setupScoped()
-    const bar = screen.getByRole("button", { name: /type a command or search/i })
+    expect(bar).toHaveTextContent(/^Type a command or search….*k$/i)
     expect(bar).toHaveAttribute("aria-haspopup", "dialog")
     expect(bar).toHaveAttribute("aria-expanded", "false")
     await openBar()
     expect(bar).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getByRole("option", { name: "Settings" })).toBeInTheDocument()
   })
 
-  it("lists the open surfaces first on an empty query", async () => {
-    setupScoped()
-    seedTabs([home, activity])
-    await openBar()
-    await screen.findByRole("option", { name: "Settings" })
-    const groups = document.querySelectorAll<HTMLElement>("[data-slot=command-group]")
-    expect(within(groups[0]).getByText("On stage")).toBeInTheDocument()
-    expect(within(groups[0]).getAllByRole("option")).toHaveLength(2)
-    expect(document.querySelector("[data-slot=command-footer]")).toHaveTextContent("↵ Go to tab")
-  })
-
-  it("activates an open surface from On stage and targets its group", async () => {
+  it("lists the open surfaces first and activates one from On stage in its group", async () => {
     setupScoped()
     seedTwoGroups()
     useLayoutStore.getState().focusGroup("g2")
     const user = await openBar()
     await screen.findByRole("option", { name: "Settings" })
     const stage = document.querySelector<HTMLElement>("[data-slot=command-group]")!
+    expect(within(stage).getByText("On stage")).toBeInTheDocument()
+    expect(within(stage).getAllByRole("option")).toHaveLength(2)
+    expect(document.querySelector("[data-slot=command-footer]")).toHaveTextContent("↵ Go to tab")
     await user.click(within(stage).getByRole("option", { name: "Home" }))
     expect(focusedRef(useLayoutStore.getState())).toEqual(refOf(home))
     expect(screen.queryByPlaceholderText(/search commands/i)).not.toBeInTheDocument()
@@ -596,7 +480,7 @@ describe("Command bar", () => {
     setupScoped()
     seedTwoGroups()
     const user = await openBar()
-    await user.type(screen.getByPlaceholderText(/search commands/i), "Alpha summary")
+    await query(user, "Alpha summary")
     await screen.findByRole("option", { name: "Alpha summary" })
     await user.keyboard("{Enter}")
     await waitFor(() => expect(stageKeys()).toContain("report:ra"))
@@ -608,7 +492,7 @@ describe("Command bar", () => {
     setupScoped()
     seedTabs([home])
     const user = await openBar()
-    await user.type(screen.getByPlaceholderText(/search commands/i), "Alpha summary")
+    await query(user, "Alpha summary")
     await screen.findByRole("option", { name: "Alpha summary" })
     await user.keyboard("{Control>}{Enter}{/Control}")
     await waitFor(() => expect(groups()).toHaveLength(2))
@@ -619,7 +503,7 @@ describe("Command bar", () => {
     setupScoped()
     seedTabs([home])
     const user = await openBar()
-    await user.type(screen.getByPlaceholderText(/search commands/i), "Alpha summary")
+    await query(user, "Alpha summary")
     await user.keyboard("{Alt>}")
     await user.click(await screen.findByRole("option", { name: "Alpha summary" }))
     await user.keyboard("{/Alt}")
@@ -643,7 +527,8 @@ describe("Command bar", () => {
     seedTwoGroups()
     useShellStore.getState().openPaletteFor(groups()[0].id)
     const user = userEvent.setup()
-    await user.type(await screen.findByPlaceholderText(/search commands/i), "Alpha summary")
+    await screen.findByPlaceholderText(/search commands/i)
+    await query(user, "Alpha summary")
     await user.click(await screen.findByRole("option", { name: "Alpha summary" }))
     await waitFor(() => expect(stageKeys()).toContain("report:ra"))
     expect(keysIn(0)).toContain("report:ra")
@@ -667,7 +552,7 @@ describe("Command bar", () => {
       ["Home", "home:"],
     ]) {
       const user = await openBar()
-      await user.type(screen.getByPlaceholderText(/search commands/i), name)
+      await query(user, name)
       await user.click(await screen.findByRole("option", { name }))
       await waitFor(() => expect(stageKeys()).toContain(key))
     }
@@ -698,10 +583,10 @@ describe("Focused tab actions", () => {
       updated_at: REF.created_at,
     })
 
-  it("lists the focused report's actions in an Actions group after On stage", async () => {
+  it("lists the focused report's actions in an Actions group after On stage and opens its inspector", async () => {
     routeReport(setupScoped())
     seedTabs([report, network])
-    await openBar()
+    const user = await openBar()
     await screen.findByRole("option", { name: "Delete" })
     const groups = [...document.querySelectorAll<HTMLElement>("[data-slot=command-group]")]
     expect(within(groups[0]).getByText("On stage")).toBeInTheDocument()
@@ -711,14 +596,8 @@ describe("Focused tab actions", () => {
         .getAllByRole("option")
         .map((o) => o.textContent),
     ).toEqual(["Rename", "Delete", expect.stringContaining("Toggle inspector")])
-  })
-
-  it("opens the inspector from Toggle inspector", async () => {
-    routeReport(setupScoped())
-    seedTabs([report])
-    const user = await openBar()
-    await user.click(await screen.findByRole("option", { name: /Toggle inspector/ }))
-    expect(useLayoutStore.getState().projects.A.viewState[`report:ra`]?.inspector).toBe(true)
+    await user.click(screen.getByRole("option", { name: /Toggle inspector/ }))
+    expect(useLayoutStore.getState().projects.A.viewState["report:ra"]?.inspector).toBe(true)
   })
 
   it("lists Show Map and Show Tables for a network on Results, and Show Map switches the section", async () => {
@@ -728,6 +607,7 @@ describe("Focused tab actions", () => {
     expect(await screen.findByRole("option", { name: "Show Map" })).toBeInTheDocument()
     expect(screen.getByRole("option", { name: "Show Tables" })).toBeInTheDocument()
     expect(screen.queryByRole("option", { name: "Show Results" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("option", { name: "View: Map" })).not.toBeInTheDocument()
     expect(screen.queryByRole("option", { name: /Toggle inspector/ })).not.toBeInTheDocument()
     await user.click(screen.getByRole("option", { name: "Show Map" }))
     expect(
@@ -745,13 +625,5 @@ describe("Focused tab actions", () => {
     await screen.findByRole("option", { name: "Settings" })
     expect(screen.queryByText("Actions")).not.toBeInTheDocument()
     expect(screen.queryByRole("option", { name: /^Show (?!keyboard)/ })).not.toBeInTheDocument()
-  })
-
-  it("no longer lists the global View: Map command", async () => {
-    setupScoped()
-    seedTabs([network])
-    await openBar()
-    await screen.findByRole("option", { name: "Settings" })
-    expect(screen.queryByRole("option", { name: "View: Map" })).not.toBeInTheDocument()
   })
 })

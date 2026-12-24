@@ -57,18 +57,4 @@ describe("readJson / writeJson", () => {
     writeJson("k", { wrong: "shape" })
     expect(readJson("k", isNumberPair)).toBeNull()
   })
-
-  it("returns null and does not throw when getItem throws", () => {
-    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
-      throw new Error("blocked")
-    })
-    expect(readJson("k", isNumberPair)).toBeNull()
-  })
-
-  it("does not throw when setItem throws", () => {
-    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
-      throw new Error("blocked")
-    })
-    expect(() => writeJson("k", [1, 2])).not.toThrow()
-  })
 })

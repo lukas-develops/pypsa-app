@@ -13,69 +13,50 @@ import {
 } from "@/test/query-harness"
 import { useAdminDeleteSession, useDisableUser, useEnableUser, useSetUserRole } from "./admin"
 
-const keys = (invalidated: unknown[][]) => invalidated.map((k) => JSON.stringify(k))
+describe("admin writes", () => {
+  const cases = [
+    {
+      name: "useSetUserRole",
+      hook: useSetUserRole,
+      vars: { userId: "u1", role: "admin" },
+      request: { method: "PATCH", path: "/api/v1/admin/users/u1/role", body: { role: "admin" } },
+      reply: ME as unknown,
+      refreshes: ["admin", "users"],
+    },
+    {
+      name: "useDisableUser",
+      hook: useDisableUser,
+      vars: "u1",
+      request: { method: "POST", path: "/api/v1/admin/users/u1/disable" },
+      reply: null,
+      refreshes: ["admin", "users"],
+    },
+    {
+      name: "useEnableUser",
+      hook: useEnableUser,
+      vars: "u1",
+      request: { method: "POST", path: "/api/v1/admin/users/u1/enable" },
+      reply: null,
+      refreshes: ["admin", "users"],
+    },
+    {
+      name: "useAdminDeleteSession",
+      hook: useAdminDeleteSession,
+      vars: "s1",
+      request: { method: "DELETE", path: "/api/v1/admin/sessions/s1" },
+      reply: null,
+      refreshes: ["admin", "sessions"],
+    },
+  ]
 
-describe("useSetUserRole", () => {
-  it("PATCHes the role endpoint and refreshes the user list", async () => {
+  it.each(cases)("$name calls its endpoint and refreshes its list", async (c) => {
     const http = stubFetch()
-    http.route("/api/v1/admin/users/u1/role", ME)
-    const { result, client } = renderAppHook(() => useSetUserRole(), { stub: http })
+    http.route(c.request.path, c.reply, c.reply ? 200 : 204)
+    const { result, client } = renderAppHook(c.hook as typeof useEnableUser, { stub: http })
     const invalidated = recordInvalidations(client)
-    result.current.mutate({ userId: "u1", role: "admin" })
+    result.current.mutate(c.vars as string)
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
-    expect(apiRequests(http).at(-1)).toMatchObject({
-      method: "PATCH",
-      path: "/api/v1/admin/users/u1/role",
-      body: { role: "admin" },
-    })
-    expect(keys(invalidated)).toEqual([`["admin","users"]`])
-  })
-})
-
-describe("useDisableUser", () => {
-  it("POSTs the disable endpoint and refreshes the user list", async () => {
-    const http = stubFetch()
-    http.route("/api/v1/admin/users/u1/disable", null, 204)
-    const { result, client } = renderAppHook(() => useDisableUser(), { stub: http })
-    const invalidated = recordInvalidations(client)
-    result.current.mutate("u1")
-    await waitFor(() => expect(result.current.isSuccess).toBe(true))
-    expect(apiRequests(http).at(-1)).toMatchObject({
-      method: "POST",
-      path: "/api/v1/admin/users/u1/disable",
-    })
-    expect(keys(invalidated)).toEqual([`["admin","users"]`])
-  })
-})
-
-describe("useEnableUser", () => {
-  it("POSTs the enable endpoint and refreshes the user list", async () => {
-    const http = stubFetch()
-    http.route("/api/v1/admin/users/u1/enable", null, 204)
-    const { result, client } = renderAppHook(() => useEnableUser(), { stub: http })
-    const invalidated = recordInvalidations(client)
-    result.current.mutate("u1")
-    await waitFor(() => expect(result.current.isSuccess).toBe(true))
-    expect(apiRequests(http).at(-1)).toMatchObject({
-      method: "POST",
-      path: "/api/v1/admin/users/u1/enable",
-    })
-    expect(keys(invalidated)).toEqual([`["admin","users"]`])
-  })
-})
-
-describe("useAdminDeleteSession", () => {
-  it("DELETEs the session and refreshes the sessions list", async () => {
-    const http = stubFetch()
-    http.route("/api/v1/admin/sessions/s1", null, 204)
-    const { result, client } = renderAppHook(() => useAdminDeleteSession(), { stub: http })
-    const invalidated = recordInvalidations(client)
-    result.current.mutate("s1")
-    await waitFor(() => expect(result.current.isSuccess).toBe(true))
-    expect(apiRequests(http).at(-1)).toMatchObject({
-      method: "DELETE",
-      path: "/api/v1/admin/sessions/s1",
-    })
-    expect(keys(invalidated)).toEqual([`["admin","sessions"]`])
+    expect(apiRequests(http).at(-1)).toMatchObject(c.request)
+    expect(invalidated).toEqual([c.refreshes])
   })
 })

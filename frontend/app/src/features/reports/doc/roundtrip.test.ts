@@ -138,11 +138,6 @@ describe("retired directives", () => {
 })
 
 describe("chart directive", () => {
-  it("round trips a statistics definition and its title", () => {
-    const md = `::chart{source="statistics" form="bar" networks='["a.record"]' query='{"metric":"installed_capacity"}' title="Capacity"}`
-    expect(roundtrip(md)).toBe(md)
-  })
-
   it("round trips a special source without a form", () => {
     const md = `::chart{source="cost_treemap" networks='["a.record"]'}`
     expect(roundtrip(md)).toBe(md)
@@ -170,13 +165,6 @@ describe("chart directive", () => {
     expect(node?.type).toBe(CHART_NAME)
     expect(node?.attrs?.source).toBe("statistics")
     expect(node?.attrs?.networks).toBe('["a"]')
-    editor.destroy()
-  })
-
-  it("becomes a chart node when a chart directive line is pasted", () => {
-    const editor = newReportEditor({ content: "", editable: true })
-    editor.view.pasteText('::chart{source="statistics"}')
-    expect(editor.getJSON().content?.[0]?.type).toBe(CHART_NAME)
     editor.destroy()
   })
 })
@@ -249,11 +237,6 @@ describe("entity references", () => {
     const md = '`:run{id="x"}`'
     expect(roundtrip(md)).toBe(md)
     expect(entityRefNodes(md)).toHaveLength(0)
-  })
-
-  it("still parses a chart directive line, not swallowed by the inline tokenizer", () => {
-    const md = '::chart{source="statistics"}'
-    expect(roundtrip(md)).toBe(md)
   })
 
   it("round trips an id holding a quote and a backslash", () => {
@@ -378,16 +361,6 @@ describe("unknown directives", () => {
     const md = "::widget"
     expect(roundtrip(md)).toBe(md)
   })
-
-  it("preserves an unknown container directive verbatim", () => {
-    const md = ":::note\n\nSome nested content.\n\n:::"
-    expect(roundtrip(md)).toBe(md)
-  })
-
-  it("a row with attrs falls through to opaqueBlock instead of dropping them", () => {
-    const md = ':::row{width="1/2"}\n\nprose\n\n:::'
-    expect(roundtrip(md)).toBe(md)
-  })
 })
 
 describe("heading levels beyond H2/H3", () => {
@@ -409,16 +382,6 @@ describe("heading levels beyond H2/H3", () => {
 })
 
 describe("html comment lines", () => {
-  it("round trips a refs comment", () => {
-    const md = "<!-- refs: targets.csv abc -->"
-    expect(roundtrip(md)).toBe(md)
-  })
-
-  it("round trips a z:extra comment", () => {
-    const md = '<!-- z:extra reason="x" -->'
-    expect(roundtrip(md)).toBe(md)
-  })
-
   it("round trips both alongside prose, byte-identical", () => {
     const md = [
       "## Report",

@@ -42,12 +42,6 @@ describe("TitleBar on a project page", () => {
     expect(screen.queryByRole("button", { name: "On stage" })).not.toBeInTheDocument()
   })
 
-  it("shows On stage below md only", async () => {
-    mobile = true
-    renderBar(`/projects/${P}`)
-    expect(await screen.findByRole("button", { name: "On stage" })).toBeInTheDocument()
-  })
-
   it("names the URL's project before the workspace makes it active", async () => {
     useLayoutStore.setState({ activeProjectId: null })
     renderBar(`/projects/${P}`)
@@ -57,45 +51,23 @@ describe("TitleBar on a project page", () => {
     expect(await screen.findByRole("button", { name: /project settings/i })).toBeInTheDocument()
   })
 
-  it("hides undo and redo on a fresh history", async () => {
+  it("shows undo and redo from the first layout change, each enabled while it has a step", async () => {
     renderBar(`/projects/${P}`)
     await screen.findByRole("button", { name: "Switch project" })
     expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Redo" })).not.toBeInTheDocument()
-  })
 
-  it("hides undo and redo on a fresh history on a phone", async () => {
-    mobile = true
-    renderBar(`/projects/${P}`)
-    expect(await screen.findByRole("button", { name: "On stage" })).toBeInTheDocument()
-    expect(await screen.findByRole("button", { name: "Account" })).toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Redo" })).not.toBeInTheDocument()
-  })
-
-  it("shows both after one layout change", async () => {
-    renderBar(`/projects/${P}`)
-    await screen.findByRole("button", { name: "Switch project" })
     act(() => useLayoutStore.getState().open(home))
     expect(await screen.findByRole("button", { name: "Undo" })).toBeEnabled()
     expect(screen.getByRole("button", { name: "Redo" })).toBeDisabled()
-  })
 
-  it("keeps both after a full undo, undo dimmed", async () => {
-    useLayoutStore.getState().open(home)
-    renderBar(`/projects/${P}`)
-    await userEvent.click(await screen.findByRole("button", { name: "Undo" }))
-    expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled()
-    expect(screen.getByRole("button", { name: "Redo" })).toBeEnabled()
-  })
-
-  it("leaves both enabled after a partial undo", async () => {
-    const store = useLayoutStore.getState()
-    store.open(home)
-    store.open(library)
-    renderBar(`/projects/${P}`)
-    await userEvent.click(await screen.findByRole("button", { name: "Undo" }))
+    act(() => useLayoutStore.getState().open(library))
+    await userEvent.click(screen.getByRole("button", { name: "Undo" }))
     expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled()
+    expect(screen.getByRole("button", { name: "Redo" })).toBeEnabled()
+
+    await userEvent.click(screen.getByRole("button", { name: "Undo" }))
+    expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled()
     expect(screen.getByRole("button", { name: "Redo" })).toBeEnabled()
   })
 
@@ -143,9 +115,12 @@ describe("TitleBar chrome", () => {
     expect(await screen.findByRole("button", { name: "Account" })).toBeInTheDocument()
   })
 
-  it("keeps the logo and the account menu on a phone, with no menu button", async () => {
+  it("keeps the logo, On stage and the account menu on a phone, with no menu button and no undo", async () => {
     mobile = true
     renderBar(`/projects/${P}`)
+    expect(await screen.findByRole("button", { name: "On stage" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Redo" })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Menu" })).not.toBeInTheDocument()
     expect(screen.getByRole("link", { name: "PyPSA - all projects" })).toBeInTheDocument()
     expect(await screen.findByRole("button", { name: "Account" })).toBeInTheDocument()

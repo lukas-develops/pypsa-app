@@ -53,13 +53,6 @@ def as_plain_user(app: FastAPI) -> None:
     authenticate_as(app, user)
 
 
-BACKEND_ROUTES = [
-    ("GET", "/admin/backends"),
-    ("GET", "/admin/backends/{bid}"),
-    ("PUT", "/admin/backends/{bid}/allowlist"),
-]
-
-
 def test_an_admin_gets_404_for_an_invented_user_or_backend_id(app: FastAPI) -> None:
     with new_session() as db:
         admin = User(
@@ -73,22 +66,6 @@ def test_an_admin_gets_404_for_an_invented_user_or_backend_id(app: FastAPI) -> N
 
     assert client.get(f"/admin/users/{uuid.uuid4()}").status_code == 404
     assert client.get(f"/admin/backends/{uuid.uuid4()}").status_code == 404
-
-
-NON_ADMIN_ROUTES = [
-    ("GET", "/admin/backends", None),
-    ("GET", "/admin/backends/{other}", None),
-    ("PUT", "/admin/backends/{other}/allowlist", {"user_id": "{uid}"}),
-    ("GET", "/admin/users", None),
-    ("GET", "/admin/users/{uid}/wallet", None),
-    ("PATCH", "/admin/users/{uid}/wallet", {"hard_limit": False}),
-    ("POST", "/admin/users/{uid}/wallet/grants", {"amount": 1}),
-    ("GET", "/admin/usage", None),
-    ("GET", "/admin/projects", None),
-    ("GET", "/admin/sessions", None),
-    ("DELETE", "/admin/sessions/{other}", None),
-    ("DELETE", "/admin/cache/redis", None),
-]
 
 
 @pytest.mark.parametrize(

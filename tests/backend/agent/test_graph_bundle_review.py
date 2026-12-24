@@ -221,12 +221,17 @@ def world(engine_db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     return World(engine_db, tmp_path, monkeypatch)
 
 
-async def test_a_complete_review_is_stored_with_the_hash_read_by_read_bundle(
-    world: World,
-) -> None:
+async def test_a_review_is_stored_and_reported_over_what_it_read(world: World) -> None:
     bundle = world.bundle()
 
     events = await world.run()
+
+    material = SCRIPT.read_result
+    assert material["question"] == GOOD_SPECS["question"]["value"]
+    assert material["bundle"] == world.study.bundle
+    assert "topic_card: heat-decarbonisation" in material["cited_ids"]
+    assert "generation_conversion/wind" in " ".join(material["cited_ids"])
+    assert material["check_study_verdict"]
 
     review, reviewed_hash = world.stored()
     assert reviewed_hash == bundle_hash(bundle)
@@ -238,18 +243,13 @@ async def test_a_complete_review_is_stored_with_the_hash_read_by_read_bundle(
     assert {c.name for c in child} == {"read_bundle"}
     assert all(c.parent_id == outer.id for c in child)
 
-
-async def test_read_bundle_hands_the_reviewer_its_material(world: World) -> None:
-    world.bundle()
-
-    await world.run()
-
-    material = SCRIPT.read_result
-    assert material["question"] == GOOD_SPECS["question"]["value"]
-    assert material["bundle"] == world.study.bundle
-    assert "topic_card: heat-decarbonisation" in material["cited_ids"]
-    assert "generation_conversion/wind" in " ".join(material["cited_ids"])
-    assert material["check_study_verdict"]
+    (report,) = world.reports()
+    assert report.outcome is Outcome.DONE
+    assert report.fields == SCRIPT.returned["report"]
+    stored = BundleReviewReport.model_validate_json(json.dumps(report.fields))
+    assert stored.plain_summary == SUMMARY
+    (result,) = tool_results(events, "bundle_review")
+    assert '"outcome": "done"' in result.summary
 
 
 async def test_the_bundle_changing_after_the_read_keeps_the_read_hash(
@@ -316,20 +316,6 @@ async def test_with_no_bundle_read_bundle_errors_and_the_report_is_not_reviewabl
     assert "no bundle to review" in SCRIPT.read_result["error"]
     assert SCRIPT.returned["report"]["outcome"] == "not_reviewable"
     assert world.stored() == (None, None)
-
-
-async def test_chats_tool_result_and_the_stored_report_match(world: World) -> None:
-    world.bundle()
-
-    events = await world.run()
-
-    (report,) = world.reports()
-    assert report.outcome is Outcome.DONE
-    assert report.fields == SCRIPT.returned["report"]
-    stored = BundleReviewReport.model_validate_json(json.dumps(report.fields))
-    assert stored.plain_summary == SUMMARY
-    (result,) = tool_results(events, "bundle_review")
-    assert '"outcome": "done"' in result.summary
 
 
 async def test_the_dry_run_folds_the_bundle_to_the_review_path(world: World) -> None:

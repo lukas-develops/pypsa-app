@@ -25,8 +25,8 @@ from pypsa_app.backend.api.ratelimit import (
 )
 from pypsa_app.backend.api.routes.charts import router as charts_router
 from pypsa_app.backend.main import create_app
-from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.settings import API_V1_PREFIX, Settings
+from tests.support.schema import install_schema
 from tests.support.settings import (
     BUCKET_ENV,
     BUCKET_SETTINGS,
@@ -289,7 +289,7 @@ def real_app(tmp_path):
                 overrides,
             )
         settings_override(**merged({"app": {"data_dir": str(tmp_path)}}, overrides))
-        run_migrations()
+        install_schema()
         return create_app(worker_factory=IdleWorker)
 
     return _make

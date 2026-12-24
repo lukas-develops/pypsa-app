@@ -24,7 +24,6 @@ from pypsa_app.backend.api.error_handlers import install_exception_handlers
 from pypsa_app.backend.api.routes.auth import router as auth_router
 from pypsa_app.backend.api.routes.auth_oidc import router as oidc_router
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.models import (
     FederatedIdentity,
     Project,
@@ -49,6 +48,7 @@ from tests.support.oidc import mock_discovery as _mock_discovery
 from tests.support.oidc import mock_jwks as _mock_jwks
 from tests.support.oidc import mock_token as _mock_token
 from tests.support.oidc import sign as _sign
+from tests.support.schema import install_schema
 from tests.support.settings import merged, settings_override
 from tests.support.users import seed_user
 
@@ -89,7 +89,7 @@ def build_app(
                 overrides,
             )
         )
-        run_migrations()
+        install_schema()
 
         app = FastAPI()
         install_exception_handlers(app)

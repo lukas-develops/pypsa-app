@@ -21,6 +21,11 @@ that use redis run against a real server when one is available, the in-memory `F
 otherwise. The session starts Postgres, redis and Garage (S3) itself with testcontainers, once
 per session and shared by every xdist worker.
 
+Each worker runs the alembic migration once per dialect. `engine_db` then starts every test on a
+fresh copy of that schema (`install_schema` in `tests/support/schema.py`), a new Postgres database
+made from a template or a new SQLite file. A test about the migration itself takes `db_engine`, an
+empty database, and migrates it for real.
+
 - **Auto-detect.** With a reachable docker daemon all real legs are on. Without one, and
   without a pin, they skip and the session prints one summary line naming the skipped legs and the
   docker error.

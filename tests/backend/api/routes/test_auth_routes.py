@@ -24,13 +24,13 @@ from pypsa_app.backend.api.routes.version import router as version_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import ConflictError
 from pypsa_app.backend.filehost.listener import configured_origin
-from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.models import User, UserRole, UserStatus
 from pypsa_app.backend.schemas.auth import SetupRequest
 from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.accounts import auth as auth_service
 from pypsa_app.backend.settings import SESSION_COOKIE_NAME
 from tests.support.mail import FakeSmtp
+from tests.support.schema import install_schema
 from tests.support.settings import merged, settings_override
 from tests.support.users import GOOD_PASSWORD, seed_user
 
@@ -65,7 +65,7 @@ def build_app(
         settings = settings_override(
             **merged({"app": {"data_dir": str(tmp_path)}}, config)
         )
-        run_migrations()
+        install_schema()
 
         app = FastAPI()
         # /version reads the origin create_app seeds.

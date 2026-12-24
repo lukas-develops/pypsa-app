@@ -32,7 +32,6 @@ from pypsa_app.backend.api.error_handlers import install_exception_handlers
 from pypsa_app.backend.api.nul_text import refuse_nul_text
 from pypsa_app.backend.auth import session as session_module
 from pypsa_app.backend.database import build_engine, new_session
-from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.models import Project, User, UserRole, UserStatus
 from pypsa_app.backend.schemas.turn import ProjectDirInfo
 from pypsa_app.backend.services.assistant.session_log import MemorySessionLog
@@ -51,6 +50,7 @@ from tests.support.fakes.redis import FakeRedis
 from tests.support.fakes.session_store import FakeSessionStore
 from tests.support.git import mark_checkout
 from tests.support.mail import smtp
+from tests.support.schema import drop_database, install_schema, recreate_database
 from tests.support.settings import merged, settings_override
 from tests.support.study import add_backend
 from tests.support.template import MODEL, pinned_world
@@ -113,7 +113,7 @@ def postgres_worker_url() -> Iterator[str]:
     """URL of this xdist worker's own database on the session's Postgres server.
 
     Creates `test_<worker id>` (`test_main` without xdist) and drops it at session
-    end. Needs CREATEDB.
+    end, with the template `install_schema` copies it from. Needs CREATEDB.
     """
     server_url = backends.current().postgres_url
     if not server_url:
@@ -121,20 +121,9 @@ def postgres_worker_url() -> Iterator[str]:
             backends.current().skipped.get("postgres", "postgres backend is off")
         )
     name = f"test_{os.environ.get('PYTEST_XDIST_WORKER', 'main')}"
-    admin = sa.create_engine(server_url, isolation_level="AUTOCOMMIT")
-    try:
-        with admin.connect() as conn:
-            conn.execute(sa.text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
-            conn.execute(sa.text(f'CREATE DATABASE "{name}"'))
-        yield (
-            make_url(server_url)
-            .set(database=name)
-            .render_as_string(hide_password=False)
-        )
-        with admin.connect() as conn:
-            conn.execute(sa.text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
-    finally:
-        admin.dispose()
+    recreate_database(name)
+    yield make_url(server_url).set(database=name).render_as_string(hide_password=False)
+    drop_database(name)
 
 
 def _redis_database() -> int:
@@ -204,7 +193,7 @@ def install_engine(
     overrides: dict[str, object],
     postgres_url: str | None = None,
 ) -> Engine:
-    """Install the settings and a clean engine for one database leg.
+    """Install the settings and the engine for one database leg.
 
     `leg` is `"sqlite"` or `"postgres"`; a `mode="local"` override skips the
     postgres leg. The postgres leg needs `postgres_url`, the worker's database.
@@ -233,12 +222,6 @@ def install_engine(
         settings_override(mode="server", **rest)
 
     engine = build_engine(url)
-
-    if leg == "postgres":
-        with engine.begin() as conn:
-            conn.execute(sa.text("DROP SCHEMA public CASCADE"))
-            conn.execute(sa.text("CREATE SCHEMA public"))
-
     database.engine.install(engine)
     return engine
 
@@ -259,6 +242,11 @@ def db_engine(
         yield install_engine(request.param, tmp_path, settings_overrides)
         return
     url = request.getfixturevalue("postgres_worker_url")
+    # `engine_db` replaces the whole database, so only its absence needs an empty one.
+    if "engine_db" not in request.fixturenames:
+        with sa.create_engine(url, poolclass=sa.NullPool).begin() as conn:
+            conn.execute(sa.text("DROP SCHEMA public CASCADE"))
+            conn.execute(sa.text("CREATE SCHEMA public"))
     with s3.store_bucket() as bucket:
         overrides = (
             merged(settings_overrides, s3.settings_for(bucket))
@@ -272,11 +260,11 @@ def db_engine(
 
 @pytest.fixture
 def engine_db(db_engine: Engine) -> Iterator[Session]:
-    """A session on a freshly migrated database, seeded with the `system` admin.
+    """A session on a fresh copy of the migrated schema, seeded with the `system` admin.
 
     Runs on each `db_engine` leg. A second `new_session()` is a real concurrent writer.
     """
-    run_migrations()
+    install_schema()
     with new_session() as session:
         _seed_admin(session)
         yield session

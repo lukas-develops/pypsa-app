@@ -16,10 +16,10 @@ from pypsa_app.backend.api.deps import get_current_user_optional, get_db
 from pypsa_app.backend.auth import authenticate
 from pypsa_app.backend.auth.session import SessionStore
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.models import User, UserRole
 from pypsa_app.backend.settings import SESSION_COOKIE_NAME
 from tests.support.fakes.redis import FakeRedis
+from tests.support.schema import install_schema
 from tests.support.settings import settings_override
 from tests.support.users import seed_user
 
@@ -50,7 +50,7 @@ def migrated_db(tmp_path) -> None:
     settings_override(
         mode="server", infra={"database_url": f"sqlite:///{tmp_path}/test.db"}
     )
-    run_migrations()
+    install_schema()
 
 
 # --- SessionStore.touch half-life rule --------------------------------------
@@ -125,7 +125,7 @@ def test_a_missing_or_unknown_session_id_is_signed_out(
 
 def test_auth_off_resolves_the_system_user_whatever_the_id(tmp_path) -> None:
     settings_override(mode="local", app={"data_dir": str(tmp_path)})
-    run_migrations()
+    install_schema()
     system = seed_user(username="system", role=UserRole.ADMIN)
     with new_session() as db:
         for session_id in (None, "junk"):

@@ -25,7 +25,6 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.jobs import liveness, nudge
 from pypsa_app.backend.jobs.nudge import MemoryJobNudge
 from pypsa_app.backend.main import create_app
-from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.models import Instance, User, UserRole, UserStatus
 from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.settings import API_V1_PREFIX, Settings
@@ -43,6 +42,7 @@ from tests.support.app import (
     paths,
 )
 from tests.support.fakes.fakellm_endpoint import FakeEndpoint
+from tests.support.schema import install_schema
 from tests.support.settings import BUCKET_ENV, merged, settings_override
 from tests.support.waiting import wait_for
 from tests.support.worker import IdleWorker
@@ -190,7 +190,7 @@ def _migrate(tmp_path: Path, mode: str = "local", **overrides: object) -> None:
     settings_override(
         **merged({"mode": mode, "app": {"data_dir": str(tmp_path)}}, overrides)
     )
-    run_migrations()
+    install_schema()
 
 
 def test_version_agent_flags_flip_after_a_settings_put(

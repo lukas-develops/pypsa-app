@@ -10,7 +10,6 @@ import pytest
 from fastapi import APIRouter
 from fastapi.testclient import TestClient
 
-from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.observability.correlation import (
     REQUEST_ID_HEADER,
     bound,
@@ -18,6 +17,7 @@ from pypsa_app.backend.observability.correlation import (
 )
 from pypsa_app.backend.observability.logging import ContextFilter
 from tests.support.app import LOCAL_BASE_URL, VERSION_PATH, build
+from tests.support.schema import install_schema
 from tests.support.settings import settings_override
 
 _ACCESS_LOGGER = "pypsa_app.backend.observability.correlation"
@@ -28,7 +28,7 @@ def _isolated_database(tmp_path: Path) -> None:
     """The version route reads the DB. A private, migrated sqlite file, so
     the test doesn't depend on whatever the real data directory holds."""
     settings_override(app={"data_dir": str(tmp_path)})
-    run_migrations()
+    install_schema()
 
 
 def _access_records(

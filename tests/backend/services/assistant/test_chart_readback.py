@@ -259,11 +259,3 @@ def test_a_board_entry_reads_back_by_id(turn: _Turn) -> None:
         turn.read(
             BoardChartRef(surface="board", board="results", scope=NETWORK, entry="nope")
         )
-
-
-def test_an_unknown_board_entry_is_not_found(turn: _Turn) -> None:
-    add_example_record(turn.project, NETWORK)
-    with pytest.raises(NotFoundError, match="not on this board"):
-        turn.read(
-            BoardChartRef(surface="board", board="results", scope=NETWORK, entry="nope")
-        )

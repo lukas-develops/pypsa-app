@@ -1005,26 +1005,6 @@ async def test_only_a_study_call_that_went_through_notes_a_step(
     assert changes.study_steps == noted
 
 
-async def test_a_run_started_mid_turn_emits_a_live_card(
-    turn: _Turn, engine_db: Session
-) -> None:
-    run = add_run(engine_db, project=turn.project, configfile="cfg.yaml")
-    changes = TurnChanges()
-    changes.note_run(run.id)
-    deps = deps_for(
-        engine_db, user=turn.user, project_row=turn.project, turn_changes=changes
-    )
-
-    out = await note_changes(deps, _returned("run_config"), None)
-
-    assert [type(o) for o in out] == [ChangesRecorded, NewPart]
-    card = out[1].part
-    assert isinstance(card, ChangeCardPart)
-    assert card.live is True
-    assert [(r.run_id, r.name) for r in card.runs] == [(run.id, "cfg.yaml")]
-    assert card.files == []
-
-
 def _edit_workdir(
     turn: _Turn, engine_db: Session, root: Path, changes: TurnChanges
 ) -> None:

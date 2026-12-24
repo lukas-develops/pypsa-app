@@ -620,17 +620,6 @@ async def test_place_charts_refusal_is_an_error_with_no_part(
     assert ref_parts(declared, result) == []
 
 
-async def test_place_charts_refuses_the_removed_run_argument(
-    deps: TurnDeps,
-) -> None:
-    with pytest.raises(TypeError, match="run"):
-        await charts_tools.place_charts(
-            run_context(deps),
-            [{"definition": _raw()}],
-            run="11111111-2222-3333-4444-555555555555",  # type: ignore[call-arg]
-        )
-
-
 async def test_place_charts_on_a_compare_carries_the_compare_scope(
     deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:

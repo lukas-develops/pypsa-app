@@ -85,24 +85,19 @@ def test_create_leaves_an_app_dir_with_no_workflow_clone(
     assert status.json()["workflow_sha"] is None
 
 
-@pytest.mark.parametrize(
-    ("name", "fragment"),
-    [("", "at least 1 character"), ("   ", "name must not be blank")],
-    ids=["empty", "blank"],
-)
-@pytest.mark.parametrize("verb", ["create", "patch"])
-def test_a_project_name_must_not_be_empty_or_blank(
-    app: FastAPI, db: Session, verb: str, name: str, fragment: str
-) -> None:
+def test_an_empty_or_blank_project_name_is_refused(app: FastAPI, db: Session) -> None:
     client = TestClient(app)
-    if verb == "create":
-        res = client.post("/projects/", json={"name": name})
-    else:
-        project = add_project(db, admin_user(db))
-        res = client.patch(f"/projects/{project.id}", json={"name": name})
+    project = add_project(db, admin_user(db))
 
-    assert res.status_code == 422
-    assert fragment in res.text
+    for method, path in (("POST", "/projects/"), ("PATCH", f"/projects/{project.id}")):
+        for name, fragment in (
+            ("", "at least 1 character"),
+            ("   ", "name must not be blank"),
+        ):
+            res = client.request(method, path, json={"name": name})
+
+            assert res.status_code == 422, (method, name)
+            assert fragment in res.text
 
 
 def test_a_name_with_surrounding_spaces_is_kept_as_given(app: FastAPI) -> None:

@@ -192,36 +192,29 @@ def test_a_listing_of_a_bad_version_or_path_answers_its_status(local) -> None:
         assert detail in res.json()["detail"]
 
 
-@pytest.mark.parametrize(
-    ("role", "instance_visible", "status", "fragment"),
-    [
-        ("anonymous", False, 401, "Authentication required"),
-        ("stranger", False, 404, "Project not found"),
-        ("stranger", True, 200, "results/out.csv"),
-    ],
-)
-def test_the_listing_needs_a_session_and_read_access(
-    app: FastAPI,
-    db: Session,
-    role: str,
-    *,
-    instance_visible: bool,
-    status: int,
-    fragment: str,
-) -> None:
-    project = add_project(db, add_user(db), instance_visible=instance_visible)
-    put_file(project, "results/out.csv", b"data")
-    if role == "anonymous":
-        anonymous(app)
-    else:
-        authenticate_as(app, add_user(db))
+def test_the_listing_is_for_who_may_read_the_project(app: FastAPI, db: Session) -> None:
+    owner, stranger = add_user(db), add_user(db)
+    hidden = add_project(db, owner)
+    shared = add_project(db, owner, instance_visible=True)
+    for project in (hidden, shared):
+        put_file(project, "results/out.csv", b"data")
 
-    res = TestClient(app).get(
-        f"/projects/{project.id}/files", params={"path": "results"}
-    )
+    for caller, project, status, fragment in (
+        (None, hidden, 401, "Authentication required"),
+        (stranger, hidden, 404, "Project not found"),
+        (stranger, shared, 200, "results/out.csv"),
+    ):
+        if caller is None:
+            anonymous(app)
+        else:
+            authenticate_as(app, caller)
 
-    assert res.status_code == status
-    assert fragment in res.text
+        res = TestClient(app).get(
+            f"/projects/{project.id}/files", params={"path": "results"}
+        )
+
+        assert res.status_code == status, fragment
+        assert fragment in res.text
 
 
 def test_the_listing_the_links_and_the_redirect_do_not_shadow_each_other(local) -> None:

@@ -187,31 +187,30 @@ def test_an_unknown_report_is_404(client: TestClient) -> None:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("zone", ["", "+00:00"], ids=["naive-token", "aware-token"])
-def test_a_save_carrying_the_current_token_wins(
-    client: TestClient, db: Session, project: Project, zone: str
+def test_a_save_wins_with_the_current_token_naive_or_with_a_zone(
+    client: TestClient, db: Session, project: Project
 ) -> None:
-    """A client echoing the naive UTC token back with a zone must still match."""
-    report = create(client, project, markdown="old")
+    """The token is a naive UTC time, a client may echo it back with a zone."""
+    for zone in ("", "+00:00"):
+        report = create(client, project, markdown="old")
 
-    res = client.put(
-        f"/reports/{report['id']}",
-        json={
-            "updated_at": f"{report['updated_at']}{zone}",
-            "name": "Renamed",
-            "markdown": "new body",
-        },
-    )
+        res = client.put(
+            f"/reports/{report['id']}",
+            json={
+                "updated_at": f"{report['updated_at']}{zone}",
+                "name": "Renamed",
+                "markdown": "new body",
+            },
+        )
 
-    assert res.status_code == 200, res.text
-    saved = res.json()
-    assert saved["name"] == "Renamed"
-    assert saved["markdown"] == "new body"
-    assert saved["updated_at"] != report["updated_at"]
-
-    row = db.get(Report, uuid.UUID(report["id"]))
-    assert row is not None
-    assert row.markdown == "new body"
+        assert res.status_code == 200, (zone, res.text)
+        saved = res.json()
+        assert saved["name"] == "Renamed"
+        assert saved["markdown"] == "new body"
+        assert saved["updated_at"] != report["updated_at"]
+        row = db.get(Report, uuid.UUID(report["id"]))
+        assert row is not None
+        assert row.markdown == "new body"
 
 
 def _row(db: Session, project: Project) -> Report:

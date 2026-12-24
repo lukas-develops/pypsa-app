@@ -334,26 +334,23 @@ def test_a_zip_walk_runs_off_the_event_loop_and_never_uses_the_session_there(
     assert threads == [False]
 
 
-@pytest.mark.parametrize(
-    ("role", "status", "fragment"),
-    [("stranger", 404, "Project not found"), ("viewer", 307, "/a.txt")],
-)
-def test_a_link_needs_read_access_to_the_project(
-    local, role: str, status: int, fragment: str
-) -> None:
+def test_a_link_is_minted_for_a_reader_of_the_project_only(local) -> None:
     db, project, app = local
     put_file(project, "a.txt")
-    user = add_user(db)
-    if role == "viewer":
-        add_member(db, project, user)
-    authenticate_as(app, user)
+    stranger, viewer = add_user(db), add_user(db)
+    add_member(db, project, viewer)
 
-    res = TestClient(app).get(
-        f"/projects/{project.id}/files/a.txt", follow_redirects=False
-    )
+    for user, status, fragment in (
+        (stranger, 404, "Project not found"),
+        (viewer, 307, "/a.txt"),
+    ):
+        authenticate_as(app, user)
+        res = TestClient(app).get(
+            f"/projects/{project.id}/files/a.txt", follow_redirects=False
+        )
 
-    assert res.status_code == status
-    assert fragment in (res.headers.get("location") or res.json()["detail"])
+        assert res.status_code == status
+        assert fragment in (res.headers.get("location") or res.json()["detail"])
 
 
 def test_the_redirect_is_a_307_to_the_file_host_naming_its_source(local) -> None:

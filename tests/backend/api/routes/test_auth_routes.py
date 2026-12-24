@@ -636,7 +636,7 @@ def test_login_takes_the_name_or_email_in_any_case_and_padding(
     build_app: Callable[..., FastAPI],
 ) -> None:
     app = build_app()
-    seed_user(username="Alice", email="alice@example.com", password=GOOD_PASSWORD)
+    seed_user(username="Alice", email="Alice@example.com", password=GOOD_PASSWORD)
 
     for identifier in (
         "Alice",
@@ -652,6 +652,7 @@ def test_login_takes_the_name_or_email_in_any_case_and_padding(
         )
         assert res.status_code == 200, identifier
         assert res.json()["username"] == "Alice"
+        assert res.json()["last_login"] is not None
         assert SESSION_COOKIE_NAME in res.cookies
 
 

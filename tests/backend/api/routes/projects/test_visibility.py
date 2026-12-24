@@ -170,38 +170,35 @@ def test_patch_flipping_instance_visible_logs_the_event_resend_logs_nothing(
         ]
 
 
-@pytest.mark.parametrize(
-    ("visible", "sharing_off", "audited"),
-    [(False, False, True), (True, False, False), (True, True, True)],
-    ids=["hidden", "instance-visible", "instance-visible-with-sharing-off"],
-)
-def test_an_admin_reading_a_project_they_do_not_belong_to_is_audited_as_an_override(
-    app: FastAPI,
-    db: Session,
-    caplog: pytest.LogCaptureFixture,
-    *,
-    visible: bool,
-    sharing_off: bool,
-    audited: bool,
+def test_an_admin_reading_a_project_not_open_to_them_is_audited(
+    app: FastAPI, db: Session, caplog: pytest.LogCaptureFixture
 ) -> None:
     """With sharing off, reading an open project is a genuine override."""
-    project = add_project(db, add_user(db), instance_visible=visible, name="secret")
-    admin = admin_user(db)
+    owner, admin = add_user(db), admin_user(db)
+    hidden = add_project(db, owner, name="hidden")
+    shared = add_project(db, owner, instance_visible=True, name="open")
     authenticate_as(app, admin)
-    if sharing_off:
-        settings_override(mode="server", auth=SHARING_OFF)
 
-    with caplog.at_level(logging.INFO, logger=AUDIT_LOGGER):
-        res = TestClient(app).get(f"/projects/{project.id}")
+    for project, sharing, audited in (
+        (hidden, True, True),
+        (shared, True, False),
+        (shared, False, True),
+    ):
+        settings_override(
+            mode="server", auth={"sharing_instance_visible_enabled": sharing}
+        )
+        caplog.clear()
+        with caplog.at_level(logging.INFO, logger=AUDIT_LOGGER):
+            res = TestClient(app).get(f"/projects/{project.id}")
 
-    assert res.status_code == 200
-    records = [r for r in caplog.records if r.message == "admin.override"]
-    if audited:
-        [record] = records
-        assert record.actor_id == str(admin.id)
-        assert record.project_id == str(project.id)
-    else:
-        assert not records
+        assert res.status_code == 200
+        lines = [
+            (r.actor_id, r.project_id)
+            for r in caplog.records
+            if r.message == "admin.override"
+        ]
+        expected = [(str(admin.id), str(project.id))] if audited else []
+        assert lines == expected, (project.name, sharing)
 
 
 def test_response_reports_instance_visible_false_when_disabled_even_if_the_row_is_true(

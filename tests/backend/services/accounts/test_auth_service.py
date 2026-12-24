@@ -120,33 +120,26 @@ def test_register_creates_an_active_user_when_approval_is_off(db: Session) -> No
     assert outbox(db) == ([], [])
 
 
-@pytest.mark.parametrize(
-    ("taken", "new_username", "new_email"),
-    [
-        ("taken@example.com", "taken", "other@example.com"),
-        ("dup@example.com", "fresh", "dup@example.com"),
-        ("bob@x.org", "fresh", "Bob@X.org"),
-    ],
-    ids=["username", "email", "mixed-case-email"],
-)
-def test_register_duplicate_is_409(
-    db: Session, taken: str, new_username: str, new_email: str
-) -> None:
+def test_a_taken_name_or_email_is_409(db: Session) -> None:
     settings_override(
         mode="server",
         auth={"registration_enabled": True, "registration_verify_email": False},
     )
-    add_user(db, username="taken", email=taken, password=GOOD_PASSWORD)
+    add_user(db, username="taken", email="taken@example.com", password=GOOD_PASSWORD)
+    answers = {}
 
-    with pytest.raises(ConflictError) as exc_info:
-        auth_service.register(
-            db,
-            RegisterRequest(
-                username=new_username, email=new_email, password=GOOD_PASSWORD
-            ),
-        )
+    for name, email in (
+        ("taken", "other@example.com"),
+        ("fresh", "taken@example.com"),
+        ("fresh", "Taken@Example.com"),
+    ):
+        body = RegisterRequest(username=name, email=email, password=GOOD_PASSWORD)
+        try:
+            auth_service.register(db, body)
+        except ConflictError as exc:
+            answers[name, email] = exc.status_code
 
-    assert exc_info.value.status_code == 409
+    assert list(answers.values()) == [409] * 3, answers
 
 
 def _assert_admin_notices(db: Session, user_id: uuid.UUID, *admins: str) -> None:
@@ -521,26 +514,6 @@ def test_resend_for_an_unknown_email_writes_nothing(db: Session) -> None:
 
 
 # --- login ------------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    ("stored_email", "identifier"),
-    [
-        ("alice@example.com", "alice"),
-        ("alice@example.com", "alice@example.com"),
-        ("Alice@example.com", "Alice@example.com"),
-    ],
-    ids=["username", "email", "mixed-case-email"],
-)
-def test_login_by_identifier(db: Session, stored_email: str, identifier: str) -> None:
-    add_user(db, username="alice", email=stored_email, password=GOOD_PASSWORD)
-
-    user = auth_service.login(
-        db, LoginRequest(identifier=identifier, password=GOOD_PASSWORD)
-    )
-
-    assert user.username == "alice"
-    assert user.last_login is not None
 
 
 def test_login_unknown_and_wrong_password_are_identical(db: Session) -> None:

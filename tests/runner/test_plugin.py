@@ -431,13 +431,6 @@ class TestEmit:
 
 
 class TestBenchmark:
-    def _write_benchmark_tsv(
-        self, tmp_path, rows="s\tmax_rss\tcpu_time\tio_in\tio_out\n"
-    ) -> str:
-        bench_path = tmp_path / "bench.tsv"
-        bench_path.write_text(rows)
-        return str(bench_path)
-
     def test_job_finished_emits_benchmark_after_job_info_with_path(self, tmp_path):
         path = tmp_path / "events.jsonl"
         bench_path = tmp_path / "bench.tsv"

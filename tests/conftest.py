@@ -51,12 +51,14 @@ def _kvm_skip_reason() -> str | None:
 
 def pytest_configure(config: pytest.Config) -> None:
     """Start the session's real backends, or rebuild them from the controller's."""
-    from tests.support import backends
+    from tests.support import backends, shared
 
     workerinput = getattr(config, "workerinput", None)
     if workerinput is None:
+        shared.start()
         backends.start()
     else:
+        shared.install(workerinput[shared.WORKERINPUT_KEY])
         backends.install(
             backends.Backends.from_workerinput(workerinput[backends.workerinput_key()])
         )
@@ -64,18 +66,20 @@ def pytest_configure(config: pytest.Config) -> None:
 
 @pytest.hookimpl(optionalhook=True)
 def pytest_configure_node(node: Any) -> None:
-    """Hand the controller's backend set to an xdist worker."""
-    from tests.support import backends
+    """Hand the controller's backend set and shared folder to an xdist worker."""
+    from tests.support import backends, shared
 
+    node.workerinput[shared.WORKERINPUT_KEY] = str(shared.root())
     node.workerinput[backends.workerinput_key()] = backends.current().to_workerinput()
 
 
 def pytest_unconfigure(config: pytest.Config) -> None:
-    """Stop the containers the controller started."""
+    """Stop the containers the controller started and drop its shared folder."""
     if not hasattr(config, "workerinput"):
-        from tests.support import backends
+        from tests.support import backends, shared
 
         backends.stop()
+        shared.stop()
 
 
 def pytest_terminal_summary(terminalreporter: Any) -> None:

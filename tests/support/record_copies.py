@@ -20,7 +20,7 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import User
 from pypsa_app.backend.workdir.paths import project_dir
 from pypsa_app.backend.workdir.record import write_network_record
-from tests.support.networks import RecordedNetwork
+from tests.support.networks import RecordedNetwork, dispatch_network, solved
 from tests.support.users import add_project
 
 if TYPE_CHECKING:
@@ -42,6 +42,11 @@ def template(build: Callable[[], pypsa.Network]) -> tuple[pypsa.Network, Path]:
     return network, record
 
 
+def solved_dispatch_network() -> pypsa.Network:
+    """The builder of the solved `dispatch_network`, shared so its record is too."""
+    return solved(dispatch_network())
+
+
 def copy_record(build: Callable[[], pypsa.Network], dest: Path) -> Path:
     """A copy of `build`'s record at `dest`, the test's own."""
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -56,11 +61,13 @@ def add_record_copy(
     return rel
 
 
-def recorded_copy(build: Callable[[], pypsa.Network]) -> RecordedNetwork:
+def recorded_copy(
+    build: Callable[[], pypsa.Network], rel: str | None = None
+) -> RecordedNetwork:
     """`write_record_network` with a copy of `build`'s record, in a new project."""
     with new_session() as db:
         system = db.scalars(select(User).where(User.username == "system")).one()
         project = add_project(db, system)
-    rel = f"networks/{uuid.uuid4().hex[:8]}.record"
+    rel = rel or f"networks/{uuid.uuid4().hex[:8]}.record"
     add_record_copy(project, rel, build)
     return RecordedNetwork(project.id, rel, project_dir(project) / rel)

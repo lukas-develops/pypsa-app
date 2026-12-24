@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import shutil
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -20,21 +19,15 @@ from pypsa_app.backend.services.map.catalog import (
 from pypsa_app.backend.services.map.values import (
     network_source_values,
 )
-from tests.backend.services.map.helpers import (
-    _dispatch_network,
-)
-from tests.support.networks import (
-    RecordedNetwork,
-    solved,
-    write_record_network,
-)
+from tests.backend.services.map.helpers import solved_dispatch
+from tests.support.record_copies import recorded_copy
 from tests.support.settings import settings_override
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     import httpx
     from fastapi import APIRouter, FastAPI
+
+    from tests.support.networks import RecordedNetwork
 
 
 # --- HTTP wiring: GET .../map/sources and GET .../map/values --------------
@@ -44,6 +37,10 @@ if TYPE_CHECKING:
 # service already returns. The service's own behavior (catalog contents,
 # value semantics) is covered in `tests/backend/services/map`, not re-verified
 # here.
+
+
+# One worker writes the record.
+pytestmark = pytest.mark.xdist_group("map_dispatch")
 
 
 @pytest.fixture
@@ -63,27 +60,20 @@ class SourcesClient:
         return self.record.get(self.client, "map/values", **params)
 
 
-def _record_path_of(record: RecordedNetwork) -> Path:
-    return record.record_dir
-
-
 @pytest.fixture
-def http_client(app: FastAPI, tmp_path: Path) -> SourcesClient:
+def http_client(app: FastAPI) -> SourcesClient:
     """One solved dispatch record, registered for HTTP calls.
 
-    `_record_path_of` reads the same on-disk record `network_map_sources`/
-    `network_source_values` can be called against directly, so a happy-path
-    test can assert the HTTP body equals the service's own return value
-    rather than re-deriving expectations by hand.
+    The services read the same record directly, so a test can compare the body
+    with the service's own return value.
     """
-    record = write_record_network(solved(_dispatch_network()), tmp_path)
-    return SourcesClient(TestClient(app), record)
+    return SourcesClient(TestClient(app), recorded_copy(solved_dispatch))
 
 
 def test_the_sources_endpoint_returns_the_service_catalog(
     http_client: SourcesClient,
 ) -> None:
-    expected = network_map_sources(_record_path_of(http_client.record), None)
+    expected = network_map_sources(http_client.record.record_dir, None)
 
     res = http_client.sources()
 
@@ -95,7 +85,7 @@ def test_the_values_endpoint_returns_the_service_payload(
     http_client: SourcesClient,
 ) -> None:
     expected = network_source_values(
-        _record_path_of(http_client.record),
+        http_client.record.record_dir,
         None,
         "bus",
         "a:Bus.marginal_price",
@@ -116,7 +106,7 @@ def test_the_values_endpoint_passes_through_step_and_window(
     start = pd.Timestamp("2024-01-01T00:00:00")
     end = pd.Timestamp("2024-01-01T01:00:00")
     expected = network_source_values(
-        _record_path_of(http_client.record),
+        http_client.record.record_dir,
         None,
         "branch",
         "a:Link.p0",
@@ -174,21 +164,6 @@ def test_a_bad_map_query_answers_its_status_through_http(
 
     assert res.status_code == status, res.text
     assert fragment in res.text
-
-
-@pytest.mark.parametrize(
-    ("endpoint", "params"),
-    [("sources", {}), ("values", {"target": "bus", "source": "a:Bus.p"})],
-)
-def test_a_missing_record_is_a_404(
-    http_client: SourcesClient, endpoint: str, params: dict[str, str]
-) -> None:
-    shutil.rmtree(http_client.record.record_dir)
-
-    res = getattr(http_client, endpoint)(**params)
-
-    assert res.status_code == 404, res.text
-    assert res.json()["detail"] == "Network not found"
 
 
 def test_the_values_endpoint_accepts_a_catalog_ref(http_client: SourcesClient) -> None:

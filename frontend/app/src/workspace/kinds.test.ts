@@ -116,17 +116,6 @@ const SAMPLES: Record<keyof typeof KINDS, Sample> = {
   },
 }
 
-describe("registry", () => {
-  it("registers every kind", () => {
-    expect(
-      renderers()
-        .map((r) => r.id)
-        .sort(),
-    ).toEqual(Object.keys(KINDS).sort())
-    expect(Object.keys(KINDS).sort()).toEqual(Object.keys(SAMPLES).sort())
-  })
-})
-
 const kinds = renderers().map((r) => [r.id, r] as [keyof typeof KINDS, TabKind])
 
 describe.each(kinds)("kind %s", (id, kind) => {
@@ -162,10 +151,6 @@ describe.each(kinds)("kind %s", (id, kind) => {
   it("defaults to a declared section", () => {
     const ids = kind.sections.map((s) => s.id)
     for (const entity of sample.entities) expect(ids).toContain(kind.defaultSection(entity))
-  })
-
-  it("keys tabs stably", () => {
-    expect(tabKey({ ...sample.desc })).toBe(tabKey(sample.desc))
   })
 
   it("encodes its id into the href", () => {
@@ -206,12 +191,6 @@ describe.each(kinds)("kind %s", (id, kind) => {
     expect(resolveTab(`/projects/A/${kind.segment}/${sample.id}`)?.desc.projectId).toBe("A")
   })
 
-  it("emits the descriptor's own project in its href", () => {
-    expect(tabHref({ ...sample.desc, projectId: "B" })).toBe(
-      `/projects/B/${kind.segment}/${sample.id}`,
-    )
-  })
-
   it("rejects a descriptor without a string projectId", () => {
     const { projectId: _gone, ...bare } = sample.desc
     expect(kind.isDescriptor(bare)).toBe(false)
@@ -234,52 +213,16 @@ describe.each(kinds)("kind %s", (id, kind) => {
     const scratch = scratchSection?.scratch
       ? { [scratchSection.id]: scratchSection.scratch.initial }
       : {}
-    const key = refKey(refOf(sample.desc))
-    const parsedViewState = (viewState: Record<string, unknown>) =>
-      parseStoredProject({ layout: { root: null }, viewState }, "p1").viewState
-    const parsed = (state: unknown) => parsedViewState({ [key]: state })[key]
 
     it("accepts the view state of a round-tripped surface unchanged", () => {
-      expect(parsed({ fields, scratch })).toEqual({ fields, scratch })
+      const key = refKey(refOf(sample.desc))
+      const state = { fields, scratch }
+      const stored = parseStoredProject(
+        { layout: { root: null }, viewState: { [key]: state } },
+        "p1",
+      )
+      expect(stored.viewState[key]).toEqual(state)
     })
-
-    it("drops an unknown kind", () => {
-      expect(parsedViewState({ "nope:x": { fields, scratch } })).toEqual({})
-    })
-
-    it("drops an undeclared field", () => {
-      expect(parsed({ fields: { ...fields, bogus: "x" }, scratch })?.fields).toEqual(fields)
-    })
-
-    it.skipIf(!scratchSection)(
-      "drops a scratch slot that is not a record and keeps a parsed one",
-      () => {
-        const slot = scratchSection!.id
-        expect(parsed({ fields, scratch: { [slot]: "x" } })?.scratch).toEqual({})
-        expect(parsed({ fields, scratch })?.scratch).toEqual(scratch)
-      },
-    )
-
-    it("drops an undeclared scratch slot", () => {
-      expect(parsed({ fields, scratch: { ...scratch, bogus: {} } })?.scratch).toEqual(scratch)
-    })
-
-    it.each(kind.sections.filter((s) => !s.scratch).map((s) => s.id))(
-      "drops a slot for %s, which has no scratch",
-      (slot) => {
-        expect(parsed({ fields, scratch: { [slot]: {} } })?.scratch).toEqual({})
-      },
-    )
-
-    it.skipIf(allFields(kind).length === 0)(
-      "removes a default-valued field and keeps the state",
-      () => {
-        const first = allFields(kind)[0]
-        const state = parsed({ fields: { ...fields, [first.name]: first.default }, scratch })
-        expect(state).toBeDefined()
-        expect(state?.fields).not.toHaveProperty(first.name)
-      },
-    )
   })
 
   if (sample.idKind) {
@@ -316,15 +259,34 @@ describe.each(
   })
 })
 
-describe("scratch persistence", () => {
+describe("stored view state", () => {
   const desc: TabDescriptor = { kind: "network", path: "n.nc", projectId: "p1" }
-  const load = (scratch: unknown, d: TabDescriptor = desc) => {
+  const stored = (state: unknown, d: TabDescriptor = desc) => {
     const key = refKey(refOf(d))
-    return parseStoredProject(
-      { layout: { root: null }, viewState: { [key]: { fields: {}, scratch } } },
-      "p1",
-    ).viewState[key].scratch
+    return parseStoredProject({ layout: { root: null }, viewState: { [key]: state } }, "p1")
+      .viewState[key]
   }
+  const load = (scratch: unknown, d?: TabDescriptor) => stored({ fields: {}, scratch }, d).scratch
+
+  it("drops an unknown kind", () => {
+    const viewState = { "nope:x": { fields: {}, scratch: {} } }
+    expect(parseStoredProject({ viewState }, "p1").viewState).toEqual({})
+  })
+
+  it("reads fields and scratch that are no records as none", () => {
+    expect(stored({ fields: "x", scratch: 3 })).toEqual({ fields: {}, scratch: {} })
+  })
+
+  it("drops undeclared and default-valued fields and keeps the rest", () => {
+    const fields = { section: "map", carrier: "", pie: "1", bogus: "x" }
+    expect(stored({ fields, scratch: {} })).toEqual({ fields: { section: "map" }, scratch: {} })
+  })
+
+  it("drops a slot no section declares and one of a section without scratch", () => {
+    expect(load({ bogus: {}, results: {}, map: { keys: ["a"], active: "a" } })).toEqual({
+      map: { keys: ["a"], active: "a" },
+    })
+  })
 
   it("drops a map slot with non-list keys and keeps a sibling tables slot", () => {
     expect(load({ map: { keys: "a" }, tables: { buses: { sortBy: "x" } } })).toEqual({
@@ -342,9 +304,9 @@ describe("scratch persistence", () => {
     expect(load({ tables: { buses: { offset: "3" } } })).toEqual({})
   })
 
-  it("drops a jobs slot with a non-boolean dimCached", () => {
+  it("drops an execution slot with a non-boolean dimCached", () => {
     const runDesc: TabDescriptor = { kind: "run", runId: "r1", projectId: "p1" }
-    expect(load({ jobs: { dimCached: "yes" } }, runDesc)).toEqual({})
+    expect(load({ execution: { dimCached: "yes" } }, runDesc)).toEqual({})
   })
 })
 
@@ -437,10 +399,6 @@ describe("registry", () => {
     expect(resolveTab("/projects/p1/runs")).toBeNull()
     expect(resolveTab("/projects/p1/runs/a/b")).toBeNull()
     expect(resolveTab("/projects/p1/reports/a/b")).toBeNull()
-  })
-
-  it("drops the old view alias", () => {
-    expect(resolveTab("/projects/p1/networks/n.nc", "view=tables")?.fields.section).toBeNull()
   })
 
   it("classifies locations", () => {

@@ -37,23 +37,13 @@ const PART: ChangeCardPart = {
 const SHELL_CLASSES = ["rounded-lg", "border", "border-border", "bg-card"]
 
 describe("ChangeCard", () => {
-  it("carries the shell classes on its root", () => {
-    const { container } = render(<ChangeCard part={PART} />)
-    expect(container.firstElementChild).toHaveClass(...SHELL_CLASSES)
-  })
-
-  it("renders its summary without a link", () => {
-    render(<ChangeCard part={PART} />)
-    expect(screen.getByText("config.yaml")).toBeInTheDocument()
-    expect(screen.queryByRole("link")).not.toBeInTheDocument()
-  })
-
   it("heads a live card 'This turn so far' and a final one 'This turn changed'", () => {
     const live = render(<ChangeCard part={{ ...PART, live: true }} />)
     expect(screen.getByTestId("change-card-header")).toHaveTextContent("This turn so far")
     live.unmount()
-    render(<ChangeCard part={PART} />)
+    const { container } = render(<ChangeCard part={PART} />)
     expect(screen.getByTestId("change-card-header")).toHaveTextContent("This turn changed")
+    expect(container.firstElementChild).toHaveClass(...SHELL_CLASSES)
   })
 
   it("renders the opened, runs, reports and study sections", async () => {
@@ -96,7 +86,7 @@ describe("ChangeCard", () => {
     ).toBeInTheDocument()
   })
 
-  it("shows the undone state: header, stopped and kept runs, deleted reports", () => {
+  it("shows the undone state: header, stopped and kept runs, deleted reports", async () => {
     http.route("/api/v1/runs/r1", { ...RUN, id: "r1", status: "CANCELLED" }, 200)
     http.route("/api/v1/runs/r2", { ...RUN, id: "r2", status: "COMPLETED" }, 200)
     render(
@@ -131,6 +121,7 @@ describe("ChangeCard", () => {
     expect(screen.getByText("deleted")).toBeInTheDocument()
     expect(screen.queryByRole("link", { name: "Summary" })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Undo turn" })).not.toBeInTheDocument()
+    expect(await screen.findByRole("img", { name: "Cancelled" })).toBeInTheDocument()
   })
 
   it("keeps a run row whose run is gone, with a muted placeholder", async () => {
@@ -140,28 +131,6 @@ describe("ChangeCard", () => {
     expect(http.requests.some((r) => r.path.includes("/runs/r1"))).toBe(true)
     expect(screen.getByText("solve")).toBeInTheDocument()
     expect(screen.queryByRole("img")).not.toBeInTheDocument()
-  })
-
-  it("shows the run's glyph next to the undo outcome word", async () => {
-    http.route("/api/v1/runs/r1", { ...RUN, id: "r1", status: "CANCELLED" }, 200)
-    render(
-      <ChangeCard
-        part={{
-          ...PART,
-          runs: [{ run_id: "r1", name: "solve" }],
-          undone: {
-            stopped_runs: ["r1"],
-            kept_runs: [],
-            kept_reports: [],
-            kept_files: [],
-            study_steps: [],
-            restored_files: 0,
-          },
-        }}
-      />,
-    )
-    expect(await screen.findByRole("img", { name: "Cancelled" })).toBeInTheDocument()
-    expect(screen.getByText("stopped")).toBeInTheDocument()
   })
 
   it("says restored on the file rows of an undone turn that restored files", () => {
@@ -178,26 +147,6 @@ describe("ChangeCard", () => {
     view.unmount()
     render(<ChangeCard part={{ ...PART, undone: { ...undone, restored_files: 0 } }} />)
     expect(screen.queryByText("restored")).not.toBeInTheDocument()
-  })
-
-  it("links a live report and does not link a deleted one", () => {
-    const reports: ChangeCardPart["reports"] = [
-      { report_id: "rep1", title: "Summary", action: "created" },
-    ]
-    const live = render(<ChangeCard part={{ ...PART, reports }} />)
-    expect(screen.getByRole("link", { name: "Summary" })).toBeInTheDocument()
-    live.unmount()
-    const undone = {
-      stopped_runs: [],
-      kept_runs: [],
-      kept_reports: [],
-      kept_files: [],
-      study_steps: [],
-      restored_files: 0,
-    }
-    render(<ChangeCard part={{ ...PART, reports, undone }} />)
-    expect(screen.queryByRole("link")).not.toBeInTheDocument()
-    expect(screen.getByText("deleted")).toBeInTheDocument()
   })
 
   it("says kept on the report and file rows changed after the turn", () => {

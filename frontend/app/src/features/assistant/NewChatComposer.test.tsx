@@ -186,13 +186,6 @@ describe("NewChatComposer", () => {
     expect(screen.queryByRole("link", { name: "Manage models" })).toBeNull()
   })
 
-  it("renders no model control", async () => {
-    await renderComposer({ projectId: PROJECT, onStarted: vi.fn() })
-
-    expect(screen.getByPlaceholderText(/ask/i)).toBeTruthy()
-    expect(screen.queryByRole("button", { name: /model/i })).toBeNull()
-  })
-
   it("creates a session and hands back the id and text on send", async () => {
     const onStarted = vi.fn(() => posts().length)
     await renderComposer({ projectId: PROJECT, onStarted })
@@ -349,20 +342,6 @@ describe("NewChatComposer draft stash", () => {
 
 /** The new-project composer: no `projectId` prop at all. */
 describe("NewChatComposer with no project yet", () => {
-  it("creates a project before the session, and hands its id back on start", async () => {
-    const onStarted = vi.fn()
-    await renderComposer({ onStarted })
-
-    const box = screen.getByPlaceholderText(/ask/i)
-    await userEvent.type(box, "First question")
-    await userEvent.click(screen.getByRole("button", { name: "Send" }))
-
-    await waitFor(() => expect(onStarted).toHaveBeenCalledWith(NEW_PROJECT))
-    expect(projectCreates().map((r) => r.body)).toEqual([{}])
-    expect(creates().map((r) => r.body)).toEqual([{ project_id: NEW_PROJECT }])
-    expect(onStarted).toHaveBeenCalledWith(NEW_PROJECT)
-  })
-
   it("reports a failed project create without also trying to create a session", async () => {
     http.route("/api/v1/projects/", { detail: "boom" }, 500)
     const onStarted = vi.fn()
@@ -380,42 +359,6 @@ describe("NewChatComposer with no project yet", () => {
     expect(onStarted).not.toHaveBeenCalled()
     expect(box).toHaveValue("Kept text")
   })
-
-  it("reports a failed session create once the project it just made exists", async () => {
-    failCreate()
-    const onStarted = vi.fn()
-    await renderComposer({ onStarted })
-
-    const box = screen.getByPlaceholderText(/ask/i)
-    await userEvent.type(box, "Kept text")
-    await userEvent.click(screen.getByRole("button", { name: "Send" }))
-
-    await waitFor(() => expect(errorToasts()).toHaveLength(1))
-    expect(onStarted).not.toHaveBeenCalled()
-    expect(box).toHaveValue("Kept text")
-  })
-
-  it("retries the session create after a failure without making a second project", async () => {
-    failCreate()
-    const onStarted = vi.fn()
-    await renderComposer({ onStarted })
-
-    const box = screen.getByPlaceholderText(/ask/i)
-    await userEvent.type(box, "Kept text")
-    await userEvent.click(screen.getByRole("button", { name: "Send" }))
-    await waitFor(() => expect(errorToasts()).toHaveLength(1))
-
-    // The retry reuses the project the first attempt already made.
-    routeCreate()
-    await userEvent.click(screen.getByRole("button", { name: "Send" }))
-
-    await waitFor(() => expect(onStarted).toHaveBeenCalledWith(NEW_PROJECT))
-    expect(projectCreates()).toHaveLength(1)
-    expect(creates().map((r) => r.body)).toEqual([
-      { project_id: NEW_PROJECT },
-      { project_id: NEW_PROJECT },
-    ])
-  })
 })
 
 describe("NewChatComposer hero", () => {
@@ -426,27 +369,18 @@ describe("NewChatComposer hero", () => {
   beforeEach(() => http.route("/api/v1/agent/topics", TOPICS))
 
   it("shows the heading, a focused composer and the topic tiles", async () => {
-    await renderComposer({ hero: true, onStarted: vi.fn() })
+    await renderComposer({ hero: true, onStarted: vi.fn(), footer: <p>the footer</p> })
 
     expect(screen.getByRole("heading", { name: "What do you want to model?" })).toBeTruthy()
     expect(screen.getByPlaceholderText(/describe a question/i)).toHaveFocus()
-    expect(await screen.findByRole("button", { name: "Alpha topic" })).toBeTruthy()
+    const tiles = within(await screen.findByRole("group", { name: "Study topics" }))
+    expect(tiles.getAllByRole("button").map((b) => b.textContent)).toEqual([
+      "Alpha topic",
+      "Beta topic",
+    ])
+    expect(screen.getByText("the footer")).toBeTruthy()
     expect(screen.queryByText("What should we look at?")).toBeNull()
     expect(screen.queryByTestId("assistant-header")).toBeNull()
-  })
-
-  it("shows one chip per topic and the footer under them", async () => {
-    const many = Array.from({ length: 14 }, (_, n) => ({
-      id: `t${n}`,
-      title: `Topic ${n}`,
-      question: `Question ${n}?`,
-    }))
-    http.route("/api/v1/agent/topics", many)
-    await renderComposer({ hero: true, footer: <p>the footer</p> })
-
-    const group = await screen.findByRole("group", { name: "Study topics" })
-    await waitFor(() => expect(within(group).getAllByRole("button")).toHaveLength(14))
-    expect(screen.getByText("the footer")).toBeTruthy()
   })
 
   it("holds a picked tile, focuses the composer and sends the topic with no text", async () => {

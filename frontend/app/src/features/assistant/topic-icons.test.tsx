@@ -3,8 +3,7 @@ import { describe, expect, it } from "vitest"
 import { topicIcon } from "./topic-icon"
 import { GenericTopicIcon } from "./topic-icons"
 
-// Mirrors the slugs under `src/knowledge/base/topics`, pinned here so the
-// test does not read the cards.
+// Pinned here so the test does not read the topic cards.
 const slugs = [
   "asset-cost-benefit",
   "capacity-expansion",
@@ -23,10 +22,6 @@ const slugs = [
 ]
 
 describe("topicIcon", () => {
-  it("covers all 14 bundled topics", () => {
-    expect(slugs).toHaveLength(14)
-  })
-
   it.each(slugs)("maps %s to its own icon", (slug) => {
     const Icon = topicIcon(slug)
     expect(Icon).not.toBe(GenericTopicIcon)

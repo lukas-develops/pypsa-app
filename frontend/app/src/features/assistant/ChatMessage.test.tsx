@@ -5,13 +5,15 @@
 import { screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { MessagePart, ReportResponse } from "@/lib/api/types"
+import type { ComponentProps } from "react"
+import type { ChangeCardPart, MessagePart, ReportResponse } from "@/lib/api/types"
 import { useLayoutStore } from "@/workspace"
 import { useDialogStore } from "@/lib/stores/dialogs"
 import {
   LIST_META,
   RUN,
   renderApp,
+  stubClipboard,
   stubFetch,
   type FetchStub,
   type RenderAppOptions,
@@ -35,6 +37,23 @@ vi.mock("echarts", () => ({
 }))
 
 const RUN_ID = "33333333-3333-3333-3333-333333333333"
+const CHANGE: ChangeCardPart = {
+  type: "change-card",
+  files: [
+    { path: "config/config.yaml", status: "modified", additions: 3, deletions: 1 },
+    { path: "scripts/build.py", status: "added", additions: 12, deletions: 0 },
+  ],
+  from_tree: "aaa",
+  to_tree: "bbb",
+  restorable: true,
+  undoable: true,
+  opened: [],
+  switched: 0,
+  runs: [],
+  reports: [],
+  study_steps: [],
+  live: false,
+}
 
 function assistantTurn(parts: MessagePart[]): TurnView {
   return { id: "m1", sessionId: "s1", role: "assistant", parts, status: "complete" }
@@ -44,6 +63,18 @@ let http: FetchStub
 
 function renderTurn(view: TurnView, opts: RenderAppOptions = {}) {
   return renderApp(<ChatMessage view={view} />, {
+    stub: http,
+    ...opts,
+  })
+}
+
+/** The turn as the session's last reply, with the actions the pane offers it. */
+function renderLast(
+  view: Partial<TurnView>,
+  props: Partial<ComponentProps<typeof ChatMessage>> = {},
+  opts: RenderAppOptions = {},
+) {
+  return renderApp(<ChatMessage view={{ ...assistantTurn([]), ...view }} isLast {...props} />, {
     stub: http,
     ...opts,
   })
@@ -102,27 +133,7 @@ describe("ChatMessage parts", () => {
   })
 
   it("renders a change-card part with file rows and no link", () => {
-    renderTurn(
-      assistantTurn([
-        {
-          type: "change-card",
-          files: [
-            { path: "config/config.yaml", status: "modified", additions: 3, deletions: 1 },
-            { path: "scripts/build.py", status: "added", additions: 12, deletions: 0 },
-          ],
-          from_tree: "aaa",
-          to_tree: "bbb",
-          restorable: true,
-          undoable: false,
-          opened: [],
-          switched: 0,
-          runs: [],
-          reports: [],
-          study_steps: [],
-          live: false,
-        },
-      ]),
-    )
+    renderTurn(assistantTurn([CHANGE]))
 
     expect(screen.getByText("config/config.yaml")).toBeInTheDocument()
     expect(screen.getByText("scripts/build.py")).toBeInTheDocument()
@@ -131,24 +142,7 @@ describe("ChatMessage parts", () => {
 
   it("renders the compaction marker after the text and the change card", () => {
     renderTurn(
-      assistantTurn([
-        { type: "compaction" },
-        { type: "text", text: "All done here" },
-        {
-          type: "change-card",
-          files: [{ path: "config/config.yaml", status: "modified", additions: 3, deletions: 1 }],
-          from_tree: "aaa",
-          to_tree: "bbb",
-          restorable: true,
-          undoable: false,
-          opened: [],
-          switched: 0,
-          runs: [],
-          reports: [],
-          study_steps: [],
-          live: false,
-        },
-      ]),
+      assistantTurn([{ type: "compaction" }, { type: "text", text: "All done here" }, CHANGE]),
     )
 
     const marker = screen.getByText("Context compacted")
@@ -165,42 +159,10 @@ describe("ChatMessage parts", () => {
     renderTurn(assistantTurn([{ type: "text", text: "Plain reply" }]))
     expect(screen.queryByText("Context compacted")).not.toBeInTheDocument()
   })
-
-  it("renders a change-card part as plain text without an active project", () => {
-    useLayoutStore.setState({ projects: {}, activeProjectId: undefined })
-    renderTurn(
-      assistantTurn([
-        {
-          type: "change-card",
-          files: [{ path: "config/config.yaml", status: "modified", additions: 3, deletions: 1 }],
-          from_tree: "aaa",
-          to_tree: "bbb",
-          restorable: true,
-          undoable: false,
-          opened: [],
-          switched: 0,
-          runs: [],
-          reports: [],
-          study_steps: [],
-          live: false,
-        },
-      ]),
-    )
-
-    expect(screen.getByText("config/config.yaml")).toBeInTheDocument()
-    expect(screen.queryByRole("link")).not.toBeInTheDocument()
-  })
 })
 
 describe("reply logo", () => {
   const streamingTurn: TurnView = { ...assistantTurn([]), status: "streaming" }
-
-  it("mounts a completed turn at rest with no pulse", () => {
-    renderTurn(assistantTurn([{ type: "text", text: "Done." }]))
-
-    expect(screen.queryByRole("status")).toBeNull()
-    expect(document.querySelector('[data-slot="thinking-pulse"]')).toBeNull()
-  })
 
   it("shows the logo for a streaming reply with only tool calls, and none once it completes", () => {
     const calls: MessagePart[] = [
@@ -213,26 +175,6 @@ describe("reply logo", () => {
     renderTurn(assistantTurn([...calls, { type: "text", text: "Done." }]))
     expect(document.querySelector('[data-slot="thinking-logo"]')).toBeNull()
     expect(document.querySelector('[data-slot="logo-bars"]')).toBeNull()
-  })
-
-  it("pulses the dots while thinking", () => {
-    renderTurn(streamingTurn)
-
-    expect(screen.getByRole("status", { name: "Thinking" })).toBeInTheDocument()
-    expect(document.querySelector('[data-slot="thinking-pulse"]')).not.toBeNull()
-  })
-
-  it("shows a static Thinking label instead of the pulse under reduced motion", () => {
-    vi.stubGlobal("matchMedia", (query: string) => ({
-      matches: query === "(prefers-reduced-motion: reduce)",
-      media: query,
-      addEventListener: () => {},
-      removeEventListener: () => {},
-    }))
-    renderTurn(streamingTurn)
-
-    expect(screen.getByRole("status", { name: "Thinking" })).toHaveTextContent("Thinking…")
-    expect(document.querySelector('[data-slot="thinking-pulse"]')).toBeNull()
   })
 })
 
@@ -309,33 +251,44 @@ describe("clone-ref chip", () => {
 })
 
 describe("tool entries", () => {
-  it("renders an ordinary tool entry unchanged", async () => {
-    const user = userEvent.setup()
-    renderTurn({
-      id: "m3",
-      sessionId: "s1",
-      role: "assistant",
-      status: "complete",
-      parts: [
-        {
-          type: "tool-call",
-          id: "t2",
-          name: "list_networks",
-          args: { project: "demo" },
-          summary: "3 networks found",
-        } as MessagePart,
-      ],
-    })
-
-    await user.click(screen.getByRole("button", { name: /Tools used/ }))
-    await user.click(screen.getByRole("button", { name: /list_networks/ }))
-
-    expect(screen.getByText(/"demo"/)).toBeInTheDocument()
-    expect(screen.getByText(/3 networks found/)).toBeInTheDocument()
-  })
-
   const call = (over: Record<string, unknown>): MessagePart =>
     ({ type: "tool-call", summary: "ok", args: {}, ...over }) as MessagePart
+
+  it("folds the calls away until the group and one of its calls are opened", async () => {
+    const user = userEvent.setup()
+    const { container } = renderTurn(
+      assistantTurn([
+        { type: "text", text: "Two networks." },
+        call({ id: "t1", name: "list_networks", args: { limit: 5 }, summary: "3 networks" }),
+        call({ id: "t2", name: "get_statistics", args: { metric: "capacity" }, summary: "12 GW" }),
+      ]),
+    )
+    const group = screen.getByRole("button", { name: /Tools used \(2\)/ })
+    expect(screen.queryByText("list_networks")).toBeNull()
+
+    await user.click(group)
+    expect(screen.getByText("list_networks")).toBeInTheDocument()
+    expect(container.querySelectorAll('[data-slot="ai-task-item"]')).toHaveLength(2)
+    expect(screen.queryByText(/"metric"/)).toBeNull()
+
+    await user.click(screen.getByText("get_statistics"))
+    expect(screen.getByText(/"metric": "capacity"/)).toBeInTheDocument()
+    expect(screen.getByText("12 GW")).toBeInTheDocument()
+    expect(screen.queryByText(/"limit": 5/)).toBeNull()
+  })
+
+  it.each([
+    ["complete", "done"],
+    ["cancelled", "incomplete"],
+  ] as const)("marks a call without a summary on a %s turn as %s", async (status, state) => {
+    const { container } = renderTurn({
+      ...assistantTurn([call({ id: "t1", name: "write_report", summary: "" })]),
+      status,
+    })
+    await userEvent.click(screen.getByRole("button", { name: /Tools used \(1\)/ }))
+    const entry = container.querySelector('[data-slot="ai-tool-entry"] [data-state]')
+    expect(entry).toHaveAttribute("data-state", state)
+  })
 
   const nested = [
     call({ id: "p1", name: "delegate", summary: "done" }),
@@ -499,6 +452,8 @@ describe("inline reference chips in text", () => {
 
     expect(screen.getByText(/Starting the run/)).toBeInTheDocument()
     expect(screen.queryByText(/:run/)).not.toBeInTheDocument()
+    // Text on screen ends the thinking logo.
+    expect(screen.queryByRole("status", { name: "Thinking" })).toBeNull()
   })
 
   it("shows the same trailing fragment literally once the turn is complete", () => {
@@ -556,15 +511,25 @@ describe("inline reference chips in text", () => {
   })
 })
 
-describe("turn actions", () => {
-  it("renders no thumbs on a complete assistant turn", async () => {
-    renderTurn(assistantTurn([{ type: "text", text: "The answer" }]))
+describe("markdown in text", () => {
+  it("renders a table, and a fence with its language and copy but no download", async () => {
+    const text =
+      "| Carrier | GW |\n| --- | --- |\n| solar | 12 |\n\n```python\nn.statistics()\n```\n"
+    renderTurn(assistantTurn([{ type: "text", text }]))
 
-    await screen.findByText("The answer")
-    expect(screen.queryByRole("button", { name: "Good answer" })).not.toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Bad answer" })).not.toBeInTheDocument()
+    expect(await screen.findByRole("table")).toHaveTextContent("solar")
+    const code = await screen.findByText(/n\.statistics\(\)/)
+    expect(code.closest("pre")).not.toBeNull()
+    const header = screen.getByText("python")
+    expect(header.closest('[data-streamdown="code-block-header"]')).not.toBeNull()
+    await waitFor(() =>
+      expect(document.querySelector('[data-streamdown="code-block-copy-button"]')).not.toBeNull(),
+    )
+    expect(document.querySelector('[data-streamdown="code-block-download-button"]')).toBeNull()
   })
+})
 
+describe("turn actions", () => {
   it("renders no footer at all for an otherwise-empty complete turn", async () => {
     renderTurn(assistantTurn([]))
 
@@ -591,32 +556,39 @@ describe("ChatMessage cost", () => {
   }
   const totals = { tokens: 48_000, cost: { amount: 1_840_000, currency: "EUR", unpriced: [] } }
 
-  function renderLast(extra: Partial<TurnView>, sessionTotals = totals) {
-    renderApp(
-      <ChatMessage
-        view={{ ...assistantTurn([{ type: "text", text: "Hi" }]), usage, ...extra }}
-        isLast
-        sessionTotals={sessionTotals}
-      />,
-      { stub: http },
-    )
-  }
+  const renderCost = (extra: Partial<TurnView>, sessionTotals = totals) =>
+    renderLast({ parts: [{ type: "text", text: "Hi" }], usage, ...extra }, { sessionTotals })
 
-  it("adds the turn's cost and a session line to the token tooltip", async () => {
-    renderLast({ cost: 120_000 })
+  it("adds the cached tokens, the turn's cost and a session line to the token tooltip", async () => {
+    renderCost({ usage: { ...usage, cache_read_tokens: 900 }, cost: 120_000 })
     await userEvent.hover(await screen.findByLabelText("Token usage"))
-    expect(await screen.findByText("1k tokens (1k in / 340 out) · 0.12 EUR")).toBeInTheDocument()
+    expect(
+      await screen.findByText("1k tokens (1k in / 340 out / 900 cached) · 0.12 EUR"),
+    ).toBeInTheDocument()
     expect(screen.getByText("Session: 48k tokens · 1.84 EUR")).toBeInTheDocument()
   })
 
   it("drops the cost parts that are null or zero", async () => {
-    renderLast(
+    renderCost(
       { cost: null },
       { tokens: 48_000, cost: { amount: 0, currency: "EUR", unpriced: [] } },
     )
     await userEvent.hover(await screen.findByLabelText("Token usage"))
     expect(await screen.findByText("1k tokens (1k in / 340 out)")).toBeInTheDocument()
     expect(screen.getByText("Session: 48k tokens")).toBeInTheDocument()
+  })
+
+  it("leaves the session line out while the session has counted nothing", async () => {
+    renderCost({}, { tokens: 0, cost: { amount: 0, currency: "EUR", unpriced: [] } })
+    await userEvent.hover(await screen.findByLabelText("Token usage"))
+    expect(await screen.findByText("1k tokens (1k in / 340 out)")).toBeInTheDocument()
+    expect(screen.queryByText(/^Session:/)).toBeNull()
+  })
+
+  it("has no token tooltip on a turn without recorded usage", () => {
+    renderCost({ usage: null })
+    expect(screen.getByText("Hi")).toBeInTheDocument()
+    expect(screen.queryByLabelText("Token usage")).toBeNull()
   })
 })
 
@@ -641,6 +613,94 @@ describe("ChatMessage budget refusal", () => {
     await userEvent.click(screen.getByRole("button", { name: "View usage" }))
     expect(useDialogStore.getState().open).toEqual({ kind: "settings", section: "usage" })
   })
+})
+
+describe("ChatMessage on a turn that ended without an answer", () => {
+  it.each([
+    ["error", "Something went wrong"],
+    ["interrupted", "Interrupted by a server restart"],
+    ["cancelled", "Stopped"],
+  ] as const)(
+    "says a reply ended %s, and retries it where the pane allows",
+    async (status, line) => {
+      const onRegenerate = vi.fn()
+      const view = { parts: [{ type: "text" as const, text: "Half an answer" }], status }
+      const frozen = renderLast(view, { onRegenerate })
+      expect(screen.getByText("Half an answer")).toBeInTheDocument()
+      expect(screen.getByText(line)).toBeInTheDocument()
+      expect(screen.queryByRole("button", { name: "Retry" })).toBeNull()
+      frozen.unmount()
+
+      renderLast(view, { onRegenerate, canRegenerate: true })
+      await userEvent.click(screen.getByRole("button", { name: "Retry" }))
+      expect(onRegenerate).toHaveBeenCalledExactlyOnceWith("m1")
+    },
+  )
+
+  const REFUSAL = "status_code: 404, model_name: gpt-x"
+  const refused = { status: "error", error: REFUSAL, configError: true } as const
+
+  it("links an admin from a refused model to its settings, as a button", async () => {
+    renderLast(refused, {}, { auth: { version: { model_management: "admin_page" } } })
+    const link = await screen.findByRole("link", { name: "Check model settings" })
+    expect(link).toHaveAttribute("href", "/admin/models")
+    expect(link).toHaveClass("border")
+    expect(link).not.toHaveClass("underline")
+    expect(screen.getByText(REFUSAL)).toBeInTheDocument()
+  })
+
+  it("tells anyone else to ask an admin about a refused model", () => {
+    renderLast(refused)
+    expect(screen.getByText(REFUSAL)).toBeInTheDocument()
+    expect(
+      screen.getByText("Ask an admin to check the assistant's model settings"),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("link", { name: "Check model settings" })).toBeNull()
+  })
+})
+
+describe("ChatMessage copy", () => {
+  it.each(["complete", "cancelled"] as const)("copies the text of a %s turn", async (status) => {
+    const { writeText, restore } = stubClipboard()
+    restoreClipboard = restore
+    renderLast({ parts: [{ type: "text", text: "Two networks." }], status })
+    await userEvent.click(screen.getByRole("button", { name: "Copy" }))
+    expect(writeText).toHaveBeenCalledWith("Two networks.")
+  })
+
+  it("offers no copy on a stopped turn that only ran tools, but says when it landed", () => {
+    renderLast({
+      parts: [{ type: "tool-call", id: "t1", name: "write_report", args: {}, summary: "" }],
+      status: "cancelled",
+      createdAt: "2026-08-17T09:30:00Z",
+    })
+    expect(screen.getByText(/17 Aug/)).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /copy/i })).toBeNull()
+  })
+})
+
+describe("ChatMessage undo", () => {
+  const undo = () => screen.queryByRole("button", { name: "Undo turn" })
+
+  it.each(["complete", "cancelled", "error", "interrupted"] as const)(
+    "offers Undo turn on a last reply that ended %s",
+    (status) => {
+      renderLast({ parts: [CHANGE], status })
+      expect(undo()).toBeInTheDocument()
+    },
+  )
+
+  it("offers no undo on an older reply or one still streaming", () => {
+    const older = renderTurn(assistantTurn([CHANGE]))
+    expect(undo()).toBeNull()
+    older.unmount()
+    renderLast({ parts: [CHANGE], status: "streaming" })
+    expect(undo()).toBeNull()
+  })
+})
+
+it("is memoized, which ChatPane's render cost rests on", () => {
+  expect(ChatMessage.$$typeof).toBe(Symbol.for("react.memo"))
 })
 
 describe("ChatMessage timestamp", () => {

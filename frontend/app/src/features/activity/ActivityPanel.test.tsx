@@ -63,23 +63,21 @@ const render = (onOpen: (d: TabDescriptor) => void = vi.fn()) =>
 
 describe("ActivityPanel", () => {
   it("lists running and queued runs first", async () => {
-    render()
-    await screen.findByRole("button", { name: /done1/ })
+    const onOpen = vi.fn()
+    render(onOpen)
+    const done = await screen.findByRole("button", { name: /done1/ })
     const names = screen.getAllByRole("button").map((b) => b.textContent ?? "")
     const at = (id: string) => names.findIndex((n) => n.includes(id))
     expect(at("live1")).toBeLessThan(at("done1"))
     expect(at("wait1")).toBeLessThan(at("done1"))
-  })
-
-  it("counts a running run's jobs against the run's total and names the running rules", async () => {
-    render()
-    expect(await screen.findByText(/1 of 100 jobs/)).toBeInTheDocument()
-    expect(await screen.findByText(/solve/)).toBeInTheDocument()
+    await userEvent.click(done)
+    expect(onOpen).toHaveBeenCalledWith({ kind: "run", runId: "done1", projectId: "A" })
   })
 
   it("refreshes the count and the running rules on a refetch", async () => {
     const { client } = render()
     expect(await screen.findByText(/solve/)).toBeInTheDocument()
+    expect(screen.getByText(/1 of 100 jobs/)).toBeInTheDocument()
     routeRuns(2)
     stub.route("/api/v1/runs/live1/jobs", jobs("plot_summary"))
     await act(async () => {
@@ -129,13 +127,6 @@ describe("ActivityPanel", () => {
     expect(
       await screen.findByText(/742 runs · click opens in the focused group/),
     ).toBeInTheDocument()
-  })
-
-  it("opens the run on a click", async () => {
-    const onOpen = vi.fn()
-    render(onOpen)
-    await userEvent.click(await screen.findByRole("button", { name: /done1/ }))
-    expect(onOpen).toHaveBeenCalledWith({ kind: "run", runId: "done1", projectId: "A" })
   })
 
   it("filters by status chip, with queued under Running, and All clears it", async () => {

@@ -20,7 +20,6 @@ import { ScriptedEventSource } from "@/test/scripted-event-source"
 import { ChatPane } from "./ChatPane"
 
 export let http: FetchStub
-let restoreClipboard: (() => void) | undefined
 
 /** Registers the per-test setup and teardown every ChatPane file shares. */
 export function installChatPaneLifecycle() {
@@ -33,18 +32,12 @@ export function installChatPaneLifecycle() {
   afterEach(() => {
     vi.unstubAllGlobals()
     useLayoutStore.setState({ projects: {}, activeProjectId: null })
-    restoreClipboard?.()
-    restoreClipboard = undefined
     // The draft stash outlives the pane, so tests sharing session s1 must not inherit text.
     clearChatDraft(sessionDraftKey("s1"))
     // The monitor card persists its collapse toggle per session, so a test that
     // collapses it must not leave the key set for the next one.
     localStorage.clear()
   })
-}
-
-export const setRestoreClipboard = (restore: () => void) => {
-  restoreClipboard = restore
 }
 
 const VIEW_PATH = "/api/v1/agent/sessions/s1"
@@ -169,17 +162,6 @@ export const userMessage = (text: string, overrides: Partial<TestMessage> = {}):
   active: true,
   status: "complete",
   created_at: "2026-08-17T09:29:00Z",
-  ...overrides,
-})
-
-export const eventMessage = (overrides: Partial<TestMessage> = {}): TestMessage => ({
-  id: "e1",
-  role: "event",
-  parts: { version: 1, parts: [{ type: "text", text: "Run finished" }] },
-  parts_seq: "0",
-  active: true,
-  status: "complete",
-  created_at: "2026-08-17T09:29:30Z",
   ...overrides,
 })
 

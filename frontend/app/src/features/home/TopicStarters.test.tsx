@@ -60,12 +60,6 @@ beforeEach(() => {
 })
 
 describe("TopicStarters", () => {
-  it("shows the topic tiles under a heading", async () => {
-    setup()
-    expect(await screen.findByRole("button", { name: /Alpha topic/ })).toBeEnabled()
-    expect(screen.getByRole("heading", { name: "Ask the assistant" })).toBeInTheDocument()
-  })
-
   it("starts a topic session from a tile click and makes it active", async () => {
     setup()
     await userEvent.click(await screen.findByRole("button", { name: /Alpha topic/ }))
@@ -78,13 +72,9 @@ describe("TopicStarters", () => {
       (r) => r.path === `/api/v1/agent/sessions/${SESSION_ID}/messages`,
     )
     expect(msg?.body).toMatchObject({ content: "" })
-  })
-
-  it("re-enables the tiles after a successful start", async () => {
-    setup()
-    await userEvent.click(await screen.findByRole("button", { name: /Alpha topic/ }))
-    await waitFor(() => expect(useActiveSessions.getState().activeSessions.A).toBe(SESSION_ID))
+    // Project Home stays mounted after the start, so its tiles come back.
     await waitFor(() => expect(screen.getByRole("button", { name: /Alpha topic/ })).toBeEnabled())
+    expect(screen.getByRole("heading", { name: "Ask the assistant" })).toBeInTheDocument()
   })
 
   it("leaves the tiles inert for a viewer", async () => {

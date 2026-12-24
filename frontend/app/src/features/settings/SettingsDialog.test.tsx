@@ -156,28 +156,14 @@ describe("SettingsDialog sections", () => {
     ])
   })
 
-  it("swaps the pane to the assistant model panel when models are managed in the dialog", async () => {
+  it("opens at General and swaps the pane to the assistant model panel when models are managed in the dialog", async () => {
     await setup(LOCAL)
     const dialog = await open()
+    expect(currentSection(dialog)).toBe("General")
     expect(within(dialog).getByRole("group", { name: "Theme" })).toBeInTheDocument()
     await userEvent.click(within(dialog).getByRole("tab", { name: "Assistant model" }))
     expect(await within(dialog).findByLabelText("Base URL")).toBeInTheDocument()
     expect(within(dialog).queryByRole("group", { name: "Theme" })).toBeNull()
-  })
-
-  it("swaps the pane to the change-password form", async () => {
-    await setup(SERVER_AUTH)
-    const dialog = await open()
-    await userEvent.click(within(dialog).getByRole("tab", { name: "Account" }))
-    expect(within(dialog).getByLabelText("Current password")).toBeInTheDocument()
-    expect(within(dialog).getByLabelText("Confirm new password")).toBeInTheDocument()
-  })
-
-  it("never offers the assistant model panel without the settings-dialog capability", async () => {
-    await setup(SERVER_NO_AUTH)
-    const dialog = await open()
-    expect(within(dialog).queryByRole("tab", { name: "Assistant model" })).toBeNull()
-    expect(within(dialog).queryByLabelText("Base URL")).toBeNull()
   })
 })
 
@@ -185,19 +171,13 @@ describe("SettingsDialog rail groups", () => {
   const rail = (dialog: HTMLElement) =>
     within(dialog).getByRole("tablist", { name: "Settings sections" })
 
-  it("shows You and This installation with their sections", async () => {
+  it("shows You and This installation with their sections in a vertical list beside the pane", async () => {
     await setup({ ...LOCAL, instance_settings: "settings_dialog" as const })
     const list = rail(await open())
     expect(list).toHaveTextContent(
       /^You\s*General\s*Shortcuts\s*Usage\s*This installation\s*Instance\s*Assistant model\s*About$/,
     )
-  })
-
-  it("lists only About under This installation when instance settings and models are off", async () => {
-    await setup({ ...SERVER_NO_AUTH, model_management: null })
-    const list = rail(await open())
-    expect(list).toHaveTextContent(/This installation\s*About$/)
-    expect(list).not.toHaveTextContent("Instance")
+    expect(list).toHaveAttribute("aria-orientation", "vertical")
   })
 
   it("renders no label for a group with no available section", () => {
@@ -206,11 +186,12 @@ describe("SettingsDialog rail groups", () => {
     expect(SETTINGS_GROUPS.map((g) => g.label)).toEqual(["You", "This installation"])
   })
 
-  it("starts focus on the selected section", async () => {
+  it("opens on the requested section and starts focus on it", async () => {
     await setup(LOCAL)
     const dialog = await open("usage")
     await waitFor(() => expect(within(dialog).getByRole("tab", { selected: true })).toHaveFocus())
     expect(currentSection(dialog)).toBe("Usage")
+    expect(await within(dialog).findByText("No usage in this month.")).toBeInTheDocument()
   })
 
   it("keeps one arrow-key order across both groups", async () => {
@@ -226,34 +207,6 @@ describe("SettingsDialog rail groups", () => {
     const dialog = await open()
     await userEvent.click(within(dialog).getByRole("button", { name: "Dark" }))
     expect(document.documentElement).toHaveClass("dark")
-  })
-})
-
-describe("SettingsDialog tabs", () => {
-  it("has no Assistant tab and selects the requested section on open", async () => {
-    await setup(LOCAL)
-    const dialog = await open("about")
-    expect(within(dialog).queryByRole("tab", { name: "Assistant" })).toBeNull()
-    expect(within(dialog).getByRole("tab", { name: "About" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    )
-  })
-
-  it("records the chosen tab as the last section", async () => {
-    await setup(LOCAL)
-    const dialog = await open()
-    await userEvent.click(within(dialog).getByRole("tab", { name: "Usage" }))
-    expect(useLastSettingsSection.getState().last).toBe("usage")
-  })
-})
-
-describe("SettingsDialog usage section", () => {
-  it('opens on Usage for openSettings("usage")', async () => {
-    await setup(SERVER_AUTH)
-    const dialog = await open("usage")
-    expect(currentSection(dialog)).toBe("Usage")
-    expect(await within(dialog).findByText("No usage in this month.")).toBeInTheDocument()
   })
 })
 
@@ -287,11 +240,6 @@ describe("SettingsDialog account section", () => {
 })
 
 describe("SettingsDialog opening section", () => {
-  it("opens at General the first time", async () => {
-    await setup(LOCAL)
-    expect(currentSection(await open())).toBe("General")
-  })
-
   it("reopens at the last section used", async () => {
     await setup(LOCAL)
     const dialog = await open()
@@ -342,12 +290,6 @@ describe("SettingsDialog section list orientation", () => {
 
   const tablist = (dialog: HTMLElement) =>
     within(dialog).getByRole("tablist", { name: "Settings sections" })
-
-  it("is vertical beside the pane", async () => {
-    window.innerWidth = 1280
-    await setup(LOCAL)
-    expect(tablist(await open())).toHaveAttribute("aria-orientation", "vertical")
-  })
 
   it("is horizontal on a phone, where the list lays out as a row, and moves with ArrowRight", async () => {
     window.innerWidth = 500

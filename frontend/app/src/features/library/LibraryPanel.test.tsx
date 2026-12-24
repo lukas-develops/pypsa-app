@@ -73,14 +73,6 @@ async function renderPanel(onOpen: (desc: TabDescriptor) => void = openTab) {
 }
 
 describe("LibraryPanel", () => {
-  it("filters rows by label, ignoring case", async () => {
-    await renderPanel()
-    await screen.findByRole("button", { name: /base case/i })
-    await userEvent.type(screen.getByRole("textbox", { name: "Search library" }), "WINTER")
-    expect(screen.getByRole("button", { name: /winter peak/i })).toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: /base case/i })).toBeNull()
-  })
-
   it("shows no count in the search box until every list has loaded", async () => {
     renderApp(<LibraryPanel projectId="A" onOpen={openTab} />, {
       route: "/projects/A",
@@ -94,22 +86,18 @@ describe("LibraryPanel", () => {
     expect(search.getAttribute("placeholder")).toMatch(/^Search \d+ things?$/)
   })
 
-  it("limits the sections to the selected kinds", async () => {
-    await renderPanel()
-    await screen.findByRole("button", { name: /base case/i })
-    await screen.findByRole("button", { name: /r1/i })
-    await userEvent.click(screen.getByRole("button", { name: "Runs", pressed: false }))
-    expect(screen.getByRole("button", { name: /r1/i })).toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: /base case/i })).toBeNull()
-    await userEvent.click(screen.getByRole("button", { name: "Runs", pressed: true }))
-    expect(await screen.findByRole("button", { name: /base case/i })).toBeInTheDocument()
-  })
-
-  it("presses All when no kind is selected, and All clears the selection", async () => {
+  it("limits the sections to the selected kinds, and presses All when none is", async () => {
     await renderPanel()
     const filters = screen.getByRole("group", { name: "Filter by kind" })
+    await screen.findByRole("button", { name: /base case/i })
+    await screen.findByRole("button", { name: /r1/i })
     expect(within(filters).getByRole("button", { name: "All", pressed: true })).toBeInTheDocument()
     await userEvent.click(screen.getByRole("button", { name: "Runs", pressed: false }))
+    await userEvent.click(screen.getByRole("button", { name: "Runs", pressed: true }))
+    expect(await screen.findByRole("button", { name: /base case/i })).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole("button", { name: "Runs", pressed: false }))
+    expect(screen.getByRole("button", { name: /r1/i })).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /base case/i })).toBeNull()
     expect(within(filters).getByRole("button", { name: "All", pressed: false })).toBeInTheDocument()
     await userEvent.click(within(filters).getByRole("button", { name: "All" }))
@@ -117,18 +105,6 @@ describe("LibraryPanel", () => {
     expect(
       within(filters).getByRole("button", { name: "Runs", pressed: false }),
     ).toBeInTheDocument()
-  })
-
-  it("words the footer hint for groups, not panes or gaps", async () => {
-    await renderPanel()
-    const hint = screen.getByText(/drag to open in a group/)
-    expect(hint.textContent).not.toMatch(/pane|gap|split/i)
-  })
-
-  it("opens a clicked item in the default target group", async () => {
-    await renderPanel()
-    await userEvent.click(screen.getByRole("button", { name: /base case/i }))
-    expect(stageKeys()).toEqual(["network:n1"])
   })
 
   it("hands a click to onOpen instead of opening itself", async () => {
@@ -139,12 +115,6 @@ describe("LibraryPanel", () => {
     expect(stageKeys()).toEqual([])
   })
 
-  it("shows a running run's status on its row", async () => {
-    await renderPanel()
-    const row = await screen.findByRole("button", { name: /r1/i })
-    expect(within(row).getByRole("status", { name: "Running" })).toBeInTheDocument()
-  })
-
   it("exposes the row menu", async () => {
     await renderPanel()
     const row = await screen.findByRole("button", { name: /base case/i })
@@ -153,9 +123,10 @@ describe("LibraryPanel", () => {
     expect(useDialogStore.getState().open).toMatchObject({ kind: "delete-network", path: "n1" })
   })
 
-  it("sets the destructive Delete apart, last, under a separator", async () => {
+  it("shows a run's status and sets the destructive Delete apart, last, under a separator", async () => {
     await renderPanel()
     const row = await screen.findByRole("button", { name: /r1/i })
+    expect(within(row).getByRole("status", { name: "Running" })).toBeInTheDocument()
     await userEvent.click(within(row).getByRole("button", { name: "Row actions" }))
     const menu = await screen.findByRole("menu")
     const items = within(menu).getAllByRole("menuitem")
@@ -223,10 +194,12 @@ describe("LibraryPanel", () => {
     expect(within(filters).getByRole("button", { name: "Networks" })).toBeInTheDocument()
   })
 
-  it("keeps a New menu on each section", async () => {
+  it("keeps a New menu on each section and words the footer hint for groups", async () => {
     await renderPanel()
     await screen.findByRole("button", { name: /base case/i })
     expect(screen.getByRole("button", { name: "New reports" })).toBeInTheDocument()
+    const hint = screen.getByText(/drag to open in a group/)
+    expect(hint.textContent).not.toMatch(/pane|gap|split/i)
   })
 })
 

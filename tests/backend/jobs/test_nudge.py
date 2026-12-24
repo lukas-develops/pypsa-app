@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.jobs import nudge as job_nudge
 from pypsa_app.backend.jobs import queue
 from pypsa_app.backend.jobs.nudge import (
     JobNudge,
@@ -22,7 +23,6 @@ from pypsa_app.backend.jobs.nudge import (
 )
 from pypsa_app.backend.models import Job
 from pypsa_app.backend.settings import JOB_KINDS, JobKind
-from pypsa_app.backend.settings import current as current_settings
 from tests.support.settings import settings_override
 from tests.support.waiting import async_wait_for
 
@@ -218,7 +218,9 @@ async def test_a_restored_subscription_logs_once_and_rearms_the_warning(
 
 
 async def test_build_picks_redis_in_server_mode_and_memory_in_local() -> None:
-    assert isinstance(build_job_nudge(current_settings().infra), MemoryJobNudge)
+    # A process that installed none builds its own on first use.
+    job_nudge.nudge.reset()
+    assert isinstance(job_nudge.current(), MemoryJobNudge)
     server = build_job_nudge(
         settings_override(
             mode="server",

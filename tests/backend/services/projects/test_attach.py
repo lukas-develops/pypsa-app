@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 from typing import TYPE_CHECKING
 
 import pytest
@@ -26,6 +27,7 @@ from pypsa_app.backend.workdir.paths import (
 from pypsa_app.backend.workdir.record import convert_to_record
 from tests.support.git import mark_checkout
 from tests.support.networks import write_nc
+from tests.support.shared import built_once
 from tests.support.users import add_project, editor_access
 from tests.support.workdir import add_live_run
 
@@ -64,17 +66,13 @@ def project(db: Session) -> Project:
     return project
 
 
-@pytest.fixture
-def shared(project: Project, tmp_path: Path) -> Path:
-    """The instance's folder for the model: one converted network, one input file."""
-    runs = settings.registered_runs_path
-    assert runs is not None
-    root = runs / MODEL
+def _registered_run(root: Path) -> None:
+    """A folder of registered runs: one converted network, one input file."""
     source = write_nc(root / SOLVED)
     convert_to_record(
         source,
         root / RECORD,
-        staging_root=tmp_path / "staging",
+        staging_root=root / "staging",
         origin="converted",
         source_path=SOLVED,
         run_id=None,
@@ -82,8 +80,18 @@ def shared(project: Project, tmp_path: Path) -> Path:
         replace=False,
         currency=None,
     )
+    shutil.rmtree(root / "staging", ignore_errors=True)
     (root / REGIONS).parent.mkdir(parents=True)
     (root / REGIONS).write_text("{}")
+
+
+@pytest.fixture
+def shared(project: Project) -> Path:
+    """The instance's folder for the model, a copy of the one converted network."""
+    runs = settings.registered_runs_path
+    assert runs is not None
+    root = runs / MODEL
+    shutil.copytree(built_once("registered-run", _registered_run), root)
     return root
 
 

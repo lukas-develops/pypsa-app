@@ -48,6 +48,16 @@ def _unpublished(db: Session, project: Project, state: object, **kwargs: object)
     return fake, run
 
 
+def test_none_clears_the_flag(world) -> None:
+    db, project, _bkt = world
+    _fake, run = _unpublished(db, project, "none")
+
+    assert job.entry(run.id) == Outcome.SETTLED
+
+    db.expire_all()
+    assert db.get(Run, run.id).published is None
+
+
 def test_a_published_run_is_settled_without_delivery(world) -> None:
     db, project, _bkt = world
     fake, run = _unpublished(db, project, "delivered")

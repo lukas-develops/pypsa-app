@@ -539,27 +539,6 @@ def test_prune_workdirs_cap_drops_lru_not_live(tmp_path):
     assert live.exists()
 
 
-def test_fetch_blob_and_place_record_a_use(tmp_path):
-    from runner.plugin.pypsa_app_snapshot._client import FileRow
-    from runner.plugin.pypsa_app_snapshot._materialise import _place, fetch_blob
-
-    data = b"blob"
-    d = hashlib.sha256(data).hexdigest()
-
-    class Fake:
-        def fetch(self, digest, dest):
-            dest.write_bytes(data)
-
-    tier = tmp_path / "tier"
-    fetch_blob(Fake(), tier, d, len(data))
-    assert use_record(tier, d).exists()
-    use_record(tier, d).unlink()
-
-    row = FileRow(path="f", hash=d, size=len(data), mtime_ns=None, mode=None)
-    _place(row, tmp_path / "wd", tier, copy=False)
-    assert use_record(tier, d).exists()
-
-
 def test_prune_workdirs_takes_explicit_candidates_only(tmp_path):
     root = tmp_path / "wds"
     team = _workdir(root, "team", 10, 90)

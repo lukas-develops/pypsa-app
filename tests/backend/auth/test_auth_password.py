@@ -14,6 +14,10 @@ def test_hash_is_argon2id_and_not_the_plaintext() -> None:
     assert digest.startswith("$argon2id$")
 
 
+def test_hash_is_salted_so_two_hashes_of_one_password_differ() -> None:
+    assert hash_password("same-password") != hash_password("same-password")
+
+
 @pytest.mark.parametrize(
     ("attempt", "accepted"),
     [("s3cret-password", True), ("wrong-password", False)],

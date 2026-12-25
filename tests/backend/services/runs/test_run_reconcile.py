@@ -311,7 +311,7 @@ def test_lifespan_server_boot_with_a_backends_file_syncs_the_slurm_ssh_backend(
         "    remote_root: /scratch/pypsa-app\n"
     )
     settings_override(
-        infra={"redis_url": "redis://localhost:6379/0", "ratelimit_enabled": False},
+        infra={"redis_url": "redis://:pw@localhost:6379/0", "ratelimit_enabled": False},
         runs={
             "exec_runtime": "unsafe-process",
             "backends_file": str(backends_path),
@@ -342,7 +342,7 @@ def test_lifespan_server_boot_with_no_backends_file_deactivates_stale_rows(
     of an earlier boot's file and exec runtime deactivate instead of lingering."""
     monkeypatch.setattr(boot, "check_server_infrastructure", lambda _settings: None)
     settings_override(
-        infra={"redis_url": "redis://localhost:6379/0", "ratelimit_enabled": False}
+        infra={"redis_url": "redis://:pw@localhost:6379/0", "ratelimit_enabled": False}
     )
     assert settings_module.settings.runs_enabled is False
     with new_session() as db:
@@ -378,7 +378,7 @@ def test_lifespan_server_boot_with_local_off_fails_a_queued_local_run(
         "backends:\n  - {name: cluster, type: slurm-ssh, host: cluster.invalid}\n"
     )
     settings_override(
-        infra={"redis_url": "redis://localhost:6379/0", "ratelimit_enabled": False},
+        infra={"redis_url": "redis://:pw@localhost:6379/0", "ratelimit_enabled": False},
         runs={
             "exec_runtime": "unsafe-process",
             "local_enabled": False,
@@ -417,7 +417,7 @@ def test_lifespan_server_boot_with_an_explicit_missing_backends_file_refuses_to_
     monkeypatch.setattr(boot, "check_server_infrastructure", lambda _settings: None)
     missing_path = tmp_path / "does-not-exist.yaml"
     settings_override(
-        infra={"redis_url": "redis://localhost:6379/0", "ratelimit_enabled": False},
+        infra={"redis_url": "redis://:pw@localhost:6379/0", "ratelimit_enabled": False},
         runs={"backends_file": str(missing_path)},
     )
     cache_module.service.install(SimpleNamespace(ping=lambda: True))
@@ -466,7 +466,7 @@ def test_lifespan_server_boot_with_local_off_stops_a_running_local_run(
         "backends:\n  - {name: cluster, type: slurm-ssh, host: cluster.invalid}\n"
     )
     settings_override(
-        infra={"redis_url": "redis://localhost:6379/0", "ratelimit_enabled": False},
+        infra={"redis_url": "redis://:pw@localhost:6379/0", "ratelimit_enabled": False},
         runs={
             "exec_runtime": "unsafe-process",
             "local_enabled": False,

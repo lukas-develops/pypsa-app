@@ -70,6 +70,7 @@ SECRETS = {
     "agent.llm_api_key",
     "infra.telemetry_salt",
     "infra.feedback_sink_token",
+    "infra.redis_url",
 }
 
 

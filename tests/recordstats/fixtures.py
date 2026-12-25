@@ -9,6 +9,7 @@ the record the engine reads, each under a fresh id.
 from __future__ import annotations
 
 import logging
+import os
 import pickle
 import shutil
 import uuid
@@ -699,4 +700,6 @@ def require_stats_group(items: Sequence[pytest.Item]) -> None:
 
 def items_under(directory: Path, items: Sequence[pytest.Item]) -> list[pytest.Item]:
     """The items under `directory`, since a conftest hook sees the whole session."""
-    return [item for item in items if item.path.is_relative_to(directory)]
+    # `is_relative_to` builds every parent path, which took seconds per worker.
+    prefix = f"{directory}{os.sep}"
+    return [item for item in items if str(item.path).startswith(prefix)]

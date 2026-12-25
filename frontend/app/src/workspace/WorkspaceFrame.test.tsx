@@ -370,7 +370,7 @@ describe("WorkspaceFrame on desktop", () => {
     expect(panel).not.toHaveAttribute("inert")
   })
 
-  it("starts collapsed when chatHidden is persisted", async () => {
+  it("starts collapsed when chatHidden is persisted, and shows at the default split without a saved one", async () => {
     setFrame({ chatHidden: true })
     renderFrame()
     await screen.findByTestId("chat-pane")
@@ -379,6 +379,10 @@ describe("WorkspaceFrame on desktop", () => {
       assistant: 0,
       "editor-area": 100,
     })
+
+    collapsed = true
+    act(() => useLayoutStore.getState().setChatHidden(false))
+    expect(groupApi.setLayout).toHaveBeenCalledWith({ assistant: 28, "editor-area": 72 })
   })
 
   it("gives the column its gap and edge back while a drag opens it, before the release", async () => {

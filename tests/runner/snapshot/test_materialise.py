@@ -27,7 +27,7 @@ from runner.plugin.pypsa_app_snapshot import (
     walk,
 )
 from runner.plugin.pypsa_app_snapshot import _gitbundle as gitbundle
-from runner.plugin.pypsa_app_snapshot._materialise import _adopt, _place_entries
+from runner.plugin.pypsa_app_snapshot._materialise import _adopt, _place, _place_entries
 from runner.plugin.pypsa_app_snapshot._publish import Producer
 from runner.plugin.pypsa_app_snapshot._uses import touch_use, use_record
 from runner.plugin.pypsa_app_snapshot._walk import (
@@ -454,6 +454,22 @@ def test_a_lazy_row_is_a_dangling_link_that_walk_carries_forward(
     assert not use_record(tier, digest).exists()
     fetch_blob(store, tier, digest, len(b"network bytes"))
     assert net.read_bytes() == b"network bytes"
+
+
+def test_fetching_and_placing_a_blob_record_its_use(
+    published: Path, tmp_path: Path, store: HttpStore
+) -> None:
+    snap = store.snapshot(None)
+    assert snap is not None
+    [row] = [f for f in snap.files if f.path == "results/net.nc"]
+    tier = tmp_path / "dst-tier"
+
+    fetch_blob(store, tier, row.hash, row.size)
+    assert use_record(tier, row.hash).exists()
+
+    use_record(tier, row.hash).unlink()
+    _place(row, tmp_path / "dst", tier, copy=False)
+    assert use_record(tier, row.hash).exists()
 
 
 def test_a_link_to_a_lazy_row_survives_the_next_walk(

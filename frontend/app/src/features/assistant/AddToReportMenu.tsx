@@ -1,5 +1,8 @@
-/** "Add to report" menu for a chart pill's extra slot, appending `block` to the chosen report. */
-import { useState } from "react"
+/**
+ * The Add to report menu, which adds a chart as the citation of its `address` and anything else as
+ * the markdown `block`.
+ */
+import { useState, type ComponentProps } from "react"
 import { useNavigate } from "react-router"
 import { useQueryClient } from "@tanstack/react-query"
 import { FilePlus2, FileText } from "lucide-react"
@@ -12,14 +15,15 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import {
+  useAppendToReport,
   createProjectReport,
   showApiError,
   toast,
-  useAppendReport,
   useProject,
   useProjectContents,
 } from "@/lib/api/queries"
 import type { ProjectReportRef } from "@/lib/api/types"
+import { citeDirective } from "@/features/charts"
 import { canEdit } from "@/lib/roles"
 import { focusedReportId, openReportIds, tabHref } from "@/workspace"
 
@@ -69,29 +73,54 @@ function ReportItems({
   )
 }
 
-export function AddToReportMenu({ projectId, block }: { projectId: string; block: string }) {
+type Addition = { address: string; block?: never } | { block: string; address?: never }
+
+export function AddToReportMenu({
+  projectId,
+  address,
+  block,
+  size,
+  variant,
+  onAdded,
+}: Addition & {
+  projectId: string
+  /** Called once the report holds the addition. */
+  onAdded?: () => void
+  size?: ComponentProps<typeof IconButton>["size"]
+  variant?: ComponentProps<typeof IconButton>["variant"]
+}) {
   const { data: project } = useProject(projectId)
   const { data: contents } = useProjectContents(projectId)
   const qc = useQueryClient()
   const navigate = useNavigate()
-  const append = useAppendReport()
+  const append = useAppendToReport(projectId)
   const [creating, setCreating] = useState(false)
   if (!project || !canEdit(project.effective_role)) return null
 
   const add = (reportId: string) =>
     append.mutate(
-      { reportId, markdown: block },
       {
-        onSuccess: ({ report, appended }) =>
+        reportId,
+        markdown: address === undefined ? block : citeDirective(address),
+        cites: address,
+      },
+      {
+        onSuccess: ({ report, appended }) => {
+          onAdded?.()
           toast.success(`${appended ? "Added to" : "Already in"} ${report.name}`, {
             action: {
               label: "Open",
               onClick: () =>
                 navigate(
-                  tabHref({ kind: "report", reportId: report.id, projectId: report.project_id }),
+                  tabHref({
+                    kind: "report",
+                    reportId: report.id,
+                    projectId: report.project_id,
+                  }),
                 ),
             },
-          }),
+          })
+        },
         onError: showApiError,
       },
     )
@@ -110,7 +139,13 @@ export function AddToReportMenu({ projectId, block }: { projectId: string; block
     <DropdownMenu>
       <DropdownMenuTrigger
         render={
-          <IconButton label="Add to report" type="button" disabled={append.isPending || creating} />
+          <IconButton
+            label="Add to report"
+            type="button"
+            size={size}
+            variant={variant}
+            disabled={append.isPending || creating}
+          />
         }
       >
         <FilePlus2 className="size-3.5" />

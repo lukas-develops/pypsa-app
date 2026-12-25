@@ -10,30 +10,27 @@ import {
   TriangleAlert,
   Unplug,
 } from "lucide-react"
-import { memo, useEffect, useRef, useState } from "react"
+import { memo } from "react"
 import { cn } from "@/lib/utils"
 import { ModelSettingsHint } from "./ModelSettingsHint"
 import { Message, MessageContent } from "./Message"
 import { Response } from "./Response"
 import { ThinkingLogo } from "./ThinkingLogo"
-import { ToolsUsed, type ToolCallView, type ToolState } from "./ToolsUsed"
+import { WorkTimeline, type Reveal } from "./WorkTimeline"
+import type { Watch } from "./live-work"
 import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { hideTrailingRef } from "@/workspace/references/remark-entity-refs"
 import { IconButton } from "@/components/icon-button"
-import { ReferenceChip } from "@/workspace/references/ReferenceChip"
 import type { CostBlock, MessagePart, TokenUsage } from "@/lib/api/types"
-import { copyToClipboard } from "@/lib/clipboard"
 import { compactTokens, parseServerDate } from "@/lib/format"
-import { ChangeCard } from "./ChangeCard"
-import { LayoutLines } from "./LayoutLines"
+import { useCopied } from "@/lib/use-copied"
+import { TurnCard } from "./TurnCard"
 import { useMoney } from "@/lib/stores/auth"
 import { openSettings } from "@/lib/stores/dialogs"
 import { RunChip } from "@/features/runs"
-import { ChartRefCard } from "./ChartRefCard"
 import { ChatChart } from "./ChatChart"
 import { CompactionMarker } from "./CompactionMarker"
-import { CloneChip } from "./CloneChip"
 import { partsText, type TurnView } from "./turn"
 import { AnswerCards } from "./AnswerCards"
 import { AskCards } from "./AskCards"
@@ -79,8 +76,20 @@ export const ChatMessage = memo(function ChatMessage({
   versionPending,
   isLast,
   sessionTotals,
+  watches,
+  lastReply,
+  reveal,
+  coveredRuns,
 }: {
   view: TurnView
+  /** An event row's run ids that a turn card above lists, joined by a space. */
+  coveredRuns?: string
+  /** The monitors this reply armed. */
+  watches?: Watch[]
+  /** Whether no other reply follows, set on a reply with watches only. */
+  lastReply?: boolean
+  /** Passed to the reply whose row was asked for. */
+  reveal?: Reveal
   /** Passed to the last row only. */
   sessionTotals?: SessionTotals
   /** Offers another reply to the same prompt: the Retry button on a failed or
@@ -93,45 +102,63 @@ export const ChatMessage = memo(function ChatMessage({
   versionPending?: boolean
   isLast?: boolean
 }) {
-  if (view.role === "event") return <EventMessage view={view} />
+  if (view.role === "event") return <EventMessage view={view} coveredRuns={coveredRuns} />
 
   if (view.role === "user") {
     const text = partsText(view.parts)
     const answers = view.parts.flatMap((p) => (p.type === "answer" ? [p] : []))
     return (
-      <Message from="user">
-        <div className="group relative flex w-full flex-col items-start gap-1">
+      <Message from="user" id={view.id}>
+        <div className="group relative flex w-full flex-col items-end gap-1">
           {answers.length > 0 && <AnswerCards answers={answers} />}
-          {text && (
-            <MessageContent className="max-w-full whitespace-pre-wrap">{text}</MessageContent>
-          )}
+          {text && <MessageContent>{text}</MessageContent>}
           <TurnActions view={view} isLast={isLast} />
         </div>
       </Message>
     )
   }
 
-  const tools = toolCalls(view)
   const lastTextIndex = view.parts.reduce((last, p, i) => (p.type === "text" ? i : last), -1)
-  const thinking = view.status === "streaming" && !view.parts.some((p) => p.type !== "tool-call")
+  // A study step without any call yet shows the timeline last, where its first call will land.
+  const firstCall = view.parts.findIndex((p) => p.type === "tool-call")
+  const timelineAt = firstCall >= 0 ? firstCall : view.step?.node.title ? view.parts.length : -1
+  const thinking = view.status === "streaming" && timelineAt < 0 && view.parts.length === 0
+  const content = view.parts.map((part, i) => {
+    // Both render as timeline rows.
+    if (part.type === "tool-call" || part.type === "branch-report") return null
+    return (
+      <PartView
+        key={i}
+        part={part}
+        messageId={view.id}
+        hideTrailing={view.status === "streaming" && i === lastTextIndex}
+      />
+    )
+  })
+  if (timelineAt >= 0) {
+    content.splice(
+      timelineAt,
+      0,
+      <WorkTimeline
+        key="timeline"
+        view={view}
+        watches={watches}
+        lastReply={lastReply}
+        reveal={reveal}
+      />,
+    )
+  }
 
   return (
-    <Message from="assistant">
+    <Message from="assistant" id={view.id}>
       <MessageContent className="group relative flex flex-col gap-2">
         {thinking && <ThinkingLogo />}
-        {view.parts.map((part, i) => {
-          if (part.type === "tool-call") return null
-          return (
-            <PartView
-              key={i}
-              part={part}
-              messageId={view.id}
-              sessionId={view.sessionId}
-              canUndo={isLast === true && view.status !== "streaming"}
-              hideTrailing={view.status === "streaming" && i === lastTextIndex}
-            />
-          )
-        })}
+        {content}
+        <TurnCard
+          parts={view.parts}
+          turn={{ sessionId: view.sessionId, messageId: view.id }}
+          canUndo={isLast === true && view.status !== "streaming"}
+        />
         {view.parts.some((p) => p.type === "compaction") && <CompactionMarker />}
         {view.status === "cancelled" && (
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -193,7 +220,6 @@ export const ChatMessage = memo(function ChatMessage({
             )}
           </div>
         )}
-        <ToolsUsed calls={tools} streaming={view.status === "streaming"} />
         {(view.status === "complete" || view.status === "cancelled") && (
           <TurnActions
             view={view}
@@ -211,55 +237,31 @@ export const ChatMessage = memo(function ChatMessage({
   )
 })
 
-/** A system event, e.g. a settled run or clone resuming the chat.
+/** A system event, e.g. a settled run resuming the chat.
  * Only the first line renders here, full logs live on the run page. The text
  * line drops whenever any ref part is present, since its chip already covers
  * it. */
-function EventMessage({ view }: { view: TurnView }) {
+function EventMessage({ view, coveredRuns }: { view: TurnView; coveredRuns?: string }) {
   const textPart = view.parts.find((p) => p.type === "text")
   const firstLine = textPart?.text.split("\n")[0] ?? ""
   const runRefs = view.parts.filter((p) => p.type === "run-ref")
-  const cloneRefs = view.parts.filter((p) => p.type === "clone-ref")
-  const showText = firstLine && runRefs.length === 0 && cloneRefs.length === 0
+  const showText = firstLine && runRefs.length === 0
+  const covered = coveredRuns?.split(" ") ?? []
 
   return (
-    <div className="mx-auto flex w-fit max-w-80p flex-col items-center gap-1.5 py-1 text-xs text-muted-foreground">
+    <div
+      data-testid="event-row"
+      className="mx-auto flex w-fit max-w-80p flex-col items-center gap-1.5 py-1 text-xs text-muted-foreground"
+    >
       {showText && <span>{firstLine}</span>}
-      {runRefs.map((p, i) => (
-        <RunChip key={`${p.run_id}-${i}`} runId={p.run_id} name={p.name} />
-      ))}
-      {cloneRefs.map((p, i) => (
-        <CloneChip key={`${p.project_id}-${i}`} part={p} />
-      ))}
+      {runRefs.map(
+        (p, i) =>
+          !covered.includes(p.run_id) && (
+            <RunChip key={`${p.run_id}-${i}`} runId={p.run_id} name={p.name} />
+          ),
+      )}
     </div>
   )
-}
-
-/** Every tool call of the turn, in the order the agent made them. A call a
- * subagent made nests under the earlier call whose id is its `parent_id`, one
- * level deep; one whose parent is missing, or is itself a nested child, stays
- * at the top level (deliberately one level deep). */
-function toolCalls(view: TurnView): ToolCallView[] {
-  const top: ToolCallView[] = []
-  const byId = new Map<string, ToolCallView>()
-  for (const p of view.parts) {
-    if (p.type !== "tool-call") continue
-    const call: ToolCallView = {
-      name: p.name,
-      args: p.args,
-      summary: p.summary,
-      state: toolState(p.summary, view.status),
-      ...(p.agent ? { agent: p.agent } : {}),
-    }
-    const parent = p.parent_id ? byId.get(p.parent_id) : undefined
-    if (parent) {
-      parent.children = [...(parent.children ?? []), call]
-    } else {
-      top.push(call)
-      byId.set(p.id, call)
-    }
-  }
-  return top
 }
 
 /** Per-turn footer with copy, token counts and time. Always shown on the last
@@ -286,19 +288,9 @@ function TurnActions({
   const text = partsText(view.parts)
   const { usage } = view
   const money = useMoney()
-  const [copied, setCopied] = useState(false)
-  const resetTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  useEffect(() => () => clearTimeout(resetTimer.current), [])
+  const { copied, copy } = useCopied()
 
   const empty = !text && !usage && !view.createdAt
-
-  const copy = async () => {
-    if (await copyToClipboard(text)) {
-      setCopied(true)
-      clearTimeout(resetTimer.current)
-      resetTimer.current = setTimeout(() => setCopied(false), 1500)
-    }
-  }
 
   if (empty) return null
 
@@ -312,7 +304,10 @@ function TurnActions({
           : // Older turns reveal their actions over the gap below, so they add no height. The 24px row
             // starts 4px up, which keeps its 16px of icons and text inside the 16px gap. No z-index, so
             // the next turn paints over the row's last 4px and keeps the clicks there.
-            "pointer-events-none absolute top-full left-0 -translate-y-1 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100",
+            cn(
+              "pointer-events-none absolute top-full -translate-y-1 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100",
+              view.role === "user" ? "right-0" : "left-0",
+            ),
       )}
     >
       {text && (
@@ -321,7 +316,7 @@ function TurnActions({
           type="button"
           variant="muted"
           size="icon-xs"
-          onClick={copy}
+          onClick={() => void copy(text)}
         >
           {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
         </IconButton>
@@ -392,19 +387,14 @@ function TurnActions({
   )
 }
 
-/** Text, change cards, reports and charts. Tool calls are grouped a level up. */
+/** One part of a reply that is not a timeline row. */
 function PartView({
   part,
   messageId,
-  sessionId,
-  canUndo,
   hideTrailing,
 }: {
-  part: Exclude<MessagePart, { type: "tool-call" }>
+  part: Exclude<MessagePart, { type: "tool-call" | "branch-report" }>
   messageId: string
-  sessionId: string
-  /** Whether this is the session's last, settled reply, the only one an undo applies to. */
-  canUndo: boolean
   /** While the turn is still streaming, hides a trailing fragment of the last text part
    * that could still turn into a reference chip once more tokens arrive. */
   hideTrailing?: boolean
@@ -412,30 +402,14 @@ function PartView({
   switch (part.type) {
     case "text":
       return <Response>{hideTrailing ? hideTrailingRef(part.text) : part.text}</Response>
-    case "change-card":
-      return (
-        <div className="my-2">
-          <ChangeCard part={part} turn={{ sessionId, messageId }} canUndo={canUndo && !part.live} />
-        </div>
-      )
-    case "report-ref":
-      return (
-        <div className="text-xs">
-          <ReferenceChip kind="report" id={part.report_id} />
-        </div>
-      )
     case "chart":
       return <ChatChart part={part} />
+    case "change-card":
     case "chart-ref":
-      return (
-        <div className="my-2">
-          <ChartRefCard part={part} />
-        </div>
-      )
+    case "document-ref":
     case "layout":
-      return <LayoutLines part={part} />
     case "compaction":
-      // Rendered once after all other parts, see ChatMessage.
+      // The turn card and the compaction marker render once per message, not per part.
       return null
     case "ask":
       return (
@@ -451,11 +425,4 @@ function PartView({
     default:
       return null
   }
-}
-
-/** Empty summary means running while streaming, incomplete only if the turn stopped or failed. */
-function toolState(summary: string, turnStatus: TurnView["status"]): ToolState {
-  if (summary) return "done"
-  if (turnStatus === "streaming") return "running"
-  return turnStatus === "complete" ? "done" : "incomplete"
 }

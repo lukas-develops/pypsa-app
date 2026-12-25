@@ -8,8 +8,11 @@ import pytest
 
 from pypsa_app.backend.errors import NotFoundError, UnprocessableError
 from pypsa_app.backend.schemas.boards import PlaceDefinition
+from pypsa_app.backend.schemas.documents import ChartBody
+from pypsa_app.backend.services import boards
 from pypsa_app.backend.services.boards.compare import run_members
 from pypsa_app.backend.services.charts.recipes import RunSubject, outcomes
+from pypsa_app.backend.services.documents import service as documents
 from pypsa_app.backend.services.runs import control
 from tests.support.compare_runs import CompareWorld
 
@@ -30,8 +33,31 @@ def test_the_catalogue_appears_in_order_with_skips_reasoned(db: Session) -> None
     assert (board.scope_kind, board.scope_id) == ("compare", world.run_id)
 
 
+def test_pointing_a_catalogue_slot_adjusts_it(db: Session) -> None:
+    world = CompareWorld(db)
+    slot = next(f for f in world.board().figures if f.slug)
+    assert slot.slug is not None
+    chart = documents.create(
+        db,
+        world.editor,
+        "chart",
+        "Chat chart",
+        ChartBody(definition=world.chart(world.members()[:2], fold=3)),
+        listed=False,
+    )
+    place = boards.address_of("compare", world.run_id, slot.slug)
+
+    boards.point_at(db, world.editor, place, chart.id)
+    db.commit()
+
+    adjusted = next(f for f in world.board().figures if f.entry_id == slot.slug)
+    assert adjusted.origin == "adjusted"
+    assert adjusted.document is not None
+    assert adjusted.document.id == chart.id
+
+
 def test_a_compare_board_takes_solved_compare_figures(db: Session) -> None:
-    """Appended, over a network outside the run, and in a slot. Gone with the run."""
+    """Appended over a network outside the run, and gone with the run."""
     world = CompareWorld(db)
     before = world.board().figures
     outside = world.stamp("outside", run=False)
@@ -45,15 +71,7 @@ def test_a_compare_board_takes_solved_compare_figures(db: Session) -> None:
     assert len(figures) == len(before) + 1
     assert figures[-1].entry_id == placed.entry_id
 
-    slug = next(f.slug for f in before if f.slug)
-    [adjusted] = world.place(
-        PlaceDefinition(
-            definition=world.chart(world.members()[:2], fold=3), replace=slug
-        )
-    )
-    assert (adjusted.entry_id, adjusted.origin) == (slug, "adjusted")
-
-    assert len(world.rows()) == 2
+    assert len(world.rows()) == 1
     control._remove_row(db, world.run)
     assert world.rows() == []
 

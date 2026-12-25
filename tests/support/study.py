@@ -49,7 +49,7 @@ if TYPE_CHECKING:
 MODEL = "alpha"
 ALPHA_URL = "https://example.org/org/alpha"
 EUR_URL = "https://github.com/LukasFrankenQ/pypsa-eur"
-FIXTURE_URL = "http://gitserver/workflow.git"
+FIXTURE_URL = "https://fixtures.invalid/workflow.git"
 # The key the repo's default config and consumer script both carry.
 CHANGE_KEY = "renewable.onwind.capacity_per_sqkm"
 
@@ -121,7 +121,7 @@ def bundle_doc(
     reference: str | None = None,
 ) -> dict[str, Any]:
     """A `Bundle` as the wire carries it: one config change citing the fixture
-    wind card at L1 unless told otherwise."""
+    wind card unless told otherwise."""
     doc: dict[str, Any] = {
         "model": model,
         "version_anchor": {"ref": "abc123", "date": "2026-01-01"},
@@ -130,7 +130,7 @@ def bundle_doc(
                 "key": key,
                 "value": value,
                 "justified_by": justified_by
-                or {"book": "generation_conversion", "card": "wind", "rung": "L1"},
+                or {"book": "generation_conversion", "card": "wind"},
             },
             *(extra_changes or []),
         ],
@@ -300,13 +300,12 @@ def make_change(
     *,
     book: str = "generation_conversion",
     card: str = "wind",
-    rung: str = "L1",
 ) -> ConfigChange:
-    """A config change citing one card rung."""
+    """A config change citing one card."""
     return ConfigChange(
         key=key,
         value=value,
-        justified_by=Justification(book=book, card=card, rung=rung),
+        justified_by=Justification(book=book, card=card),
     )
 
 

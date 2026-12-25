@@ -651,26 +651,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/agent/topics": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Topics
-         * @description Return the general study topics, for any active user.
-         */
-        get: operations["list_topics_api_v1_agent_topics_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/auth/login": {
         parameters: {
             query?: never;
@@ -915,114 +895,6 @@ export interface paths {
          * @description Forward the report to the console; its status and JSON body come back as-is.
          */
         post: operations["submit_api_v1_feedback_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/maps/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Maps
-         * @description Return the project's maps, newest first.
-         */
-        get: operations["list_maps_api_v1_maps__get"];
-        put?: never;
-        /**
-         * Create Map
-         * @description Create a map in a project the caller can edit.
-         */
-        post: operations["create_map_api_v1_maps__post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/maps/layers/render": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Render Map Layer
-         * @description Draw one layer with the hash of its source.
-         *
-         *     `missing` with the path for a source that is gone. A file a live run may
-         *     still write answers 409, as `/charts/render` does.
-         */
-        post: operations["render_map_layer_api_v1_maps_layers_render_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/maps/sources": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Sources
-         * @description Return the ready networks and the grid or geometry files a layer can read.
-         */
-        get: operations["list_sources_api_v1_maps_sources_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/maps/{map_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Map */
-        get: operations["get_map_api_v1_maps__map_id__get"];
-        /**
-         * Save Map
-         * @description Replace the whole document, refusing a write based on a replaced version.
-         *
-         *     The 409 carries the current map. A rename is a PUT with ``name`` only.
-         */
-        put: operations["save_map_api_v1_maps__map_id__put"];
-        post?: never;
-        /** Delete Map */
-        delete: operations["delete_map_api_v1_maps__map_id__delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/maps/{map_id}/duplicate": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Duplicate Map */
-        post: operations["duplicate_map_api_v1_maps__map_id__duplicate_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1332,6 +1204,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/charts/by-address": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Chart By Address
+         * @description Return the chart an address shows, also one hidden on its board.
+         */
+        get: operations["get_chart_by_address_api_v1_projects__project_id__charts_by_address_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/contents": {
         parameters: {
             query?: never;
@@ -1346,6 +1238,134 @@ export interface paths {
         get: operations["get_project_contents_api_v1_projects__project_id__contents_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Documents
+         * @description Return the project's documents of one kind, most recently saved first.
+         */
+        get: operations["list_documents_api_v1_projects__project_id__documents_get"];
+        put?: never;
+        /**
+         * Create Document
+         * @description Create a document; without a body it starts from the kind's empty one.
+         */
+        post: operations["create_document_api_v1_projects__project_id__documents_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/documents/{document_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Document
+         * @description Return the document at `version`, the newest by default.
+         */
+        get: operations["get_document_api_v1_projects__project_id__documents__document_id__get"];
+        /**
+         * Save Document
+         * @description Save a name, a body or both, made from `version`.
+         *
+         *     A newer version answers 409 with the current document.
+         */
+        put: operations["save_document_api_v1_projects__project_id__documents__document_id__put"];
+        post?: never;
+        /** Delete Document */
+        delete: operations["delete_document_api_v1_projects__project_id__documents__document_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/documents/{document_id}/duplicate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Duplicate Document */
+        post: operations["duplicate_document_api_v1_projects__project_id__documents__document_id__duplicate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/documents/{document_id}/keep": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Keep Document
+         * @description List a document made in a chat, so it stays when the chat is deleted.
+         */
+        post: operations["keep_document_api_v1_projects__project_id__documents__document_id__keep_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/documents/{document_id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Versions
+         * @description Return the document's versions, newest first.
+         */
+        get: operations["list_versions_api_v1_projects__project_id__documents__document_id__versions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/documents/{document_id}/versions/{number}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore Version
+         * @description Append an old version's body as the newest version.
+         */
+        post: operations["restore_version_api_v1_projects__project_id__documents__document_id__versions__number__restore_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1384,6 +1404,49 @@ export interface paths {
          * @description Redirect to the file's URL on the file host.
          */
         get: operations["redirect_to_file_api_v1_projects__project_id__files__path__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/map-layers/render": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Render Map Layer
+         * @description Draw one layer with the hash of its source.
+         *
+         *     `missing` with the path for a source that is gone. A file a live run may
+         *     still write answers 409, as `/charts/render` does.
+         */
+        post: operations["render_map_layer_api_v1_projects__project_id__map_layers_render_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/map-sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Sources
+         * @description Return the ready networks and the grid or geometry files a layer can read.
+         */
+        get: operations["list_sources_api_v1_projects__project_id__map_sources_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1709,6 +1772,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/uses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Uses
+         * @description Return the places showing what an address shows, without chat `session_id`.
+         */
+        get: operations["get_uses_api_v1_projects__project_id__uses_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/workdir/files": {
         parameters: {
             query?: never;
@@ -1742,86 +1825,7 @@ export interface paths {
          */
         get: operations["get_project_workflow_api_v1_projects__project_id__workflow_get"];
         put?: never;
-        /**
-         * Clone Project Workflow
-         * @description Clone the project's workflow into its workdir in the background.
-         *
-         *     Needs the EDITOR role, a viewer is refused.
-         */
-        post: operations["clone_project_workflow_api_v1_projects__project_id__workflow_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/reports/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Reports
-         * @description Return the reports visible to the caller, newest first.
-         *
-         *     A list never carries the markdown body.
-         */
-        get: operations["list_reports_api_v1_reports__get"];
-        put?: never;
-        /**
-         * Create Report
-         * @description Create a report in a project the caller can edit.
-         */
-        post: operations["create_report_api_v1_reports__post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/reports/{report_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Report */
-        get: operations["get_report_api_v1_reports__report_id__get"];
-        /**
-         * Save Report
-         * @description Save a report, refusing a write based on a version someone else replaced.
-         *
-         *     The 409 carries the current report, so the client can show what it lost to
-         *     rather than only that it lost.
-         */
-        put: operations["save_report_api_v1_reports__report_id__put"];
         post?: never;
-        /** Delete Report */
-        delete: operations["delete_report_api_v1_reports__report_id__delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/reports/{report_id}/append": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Append To Report
-         * @description Append text to the end of the body, composing with any earlier save.
-         *
-         *     A block already in the body is not written again (``appended`` is false).
-         */
-        post: operations["append_to_report_api_v1_reports__report_id__append_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2344,18 +2348,28 @@ export interface components {
         };
         /**
          * AddEntry
-         * @description A figure the user adds to a board by hand, with the title they gave it.
+         * @description What the user adds to a board by hand.
+         *
+         *     Either a definition with the title they gave it, or an existing chart's address.
          */
         AddEntry: {
+            /**
+             * Address
+             * @description An existing chart as `chart:<uuid>[@<n>]`.
+             */
+            address?: string | null;
             /** Caption */
             caption?: string | null;
-            definition: components["schemas"]["ChartDefinition"];
+            definition?: components["schemas"]["ChartDefinition"] | null;
             /** Title */
-            title: string;
+            title?: string | null;
         };
         /**
          * Address
          * @description A surface (`<kind>:<id>`), optionally a section of it and an item in that.
+         *
+         *     A document surface instead takes an optional version, or, for a report, one of
+         *     its charts.
          */
         Address: {
             /** Item */
@@ -2364,6 +2378,8 @@ export interface components {
             section?: string | null;
             /** Surface */
             surface: string;
+            /** Version */
+            version?: number | null;
         };
         /** AdminProjectListResponse */
         AdminProjectListResponse: {
@@ -2529,7 +2545,7 @@ export interface components {
          */
         AgentMessageParts: {
             /** Parts */
-            parts?: (components["schemas"]["TextPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["CloneRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["ChartRefPart"] | components["schemas"]["CompactionPart"] | components["schemas"]["LayoutPart"] | components["schemas"]["AskPart"] | components["schemas"]["AnswerPart"] | components["schemas"]["FeedbackDraftPart"])[];
+            parts?: (components["schemas"]["TextPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"] | components["schemas"]["DocumentRefPart"] | components["schemas"]["ChartRefPart"] | components["schemas"]["CompactionPart"] | components["schemas"]["LayoutPart"] | components["schemas"]["AskPart"] | components["schemas"]["AnswerPart"] | components["schemas"]["FeedbackDraftPart"] | components["schemas"]["BranchReportPart"])[];
             /**
              * Version
              * @default 1
@@ -2575,6 +2591,7 @@ export interface components {
              */
             role: "user" | "assistant" | "event";
             status: components["schemas"]["MessageStatus"];
+            step?: components["schemas"]["MessageStep"] | null;
             /** Version Count */
             version_count?: number | null;
             /** Version Index */
@@ -2672,8 +2689,6 @@ export interface components {
              * Format: uuid
              */
             project_id: string;
-            /** Topic */
-            topic?: string | null;
         };
         /** AgentSessionForkCreate */
         AgentSessionForkCreate: {
@@ -2777,11 +2792,6 @@ export interface components {
             project_id: string;
             /** Seq */
             seq: string;
-            /**
-             * Study
-             * @default false
-             */
-            study: boolean;
             /** Total Tokens */
             total_tokens?: number | null;
             /**
@@ -2994,12 +3004,16 @@ export interface components {
         /**
          * Board
          * @description A record's board: its figures, the hidden slots and the skipped entries.
+         *
+         *     `missing` are the entry ids of added figures whose chart was deleted.
          */
         Board: {
             /** Figures */
             figures: components["schemas"]["BoardFigure"][];
             /** Hidden */
             hidden: components["schemas"]["HiddenFigure"][];
+            /** Missing */
+            missing: string[];
             /** Name */
             name: string;
             /** Scope Id */
@@ -3013,9 +3027,12 @@ export interface components {
         /**
          * BoardFigure
          * @description One figure on a board: `slug` is set for a catalogue slot.
+         *
+         *     `document` is the chart document a stored figure shows, None for a default.
          */
         BoardFigure: {
             definition: components["schemas"]["ChartDefinition"];
+            document: components["schemas"]["DocumentListItem"] | null;
             /** Entry Id */
             entry_id: string;
             /** Gist */
@@ -3048,6 +3065,36 @@ export interface components {
              * @description Workdir-relative destination
              */
             path: string;
+        };
+        /**
+         * BranchReportPart
+         * @description What a side branch reported back to the call that spawned it.
+         */
+        BranchReportPart: {
+            /** Call Id */
+            call_id: string;
+            /** Dry Run Ok */
+            dry_run_ok?: boolean | null;
+            /** Findings */
+            findings?: components["schemas"]["ReviewFinding"][];
+            node: components["schemas"]["GraphNode"];
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "reported" | "declined" | "failed";
+            /**
+             * Partial
+             * @default false
+             */
+            partial: boolean;
+            /** Summary */
+            summary: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "branch-report";
         };
         /**
          * BundleReview
@@ -3092,6 +3139,18 @@ export interface components {
             name: string;
             /** Unit */
             unit: string | null;
+        };
+        /**
+         * CallTarget
+         * @description The node a tool call leads to.
+         */
+        CallTarget: {
+            /**
+             * Edge
+             * @enum {string}
+             */
+            edge: "next" | "spawn";
+            node: components["schemas"]["GraphNode"];
         };
         /**
          * CapacityMapChart
@@ -3150,31 +3209,19 @@ export interface components {
              */
             metric: "optimal_capacity" | "installed_capacity";
         };
-        /**
-         * CardOpened
-         * @description How many surfaces a turn opened in one stage slot.
-         */
-        CardOpened: {
-            /** Count */
-            count: number;
-            /**
-             * Slot
-             * @enum {string}
-             */
-            slot: "main" | "side";
-        };
-        /** CardReport */
-        CardReport: {
+        /** CardDocument */
+        CardDocument: {
             /**
              * Action
              * @enum {string}
              */
-            action: "created" | "edited";
+            action: "created" | "edited" | "placed";
             /**
-             * Report Id
+             * Document Id
              * Format: uuid
              */
-            report_id: string;
+            document_id: string;
+            kind: components["schemas"]["DocumentKind"];
             /** Title */
             title: string;
         };
@@ -3189,20 +3236,40 @@ export interface components {
             run_id: string;
         };
         /**
+         * CardTab
+         * @description A stage tab a turn opened, or moved to another section.
+         */
+        CardTab: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "opened" | "switched";
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+        };
+        /**
          * CardUndone
          * @description What undoing the turn did, kept on its card.
          */
         CardUndone: {
             /**
+             * Deleted Documents
+             * @default []
+             */
+            deleted_documents: string[];
+            /**
+             * Kept Documents
+             * @default []
+             */
+            kept_documents: string[];
+            /**
              * Kept Files
              * @default []
              */
             kept_files: string[];
-            /**
-             * Kept Reports
-             * @default []
-             */
-            kept_reports: string[];
             /**
              * Kept Runs
              * @default []
@@ -3257,7 +3324,7 @@ export interface components {
         };
         /**
          * ChangeCardPart
-         * @description What a turn changed: workflow files, surfaces, runs, reports, study steps.
+         * @description What a turn changed: workflow files, surfaces, runs, documents, study steps.
          *
          *     Live while the turn runs, final once it settles. The tree SHAs are null for
          *     a turn without workdir changes. ``restorable`` is true only when
@@ -3267,6 +3334,11 @@ export interface components {
          *     on the copy a fork carries, whose row has no record to undo.
          */
         ChangeCardPart: {
+            /**
+             * Documents
+             * @default []
+             */
+            documents: components["schemas"]["CardDocument"][];
             /** Files */
             files: components["schemas"]["ChangedFileEntry"][];
             /** From Tree */
@@ -3276,16 +3348,6 @@ export interface components {
              * @default false
              */
             live: boolean;
-            /**
-             * Opened
-             * @default []
-             */
-            opened: components["schemas"]["CardOpened"][];
-            /**
-             * Reports
-             * @default []
-             */
-            reports: components["schemas"]["CardReport"][];
             /**
              * Restorable
              * @default false
@@ -3302,10 +3364,10 @@ export interface components {
              */
             study_steps: string[];
             /**
-             * Switched
-             * @default 0
+             * Tabs
+             * @default []
              */
-            switched: number;
+            tabs: components["schemas"]["CardTab"][];
             /** To Tree */
             to_tree?: string | null;
             /**
@@ -3334,8 +3396,85 @@ export interface components {
             /** Status */
             status: string;
         };
+        /** ChartBody */
+        ChartBody: {
+            /** Caption */
+            caption?: string | null;
+            definition: components["schemas"]["ChartDefinition"];
+        };
         ChartData: components["schemas"]["TableData"] | components["schemas"]["SankeyData"] | components["schemas"]["TreeData"] | components["schemas"]["GraphData"] | components["schemas"]["GeoData"] | components["schemas"]["GridData"] | components["schemas"]["GeometryData"];
         ChartDefinition: components["schemas"]["StatisticsChart"] | components["schemas"]["CompareChart"] | components["schemas"]["AttributeChart"] | components["schemas"]["DispatchChart"] | components["schemas"]["SankeyChart"] | components["schemas"]["CostTreemapChart"] | components["schemas"]["CapacityMapChart"] | components["schemas"]["ConversionGraphChart"] | components["schemas"]["GridChart"] | components["schemas"]["GeometryChart"] | components["schemas"]["TableChart"];
+        /**
+         * ChartDocumentCreate
+         * @description A chart without a name takes the one its definition implies.
+         */
+        ChartDocumentCreate: {
+            body: components["schemas"]["ChartBody"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "chart";
+            /** Name */
+            name?: string | null;
+        };
+        /** ChartDocumentResponse */
+        ChartDocumentResponse: {
+            /** Address */
+            address: string;
+            body: components["schemas"]["ChartBody"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            effective_role: components["schemas"]["ProjectRole"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "chart";
+            /** Listed */
+            listed: boolean;
+            /** Name */
+            name: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Slug */
+            slug: string | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            version: components["schemas"]["VersionInfo"];
+        };
+        /** ChartDocumentSave */
+        ChartDocumentSave: {
+            /**
+             * Autosave
+             * @default false
+             */
+            autosave: boolean;
+            body?: components["schemas"]["ChartBody"] | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "chart";
+            /** Name */
+            name?: string | null;
+            /** Version */
+            version: number;
+        };
         /**
          * ChartLint
          * @description What a generic chart would draw, so the agent can check before citing it.
@@ -3375,12 +3514,11 @@ export interface components {
         };
         /**
          * ChartPart
-         * @description A chart a turn created: its definition, drawn live in chat.
+         * @description A chart a turn drew, shown in chat at the version its address pins.
          */
         ChartPart: {
-            /** Chart Id */
-            chart_id?: string | null;
-            definition: components["schemas"]["ChartDefinition"];
+            /** Address */
+            address: string;
             /**
              * Project Id
              * Format: uuid
@@ -3396,10 +3534,12 @@ export interface components {
         };
         /**
          * ChartRefPart
-         * @description A figure the agent placed on a board, rendered as a card opening it.
+         * @description A figure the agent placed on a board, rendered as a turn card row opening it.
          */
         ChartRefPart: {
             address: components["schemas"]["Address"];
+            /** Document Id */
+            document_id?: string | null;
             /** Gist */
             gist?: string | null;
             /**
@@ -3431,7 +3571,7 @@ export interface components {
          * ChartRenderResponse
          * @description A rendered chart: the canonical definition, the payload flattened in.
          *
-         *     It also carries the networks' names, the title, the directive and the lint.
+         *     It also carries the networks' names, the title and the lint.
          */
         ChartRenderResponse: {
             /** Carriers */
@@ -3442,8 +3582,6 @@ export interface components {
             credit?: string | null;
             data: components["schemas"]["ChartData"];
             definition: components["schemas"]["ChartDefinition"];
-            /** Directive */
-            directive: string;
             ground?: components["schemas"]["MapContext"] | null;
             lint: components["schemas"]["ChartLint"];
             /** Networks */
@@ -3507,6 +3645,18 @@ export interface components {
              */
             sort?: ("asc" | "desc" | "alpha") | null;
         };
+        /**
+         * ChatOrigin
+         * @description The chat a version was made in; the ids only for the conversation's owner.
+         */
+        ChatOrigin: {
+            /** By */
+            by: string;
+            /** Message Id */
+            message_id?: string | null;
+            /** Session Id */
+            session_id?: string | null;
+        };
         /** ChoiceOption */
         ChoiceOption: {
             /**
@@ -3563,40 +3713,6 @@ export interface components {
             kind: string;
             /** Message */
             message: string;
-        };
-        /**
-         * CloneRefPart
-         * @description A watched workflow clone's settled outcome, as the parent session sees it.
-         *
-         *     Replayed as a chip instead of the model's own text.
-         */
-        CloneRefPart: {
-            /** Error */
-            error: string | null;
-            /** Finished At */
-            finished_at: string | null;
-            /** Name */
-            name: string;
-            /**
-             * Project Id
-             * Format: uuid
-             */
-            project_id: string;
-            /**
-             * Started At
-             * Format: date-time
-             */
-            started_at: string;
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "finished" | "failed" | "timed_out" | "cancelled";
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            type: "clone-ref";
         };
         /**
          * ColumnAttribute
@@ -3990,6 +4106,86 @@ export interface components {
             layout?: ("stacked" | "single") | null;
             /** @description The snapshot range to ship; the whole horizon when unset. */
             window?: components["schemas"]["SnapshotWindow"] | null;
+        };
+        /** @enum {string} */
+        DocumentKind: "report" | "map" | "chart";
+        /** DocumentListItem */
+        DocumentListItem: {
+            /** Address */
+            address: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            effective_role: components["schemas"]["ProjectRole"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            kind: components["schemas"]["DocumentKind"];
+            /** Listed */
+            listed: boolean;
+            /** Name */
+            name: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Slug */
+            slug: string | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            version: components["schemas"]["VersionInfo"];
+        };
+        /**
+         * DocumentRefPart
+         * @description A write to a document, rendered as a row of the turn card linking it.
+         */
+        DocumentRefPart: {
+            /**
+             * Document Id
+             * Format: uuid
+             */
+            document_id: string;
+            kind: components["schemas"]["DocumentKind"];
+            /** Name */
+            name: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "document-ref";
+            /** Version */
+            version: number;
+        };
+        DocumentResponse: components["schemas"]["ReportDocumentResponse"] | components["schemas"]["MapDocumentResponse"] | components["schemas"]["ChartDocumentResponse"];
+        /**
+         * DocumentUse
+         * @description One place that shows a chart or a document.
+         *
+         *     `address` names the place on a board or in a report. `session_id` is set only
+         *     for the conversation's owner.
+         */
+        DocumentUse: {
+            /** Address */
+            address: string | null;
+            /**
+             * Holder
+             * @enum {string}
+             */
+            holder: "board" | "report" | "chat" | "layout";
+            /** Pinned */
+            pinned: boolean;
+            /** Session Id */
+            session_id: string | null;
+            /** Title */
+            title: string;
         };
         /**
          * DurationMarks
@@ -4460,44 +4656,12 @@ export interface components {
             wkt?: string | null;
         };
         /**
-         * GraphData
-         * @description A laid-out graph: nodes with positions in layout units and its edges.
-         *
-         *     `sectors` holds one ellipse per sector when the graph spans two or more, else
-         *     nothing.
-         */
-        GraphData: {
-            /** Edges */
-            edges: components["schemas"]["GraphEdge"][];
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            kind: "graph";
-            /** Nodes */
-            nodes: components["schemas"]["GraphNode"][];
-            /** Sectors */
-            sectors?: components["schemas"]["GraphSector"][];
-        };
-        /**
-         * GraphEdge
-         * @description A directed edge between two node names, coloured by the bus carrier.
-         */
-        GraphEdge: {
-            /** Bus Carrier */
-            bus_carrier: string;
-            /** Source */
-            source: string;
-            /** Target */
-            target: string;
-        };
-        /**
-         * GraphNode
+         * GraphChartNode
          * @description A graph node at a layout position.
          *
          *     `name` is the unique display name, `id` the raw carrier it is coloured by.
          */
-        GraphNode: {
+        GraphChartNode: {
             /**
              * Dimension
              * @enum {string}
@@ -4516,6 +4680,48 @@ export interface components {
             x: number;
             /** Y */
             y: number;
+        };
+        /**
+         * GraphData
+         * @description A laid-out graph: nodes with positions in layout units and its edges.
+         *
+         *     `sectors` holds one ellipse per sector when the graph spans two or more, else
+         *     nothing.
+         */
+        GraphData: {
+            /** Edges */
+            edges: components["schemas"]["GraphEdge"][];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "graph";
+            /** Nodes */
+            nodes: components["schemas"]["GraphChartNode"][];
+            /** Sectors */
+            sectors?: components["schemas"]["GraphSector"][];
+        };
+        /**
+         * GraphEdge
+         * @description A directed edge between two node names, coloured by the bus carrier.
+         */
+        GraphEdge: {
+            /** Bus Carrier */
+            bus_carrier: string;
+            /** Source */
+            source: string;
+            /** Target */
+            target: string;
+        };
+        /**
+         * GraphNode
+         * @description A node of the context graph, as the user sees it.
+         */
+        GraphNode: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string | null;
         };
         /**
          * GraphSector
@@ -4834,8 +5040,6 @@ export interface components {
             adds: components["schemas"]["LayoutAdd"][];
             /** Layout */
             layout: components["schemas"]["LayoutPane"] | components["schemas"]["LayoutSplit"];
-            /** Lines */
-            lines: string[];
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -4947,19 +5151,73 @@ export interface components {
             /** To Carrier */
             to_carrier: string;
         };
-        /** MapCreate */
-        MapCreate: {
+        /** MapDocumentCreate */
+        MapDocumentCreate: {
+            body?: components["schemas"]["MapSpec"] | null;
             /**
-             * Name
-             * @default Untitled map
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
              */
+            kind: "map";
+            /** Name */
+            name: string;
+        };
+        /** MapDocumentResponse */
+        MapDocumentResponse: {
+            /** Address */
+            address: string;
+            body: components["schemas"]["MapSpec"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            effective_role: components["schemas"]["ProjectRole"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "map";
+            /** Listed */
+            listed: boolean;
+            /** Name */
             name: string;
             /**
              * Project Id
              * Format: uuid
              */
             project_id: string;
-            spec?: components["schemas"]["MapSpec"] | null;
+            /** Slug */
+            slug: string | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            version: components["schemas"]["VersionInfo"];
+        };
+        /** MapDocumentSave */
+        MapDocumentSave: {
+            /**
+             * Autosave
+             * @default false
+             */
+            autosave: boolean;
+            body?: components["schemas"]["MapSpec"] | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "map";
+            /** Name */
+            name?: string | null;
+            /** Version */
+            version: number;
         };
         /** MapEdges */
         MapEdges: {
@@ -5071,38 +5329,11 @@ export interface components {
          */
         MapLayerRender: components["schemas"]["MapLayerReady"] | components["schemas"]["MapLayerMissing"];
         /**
-         * MapLayerRenderBody
-         * @description A layer to draw and the project whose files and networks it reads.
+         * MapLayerRenderRequest
+         * @description A layer to draw; the project is the route's.
          */
-        MapLayerRenderBody: {
+        MapLayerRenderRequest: {
             layer: components["schemas"]["MapLayer"];
-            /**
-             * Project Id
-             * Format: uuid
-             */
-            project_id: string;
-        };
-        /** MapListItem */
-        MapListItem: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Layer Count */
-            layer_count: number;
-            /** Name */
-            name: string;
-            /**
-             * Project Id
-             * Format: uuid
-             */
-            project_id: string;
-            /**
-             * Updated At
-             * Format: date-time
-             */
-            updated_at: string;
         };
         /** MapLocations */
         MapLocations: {
@@ -5135,32 +5366,6 @@ export interface components {
              * @description 0 a capital, 1 a major city, 2 a city, 3 a town.
              */
             tier: number;
-        };
-        /** MapResponse */
-        MapResponse: {
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Name */
-            name: string;
-            /**
-             * Project Id
-             * Format: uuid
-             */
-            project_id: string;
-            spec: components["schemas"]["MapSpec"];
-            /**
-             * Updated At
-             * Format: date-time
-             */
-            updated_at: string;
         };
         /**
          * MapSnapshotsResponse
@@ -5277,20 +5482,6 @@ export interface components {
             /** Count */
             count: number;
         };
-        /**
-         * MapUpdate
-         * @description A whole-document save, carrying the updated_at it was based on.
-         */
-        MapUpdate: {
-            /** Name */
-            name?: string | null;
-            spec?: components["schemas"]["MapSpec"] | null;
-            /**
-             * Updated At
-             * Format: date-time
-             */
-            updated_at: string;
-        };
         /** MeUsageResponse */
         MeUsageResponse: {
             /** Currency */
@@ -5384,6 +5575,16 @@ export interface components {
          */
         MessageStatus: "complete" | "queued" | "streaming" | "error" | "cancelled" | "interrupted";
         /**
+         * MessageStep
+         * @description The graph step a message belongs to.
+         */
+        MessageStep: {
+            /** Id */
+            id: string;
+            next: components["schemas"]["GraphNode"] | null;
+            node: components["schemas"]["GraphNode"];
+        };
+        /**
          * Meter
          * @enum {string}
          */
@@ -5453,7 +5654,7 @@ export interface components {
         };
         /**
          * MonitorResponse
-         * @description One armed or settled watch over a run or workflow clone.
+         * @description One armed or settled watch over a run.
          */
         MonitorResponse: {
             /**
@@ -5463,9 +5664,9 @@ export interface components {
             id: string;
             /**
              * Kind
-             * @enum {string}
+             * @constant
              */
-            kind: "run" | "clone";
+            kind: "run";
             /** Name */
             name: string;
             run_status?: components["schemas"]["RunStatus"] | null;
@@ -5666,7 +5867,7 @@ export interface components {
              */
             message_id: string;
             /** Part */
-            part: components["schemas"]["TextPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["CloneRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["ChartRefPart"] | components["schemas"]["CompactionPart"] | components["schemas"]["LayoutPart"] | components["schemas"]["AskPart"] | components["schemas"]["AnswerPart"] | components["schemas"]["FeedbackDraftPart"];
+            part: components["schemas"]["TextPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"] | components["schemas"]["DocumentRefPart"] | components["schemas"]["ChartRefPart"] | components["schemas"]["CompactionPart"] | components["schemas"]["LayoutPart"] | components["schemas"]["AskPart"] | components["schemas"]["AnswerPart"] | components["schemas"]["FeedbackDraftPart"] | components["schemas"]["BranchReportPart"];
         };
         /**
          * PasswordChangeRequest
@@ -6171,86 +6372,30 @@ export interface components {
              */
             outcome: "verify_email" | "pending" | "active";
         };
-        /**
-         * ReportAppend
-         * @description Text to append to the end of the report body.
-         */
-        ReportAppend: {
-            /** Markdown */
-            markdown: string;
-        };
-        /**
-         * ReportAppendResponse
-         * @description The report after an append, and whether the block was written.
-         */
-        ReportAppendResponse: {
-            /** Appended */
-            appended: boolean;
-            report: components["schemas"]["ReportResponse"];
-        };
-        /** ReportCreate */
-        ReportCreate: {
+        /** ReportBody */
+        ReportBody: {
             /**
              * Markdown
              * @default
              */
             markdown: string;
-            /** Name */
-            name: string;
-            /**
-             * Project Id
-             * Format: uuid
-             */
-            project_id: string;
         };
-        /** ReportListItem */
-        ReportListItem: {
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            effective_role: components["schemas"]["ProjectRole"];
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Name */
-            name: string;
-            /**
-             * Project Id
-             * Format: uuid
-             */
-            project_id: string;
-            /** Slug */
-            slug: string;
-            /**
-             * Updated At
-             * Format: date-time
-             */
-            updated_at: string;
-        };
-        /**
-         * ReportRefPart
-         * @description A write to a report, rendered as a chip linking it.
-         */
-        ReportRefPart: {
-            /** Name */
-            name: string;
-            /**
-             * Report Id
-             * Format: uuid
-             */
-            report_id: string;
+        /** ReportDocumentCreate */
+        ReportDocumentCreate: {
+            body?: components["schemas"]["ReportBody"] | null;
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */
-            type: "report-ref";
+            kind: "report";
+            /** Name */
+            name: string;
         };
-        /** ReportResponse */
-        ReportResponse: {
+        /** ReportDocumentResponse */
+        ReportDocumentResponse: {
+            /** Address */
+            address: string;
+            body: components["schemas"]["ReportBody"];
             /**
              * Created At
              * Format: date-time
@@ -6262,8 +6407,13 @@ export interface components {
              * Format: uuid
              */
             id: string;
-            /** Markdown */
-            markdown: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "report";
+            /** Listed */
+            listed: boolean;
             /** Name */
             name: string;
             /**
@@ -6272,30 +6422,31 @@ export interface components {
              */
             project_id: string;
             /** Slug */
-            slug: string;
+            slug: string | null;
             /**
              * Updated At
              * Format: date-time
              */
             updated_at: string;
+            version: components["schemas"]["VersionInfo"];
         };
-        /**
-         * ReportUpdate
-         * @description A save, carrying the updated_at it was based on as a concurrency token.
-         *
-         *     A report's project is fixed at creation, so there is no ``project_id``
-         *     field here.
-         */
-        ReportUpdate: {
-            /** Markdown */
-            markdown?: string | null;
+        /** ReportDocumentSave */
+        ReportDocumentSave: {
+            /**
+             * Autosave
+             * @default false
+             */
+            autosave: boolean;
+            body?: components["schemas"]["ReportBody"] | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "report";
             /** Name */
             name?: string | null;
-            /**
-             * Updated At
-             * Format: date-time
-             */
-            updated_at: string;
+            /** Version */
+            version: number;
         };
         /**
          * ResendVerificationRequest
@@ -6308,8 +6459,41 @@ export interface components {
              */
             email: string;
         };
+        /**
+         * ResolvedChart
+         * @description A chart as an address shows it.
+         *
+         *     `address` is what the pointer cites and `place` the board figure or report
+         *     chart that was asked for. A chart without a document, such as an unadjusted
+         *     recipe slot, has no `document_id` and no versions.
+         */
+        ResolvedChart: {
+            /** Address */
+            address: string;
+            /** Caption */
+            caption: string | null;
+            definition: components["schemas"]["ChartDefinition"];
+            /** Document Id */
+            document_id: string | null;
+            /** Frame */
+            frame: {
+                [key: string]: string;
+            };
+            /** Listed */
+            listed: boolean;
+            /** Newest */
+            newest: number | null;
+            /** Pinned */
+            pinned: boolean;
+            /** Place */
+            place: string | null;
+            /** Title */
+            title: string;
+            /** Version */
+            version: number | null;
+        };
         /** @enum {string} */
-        Resource: "runs" | "session" | "project-contents" | "workflow" | "workdir" | "networks" | "reports" | "boards" | "study";
+        Resource: "runs" | "session" | "project-contents" | "workdir" | "networks" | "documents" | "boards" | "study";
         /** ResourceUsage */
         ResourceUsage: {
             /** Amount */
@@ -6882,7 +7066,7 @@ export interface components {
         };
         /**
          * SessionFrame
-         * @description The session's own fields after a rename, model change or skill load.
+         * @description The session's own fields after a rename.
          */
         SessionFrame: {
             /**
@@ -6892,11 +7076,6 @@ export interface components {
             event: "session";
             /** Name */
             name: string;
-            /**
-             * Study
-             * @default false
-             */
-            study: boolean;
         };
         /** SessionStudyResponse */
         SessionStudyResponse: {
@@ -7630,6 +7809,7 @@ export interface components {
              * @default
              */
             summary: string;
+            target?: components["schemas"]["CallTarget"] | null;
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -7654,18 +7834,6 @@ export interface components {
             summary: string;
             /** Touched */
             touched: components["schemas"]["Resource"][];
-        };
-        /**
-         * TopicTile
-         * @description One study topic offered on the new-chat hero.
-         */
-        TopicTile: {
-            /** Id */
-            id: string;
-            /** Question */
-            question: string;
-            /** Title */
-            title: string;
         };
         /**
          * TreeData
@@ -7900,6 +8068,20 @@ export interface components {
              */
             status: "pending" | "active";
         };
+        /** VersionInfo */
+        VersionInfo: {
+            author: components["schemas"]["UserPublicResponse"] | null;
+            /** By Assistant */
+            by_assistant: boolean;
+            chat: components["schemas"]["ChatOrigin"] | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Number */
+            number: number;
+        };
         /** VersionResponse */
         VersionResponse: {
             /**
@@ -7998,27 +8180,10 @@ export interface components {
             size?: number | null;
         };
         /**
-         * WorkflowCloneRequest
-         * @description Clone ``workflow`` at ``ref`` into a project's workdir.
-         *
-         *     ``workflow`` accepts a registry model id or an http(s) git URL (unambiguous
-         *     since a URL has a scheme). A falsy value (absent or empty) means the
-         *     project's own model, or ``default_model`` for a project never cloned. An id
-         *     clones its manifest's repository at the pinned ``ref`` unless ``ref``
-         *     overrides it, a URL binds no model. Once cloned, the project's model is fixed
-         *     and a different id or URL is a conflict.
-         */
-        WorkflowCloneRequest: {
-            /** Ref */
-            ref?: string | null;
-            /** Workflow */
-            workflow?: string | null;
-        };
-        /**
          * WorkflowStatusResponse
-         * @description A project's workflow clone status.
+         * @description A project's workflow status.
          *
-         *     `failed` carries the last clone's error, `branch` is null before `ready`.
+         *     `failed` carries the last fill's error, `branch` is null before `ready`.
          */
         WorkflowStatusResponse: {
             /** Branch */
@@ -8029,7 +8194,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "absent" | "cloning" | "unfilled" | "ready" | "failed";
+            status: "absent" | "unfilled" | "ready" | "failed";
             /** Workflow Sha */
             workflow_sha?: string | null;
             /** Workflow Url */
@@ -9216,26 +9381,6 @@ export interface operations {
             };
         };
     };
-    list_topics_api_v1_agent_topics_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TopicTile"][];
-                };
-            };
-        };
-    };
     login_api_v1_auth_login_post: {
         parameters: {
             query?: never;
@@ -9587,266 +9732,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_maps_api_v1_maps__get: {
-        parameters: {
-            query: {
-                /** @description The project whose maps to list */
-                project_id: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MapListItem"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    create_map_api_v1_maps__post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MapCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MapResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    render_map_layer_api_v1_maps_layers_render_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MapLayerRenderBody"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MapLayerRender"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_sources_api_v1_maps_sources_get: {
-        parameters: {
-            query: {
-                /** @description The project to list sources of */
-                project_id: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MapSources"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_map_api_v1_maps__map_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Map UUID */
-                map_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MapResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    save_map_api_v1_maps__map_id__put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Map UUID */
-                map_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MapUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MapResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_map_api_v1_maps__map_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Map UUID */
-                map_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    duplicate_map_api_v1_maps__map_id__duplicate_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Map UUID */
-                map_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MapResponse"];
                 };
             };
             /** @description Validation Error */
@@ -10414,6 +10299,40 @@ export interface operations {
             };
         };
     };
+    get_chart_by_address_api_v1_projects__project_id__charts_by_address_get: {
+        parameters: {
+            query: {
+                address: string;
+            };
+            header?: never;
+            path: {
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResolvedChart"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_project_contents_api_v1_projects__project_id__contents_get: {
         parameters: {
             query?: never;
@@ -10433,6 +10352,312 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectContentsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_documents_api_v1_projects__project_id__documents_get: {
+        parameters: {
+            query: {
+                kind: components["schemas"]["DocumentKind"];
+            };
+            header?: never;
+            path: {
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentListItem"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_document_api_v1_projects__project_id__documents_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportDocumentCreate"] | components["schemas"]["MapDocumentCreate"] | components["schemas"]["ChartDocumentCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_document_api_v1_projects__project_id__documents__document_id__get: {
+        parameters: {
+            query?: {
+                version?: number | null;
+            };
+            header?: never;
+            path: {
+                document_id: string;
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_document_api_v1_projects__project_id__documents__document_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportDocumentSave"] | components["schemas"]["MapDocumentSave"] | components["schemas"]["ChartDocumentSave"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_document_api_v1_projects__project_id__documents__document_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    duplicate_document_api_v1_projects__project_id__documents__document_id__duplicate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    keep_document_api_v1_projects__project_id__documents__document_id__keep_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_versions_api_v1_projects__project_id__documents__document_id__versions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VersionInfo"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_version_api_v1_projects__project_id__documents__document_id__versions__number__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+                number: number;
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentResponse"];
                 };
             };
             /** @description Validation Error */
@@ -10507,6 +10732,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    render_map_layer_api_v1_projects__project_id__map_layers_render_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MapLayerRenderRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapLayerRender"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_sources_api_v1_projects__project_id__map_sources_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapSources"];
                 };
             };
             /** @description Validation Error */
@@ -11124,6 +11417,41 @@ export interface operations {
             };
         };
     };
+    get_uses_api_v1_projects__project_id__uses_get: {
+        parameters: {
+            query: {
+                address: string;
+                session_id?: string | null;
+            };
+            header?: never;
+            path: {
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentUse"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     upload_project_workdir_file_api_v1_projects__project_id__workdir_files_post: {
         parameters: {
             query?: never;
@@ -11179,243 +11507,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WorkflowStatusResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    clone_project_workflow_api_v1_projects__project_id__workflow_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Project UUID */
-                project_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["WorkflowCloneRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WorkflowStatusResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_reports_api_v1_reports__get: {
-        parameters: {
-            query?: {
-                /** @description JSON filter AST */
-                filter_q?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ReportListItem"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    create_report_api_v1_reports__post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ReportCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ReportResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_report_api_v1_reports__report_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Report UUID */
-                report_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ReportResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    save_report_api_v1_reports__report_id__put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Report UUID */
-                report_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ReportUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ReportResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_report_api_v1_reports__report_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Report UUID */
-                report_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MessageResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    append_to_report_api_v1_reports__report_id__append_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Report UUID */
-                report_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ReportAppend"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ReportAppendResponse"];
                 };
             };
             /** @description Validation Error */

@@ -21,10 +21,10 @@ from pypsa_app.backend.schemas.agent import (
     StageTab,
 )
 from pypsa_app.backend.services import boards
-from pypsa_app.backend.services.reports import document
 from tests.support.agent import deps_for, run_context
 from tests.support.agent_monitors import add_run
 from tests.support.compare_runs import run_with_members
+from tests.support.documents import add_report
 from tests.support.users import add_project, add_user, editor_access
 
 if TYPE_CHECKING:
@@ -83,7 +83,7 @@ async def test_main_goes_to_the_widest_group_as_the_active_tab(
     engine_db: Session, owned_project: tuple[User, Project]
 ) -> None:
     user, proj = owned_project
-    report = document.create_report(engine_db, editor_access(proj, user), "Q3", "")
+    report = add_report(engine_db, proj, "Q3")
 
     result = await show_on_stage(
         _ctx(engine_db, user, proj), surface=f"report:{report.slug}"
@@ -102,9 +102,8 @@ async def test_main_goes_to_the_widest_group_as_the_active_tab(
     assert [t.kind for t in left.tabs] == ["map", "home", "report"]
     assert left.tabs[left.active] == shown
     assert [t.kind for t in right.tabs] == ["run"]
-    assert part.lines == [
-        "Requested report Q3 as a tab of group 1 (main), applies as the call ends."
-    ]
+    requested = f"Requested report {report.slug} as a tab of group 1 (main)"
+    assert result["lines"] == [f"{requested}, applies as the call ends."]
 
 
 async def test_main_skips_a_pinned_group(
@@ -159,7 +158,7 @@ async def test_side_goes_to_the_second_group(
     left, right = _groups(part)
     assert len(left.tabs) == 2
     assert [t.id for t in right.tabs] == [RUN_A, "europe"]
-    assert part.lines == [
+    assert result["lines"] == [
         "Requested map europe as a tab of group 2 (side), applies as the call ends."
     ]
 
@@ -178,7 +177,7 @@ async def test_side_with_one_group_falls_back_to_main_and_says_so(
     assert len(_groups(part)) == 1
     assert part.adds is not None
     assert part.adds[0].slot == "main"
-    assert part.lines == [
+    assert result["lines"] == [
         (
             "There is no side group. Requested map europe as a tab of group 1 "
             "(main), applies as the call ends."
@@ -218,7 +217,7 @@ async def test_an_empty_stage_creates_exactly_one_group(
     assert part.adds[0] == LayoutAdd(
         surface=StageSurface(kind="map", id="a"), slot="main", anchor=None
     )
-    assert part.lines[0] == (
+    assert result["lines"][0] == (
         "Requested map a on the empty stage, applies as the call ends."
     )
 
@@ -236,7 +235,7 @@ async def test_a_surface_on_the_stage_activates_in_place(
     assert [t.kind for t in left.tabs] == ["map", "home"]
     assert left.active == 1
     assert [t.kind for t in right.tabs] == ["run"]
-    assert part.lines == [
+    assert result["lines"] == [
         "Requested home home as the front tab of group 1, applies as the call ends."
     ]
     # Bringing a tab to the front opens nothing, so the turn's card counts nothing.
@@ -253,8 +252,7 @@ async def test_a_kind_without_an_id_is_addressed_by_its_kind(
         _ctx(engine_db, user, proj, stage=stage), surface="library:"
     )
 
-    (part,) = _parts("show_on_stage", result)
-    assert part.lines == [
+    assert result["lines"] == [
         "Requested library as the front tab of group 1, applies as the call ends."
     ]
 
@@ -263,7 +261,7 @@ async def test_compare_with_places_one_compare_surface(
     engine_db: Session, owned_project: tuple[User, Project]
 ) -> None:
     user, proj = owned_project
-    report = document.create_report(engine_db, editor_access(proj, user), "Q3", "")
+    report = add_report(engine_db, proj, "Q3")
 
     result = await show_on_stage(
         _ctx(engine_db, user, proj),
@@ -284,7 +282,7 @@ async def test_a_compare_of_two_spellings_of_one_report_errors(
     engine_db: Session, owned_project: tuple[User, Project]
 ) -> None:
     user, proj = owned_project
-    report = document.create_report(engine_db, editor_access(proj, user), "Q3", "")
+    report = add_report(engine_db, proj, "Q3")
 
     result = await show_on_stage(
         _ctx(engine_db, user, proj),
@@ -348,7 +346,7 @@ async def test_what_the_tool_placed_lands_in_the_turn_record(
     engine_db: Session, owned_project: tuple[User, Project]
 ) -> None:
     user, proj = owned_project
-    report = document.create_report(engine_db, editor_access(proj, user), "Q3", "")
+    report = add_report(engine_db, proj, "Q3")
     ctx = _ctx(engine_db, user, proj)
 
     await show_on_stage(ctx, surface=f"report:{report.slug}", slot="side")
@@ -370,7 +368,7 @@ async def test_an_address_yields_an_add_with_its_section(
     (part,) = _parts("show_on_stage", result)
     assert part.adds[0].section == "map"
     assert part.adds[0].item is None
-    assert part.lines[0].startswith("Requested network a.nc at #map ")
+    assert result["lines"][0].startswith("Requested network a.nc at #map ")
 
 
 @pytest.mark.parametrize("path", ["a.nc", "networks/c#d.record"])
@@ -391,7 +389,7 @@ async def test_a_bare_surface_adds_no_section(
 
     (part,) = _parts("show_on_stage", result)
     assert (part.adds[0].section, part.adds[0].item) == (None, None)
-    assert " at #" not in part.lines[0]
+    assert " at #" not in result["lines"][0]
 
 
 async def test_a_section_only_switch_is_a_recorded_change(

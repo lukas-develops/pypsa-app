@@ -16,10 +16,9 @@ type Resource = Literal[
     "runs",
     "session",
     "project-contents",
-    "workflow",
     "workdir",
     "networks",
-    "reports",
+    "documents",
     "boards",
     "study",
 ]
@@ -56,7 +55,7 @@ class ToolResultFrame(BaseModel):
 
 
 class SessionFrame(SessionFields):
-    """The session's own fields after a rename, model change or skill load."""
+    """The session's own fields after a rename."""
 
     event: Literal["session"] = "session"
 

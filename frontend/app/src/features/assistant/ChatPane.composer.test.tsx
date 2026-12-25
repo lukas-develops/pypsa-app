@@ -29,6 +29,14 @@ const SLOW = { timeout: 15_000 }
 describe("ChatPane composer", () => {
   const failed = [userMessage("Compare my networks"), assistantMessage({ status: "error" })]
 
+  it("renders no attach or dictate button", async () => {
+    setup({ messages: [] })
+
+    expect(await screen.findByRole("button", { name: "Send" })).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Attach" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Dictate" })).toBeNull()
+  })
+
   it("shows Stop once the sent turn's queued frame lands, and cancels the session with it", async () => {
     setup({ messages: [] })
     await settled()
@@ -139,7 +147,7 @@ describe("ChatPane composer", () => {
     await userEvent.type(box, "First question{enter}")
     await waitFor(() => expect(box).toBeDisabled())
 
-    const elsewhere = screen.getByRole("button", { name: "Attach" })
+    const elsewhere = document.body.appendChild(document.createElement("button"))
     elsewhere.focus()
 
     await waitFor(() => expect(box).toHaveValue(""))

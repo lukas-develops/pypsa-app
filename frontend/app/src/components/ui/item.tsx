@@ -39,10 +39,11 @@ const itemVariants = cva(
         default: "border-transparent",
         outline: "border-border",
         muted: "border-transparent bg-muted/50",
-        bubble: "rounded-[16px] border-transparent bg-muted",
+        bubble:
+          "rounded-(--radius-surface) border-transparent bg-card shadow-pane in-data-[surface=card]:bg-muted in-data-[surface=card]:shadow-none",
         option: "rounded-sm border-transparent hover:bg-muted",
         panel:
-          "border-transparent hover:bg-accent aria-disabled:hover:bg-transparent [&[aria-current]:not([aria-current=false])]:bg-accent [&[aria-current]:not([aria-current=false])]:text-accent-foreground data-current:bg-accent data-current:text-accent-foreground",
+          "border-transparent hover:bg-accent [a]:hover:bg-accent aria-disabled:hover:bg-transparent [&[aria-current]:not([aria-current=false])]:bg-accent [&[aria-current]:not([aria-current=false])]:text-accent-foreground data-current:bg-accent data-current:text-accent-foreground",
         row: "border-transparent hover:bg-list-item-hover aria-disabled:hover:bg-transparent data-[link=fill]:bg-list-item-hover [&[aria-current]:not([aria-current=false])]:bg-accent [&[aria-current]:not([aria-current=false])]:text-accent-foreground data-current:bg-accent data-current:text-accent-foreground data-[link=fill]:data-current:bg-accent",
       },
       size: {
@@ -96,7 +97,6 @@ const itemMediaVariants = cva(
       variant: {
         default: "bg-transparent",
         icon: "[&_svg:not([class*='size-'])]:size-4",
-        tile: "size-7 rounded-lg bg-muted text-muted-foreground [&_svg:not([class*='size-'])]:size-4",
         image:
           "size-10 overflow-hidden rounded-sm group-data-[size=sm]/item:size-8 group-data-[size=xs]/item:size-6 [&_img]:size-full [&_img]:object-cover",
       },

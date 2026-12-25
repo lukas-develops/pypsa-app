@@ -62,8 +62,7 @@ TABLE: dict[str, tuple[str, ...]] = {
     "chat": (
         "exec",
         "runs",
-        "clone",
-        "reports",
+        "documents",
         "charts",
         "networks",
         "stage",
@@ -76,7 +75,7 @@ TABLE: dict[str, tuple[str, ...]] = {
         "study_specs",
         "knowledge",
         "policy",
-        "reports",
+        "documents",
         "networks",
         "stage",
         "feedback",
@@ -86,7 +85,7 @@ TABLE: dict[str, tuple[str, ...]] = {
         "study_bundle",
         "knowledge",
         "policy",
-        "reports",
+        "documents",
         "charts",
         "networks",
         "exec",
@@ -100,12 +99,11 @@ TABLE: dict[str, tuple[str, ...]] = {
         "study_close",
         "knowledge",
         "policy",
-        "reports",
+        "documents",
         "charts",
         "networks",
         "exec",
         "runs",
-        "clone",
         "backends",
         "stage",
         "feedback",
@@ -273,10 +271,10 @@ def _instructions(request: list[ModelMessage]) -> str:
     return first.instructions
 
 
-def test_boot_has_two_entries_and_every_study_node_is_interactive_with_a_next() -> None:
+def test_boot_enters_through_chat_and_every_study_node_has_a_next() -> None:
     graph = chat_graph()
 
-    assert set(graph.entries) == {"chat", "study_scope"}
+    assert set(graph.entries) == {"chat"}
     for node_id in ("study_scope", "study_bundle", "study_results"):
         node = graph.node(node_id)
         assert isinstance(node, Interactive)
@@ -323,7 +321,7 @@ async def test_chat_takes_study_scope_and_the_handover_reaches_the_new_step(
     assert "wants heat in DE" in text
 
 
-async def test_a_topic_outside_the_tiles_is_refused(world: World) -> None:
+async def test_a_topic_without_a_card_is_refused(world: World) -> None:
     PROBE.plan = [("study_scope", {"topic": "no-such-topic"})]
 
     await world.run("s1", "chat")

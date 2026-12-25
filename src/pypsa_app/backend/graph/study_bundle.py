@@ -7,6 +7,7 @@ from pypsa_app.backend.graph._watch import Watching, WatchReport
 
 node = Interactive(
     id="study_bundle",
+    title="Bundle",
     tier=Tier.STANDARD,
     accepts=Watching,
     facts=("run_settled",),
@@ -24,7 +25,7 @@ node = Interactive(
         "study_bundle",
         "knowledge",
         "policy",
-        "reports",
+        "documents",
         "charts",
         "networks",
         "exec",

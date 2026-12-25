@@ -39,7 +39,8 @@ _ATTR_OUTPUT = "gen_ai.output.messages"
 _ERROR = 2
 _RETRY_SUFFIX = "Fix the errors and try again."
 _GROUP_OVER = 3
-_REPORT_TOOLS = ("save_report", "create_report")
+_CHART_TOOLS = ("create_chart", "adjust_chart")
+_REPORT_TOOLS = ("save_document", "edit_report", "create_report")
 _RUN_TOOLS = ("submit_bundle", "close_study")
 
 
@@ -503,7 +504,7 @@ def _answer(raw: dict[str, Any] | None) -> AnswerView:
 def _result_card(name: str, result: Any) -> Item | None:
     if not isinstance(result, dict):
         return None
-    if name == "create_chart":
+    if name in _CHART_TOOLS:
         sample = (result.get("lint") or {}).get("sample") or {}
         definition = result.get("definition") or {}
         rows = list(sample.get("rows") or [])
@@ -514,8 +515,12 @@ def _result_card(name: str, result: Any) -> Item | None:
             rows=rows,
             total=int(sample.get("total", len(rows))),
         )
-    if name in _REPORT_TOOLS and result.get("report_id"):
-        return ReportRef(report_id=str(result["report_id"]), name=result.get("name"))
+    if (
+        name in _REPORT_TOOLS
+        and result.get("kind") == "report"
+        and result.get("document_id")
+    ):
+        return ReportRef(report_id=str(result["document_id"]), name=result.get("name"))
     if name in _RUN_TOOLS and (result.get("run_id") or result.get("id")):
         return RunRef(
             run_id=str(result.get("run_id") or result["id"]), name=result.get("name")

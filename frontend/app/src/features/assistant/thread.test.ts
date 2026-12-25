@@ -27,7 +27,7 @@ describe("assistantStatus", () => {
   })
 
   it.each([
-    ["save_report", "writing the report"],
+    ["save_document", "writing the document"],
     ["edit_report", "writing the report"],
     ["run_python", "running code"],
     ["run_shell", "running code"],
@@ -64,6 +64,5 @@ describe("assistantStatus", () => {
     expect(
       assistantStatus({ ...base, monitors: [{ kind: "run", run_status: "COMPLETED" }] }).phrase,
     ).toBe("ready")
-    expect(assistantStatus({ ...base, monitors: [{ kind: "clone" }] }).phrase).toBe("ready")
   })
 })

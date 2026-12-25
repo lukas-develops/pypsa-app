@@ -21,6 +21,8 @@ from pypsa_app.backend.models import (
     AgentModel,
     AgentSession,
     BoardEntry,
+    Document,
+    DocumentVersion,
     EntryOrigin,
     LedgerEntry,
     LedgerKind,
@@ -30,19 +32,25 @@ from pypsa_app.backend.models import (
     Project,
     ProjectMember,
     ProjectRole,
-    Report,
     Study,
     User,
 )
+from pypsa_app.backend.schemas.address import Address
 from pypsa_app.backend.schemas.session_events import TextDeltaFrame
 from pypsa_app.backend.services.assistant import monitors as monitors_module
-from pypsa_app.backend.services.assistant.graph import chat_engine, current_step
+from pypsa_app.backend.services.assistant.graph import (
+    chat_engine,
+    current_node,
+    current_step,
+)
 from pypsa_app.backend.services.assistant.session_log import publish
 from pypsa_app.backend.services.assistant.session_view import message_frame
 from pypsa_app.backend.services.assistant.turn_changes import TurnChanges
 from pypsa_app.backend.services.assistant.turn_input import build_turn_input
 from pypsa_app.backend.services.assistant.versions import BLANK_TOPIC_PROMPT, last_reply
-from pypsa_app.backend.services.reports.document import create_report, edit_report
+from pypsa_app.backend.services.documents import reports as document_reports
+from pypsa_app.backend.services.documents import service as document_service
+from pypsa_app.backend.services.documents.chat_uses import chat_uses
 from pypsa_app.backend.services.study.asks import open_batch
 from pypsa_app.backend.workdir.paths import (
     session_dir,
@@ -56,10 +64,13 @@ from tests.backend.api.routes.agent.helpers import (
 )
 from tests.support.agent import instructions_text, networks_payload
 from tests.support.agent_llm import seed_agent_models
+from tests.support.documents import add_report, compare_body
+from tests.support.graph_docs import store_study_document
 from tests.support.knowledge import FIXTURE_TREE
 from tests.support.settings import settings_override
 from tests.support.side_rows import add_side_row, spawn_open
 from tests.support.streaming_asgi import StreamingASGITransport
+from tests.support.study import settle_all, study_for
 from tests.support.users import (
     add_member,
     add_user,
@@ -102,12 +113,14 @@ def test_concurrent_edits_on_different_snippets_both_persist(
 
     user = add_user(engine_db)
     project = _add_project(engine_db, user)
-    report = create_report(engine_db, editor_access(project, user), "R", "one two")
+    report = add_report(engine_db, project, "R", "one two")
 
     def work(old: str, new: str) -> None:
         with new_session() as db2:
-            row = db2.get(Report, report.id)
-            edit_report(db2, editor_access(row.project, user), row, old, new)
+            row = db2.get(Project, project.id)
+            document_reports.edit_text(
+                db2, editor_access(row, user), report.id, old, new
+            )
 
     with ThreadPoolExecutor(2) as pool:
         futures = [pool.submit(work, "one", "1"), pool.submit(work, "two", "2")]
@@ -115,7 +128,8 @@ def test_concurrent_edits_on_different_snippets_both_persist(
             f.result()
 
     engine_db.expire_all()
-    assert engine_db.get(Report, report.id).markdown == "1 2"
+    read = document_service.read(engine_db, editor_access(project, user), report.id)
+    assert read.body.markdown == "1 2"
 
 
 def test_session_create_pins_a_node_to_a_catalogue_model(
@@ -212,7 +226,7 @@ def test_create_session_creates_its_dir_eagerly(
     agent_client: TestClient, db: Session
 ) -> None:
     """A session with a project gets its `sessions/{id}/` dir at create time,
-    with no clone gate. Artifacts are usable from turn one."""
+    with no workflow gate. Artifacts are usable from turn one."""
     project = _add_project(db, _caller(db))
     r = agent_client.post(
         f"{AGENT_PREFIX}/sessions/",
@@ -249,10 +263,10 @@ def test_get_session_returns_own_session(
     assert (body["parent_session_id"], body["parent_message_id"]) == (None, None)
     assert body["cost"] == {"amount": 0, "currency": "EUR", "unpriced": []}
     # A new session sits at the chat node, outside a study, bound to no report.
-    assert body["study"] is False
+    assert current_node(db, uuid.UUID(session_id)) == "chat"
     assert not {"agent_options", "active_agent", "report_id"} & set(body)
     assert db.scalar(select(func.count()).select_from(Study)) == 0
-    assert db.scalar(select(func.count()).select_from(Report)) == 0
+    assert db.scalar(select(func.count()).select_from(Document)) == 0
     document = db.get(AgentSession, uuid.UUID(session_id)).graph_state
     assert list(document["branches"]) == ["main"]
     assert {key: step["node_id"] for key, step in document["steps"].items()} == {
@@ -267,10 +281,10 @@ def test_get_session_attaches_monitors(
     monitor = monitors_module.arm_monitor(
         db,
         session=session,
-        kind=MonitorKind.CLONE,
+        kind=MonitorKind.RUN,
         subject_id=uuid.uuid4(),
-        name="workflow clone",
-        message="watching the clone",
+        name="cfg.yaml",
+        message="watching the run",
     )
 
     body = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}").json()
@@ -366,6 +380,57 @@ def _seed_reply(
     db.add(message)
     db.commit()
     return message
+
+
+def test_a_call_target_and_a_branch_report_round_trip_through_the_session_view(
+    agent_client, db: Session
+) -> None:
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
+    node = {"id": "bundle_review", "title": "Bundle review"}
+    parts = [
+        {
+            "type": "tool-call",
+            "id": "c1",
+            "name": "bundle_review",
+            "args": {},
+            "summary": "",
+            "agent": None,
+            "parent_id": None,
+            "target": {"edge": "spawn", "node": node},
+        },
+        {
+            "type": "branch-report",
+            "call_id": "c1",
+            "node": node,
+            "outcome": "reported",
+            "summary": "fine",
+            "partial": False,
+            "dry_run_ok": True,
+            "findings": [
+                {
+                    "severity": "blocking",
+                    "target": "frame",
+                    "problem": "one year",
+                    "evidence": "config.yaml:2",
+                    "fix": {
+                        "file": "config.yaml",
+                        "key": "years",
+                        "old_value": "",
+                        "new_value": "2",
+                        "why": "too short",
+                    },
+                }
+            ],
+        },
+    ]
+    message = _seed_reply(db, session_id, "assistant", "a")
+    message.parts = {"version": 1, "parts": parts}
+    db.commit()
+
+    (shown,) = _session_row(agent_client, session_id)["messages"]
+
+    assert shown["parts"]["parts"] == parts
 
 
 def _message_spend(db: Session, message: AgentMessage, amount: int) -> None:
@@ -728,13 +793,6 @@ def _turn_for(db: Session, message_id: uuid.UUID):
     return build_turn_input(db, message, networks_payload(db, message.session.project))
 
 
-def _add_report(db: Session, project: Project, name: str, slug: str) -> Report:
-    report = Report(project_id=project.id, name=name, slug=slug, markdown="")
-    db.add(report)
-    db.commit()
-    return report
-
-
 def _pane(*tabs: dict, active: int = 0) -> dict:
     return {"type": "pane", "tabs": list(tabs), "active": active}
 
@@ -769,7 +827,7 @@ async def test_the_turn_renders_the_stage_with_positions_and_every_kind(
     agent_client, db: Session
 ) -> None:
     project = _add_project(db, _caller(db))
-    focused = _add_report(db, project, "Scenario notes", "scenario-notes")
+    focused = add_report(db, project, "Scenario notes")
     session_id = _create_session(agent_client, str(project.id))
     message_id = _post_with_context(
         agent_client,
@@ -820,7 +878,7 @@ async def test_a_message_without_context_renders_no_stage_block(
 def test_an_invalid_stage_is_rejected(
     agent_client, db: Session, project, session_id
 ) -> None:
-    stage = _pane({"kind": "report", "id": "not-a-uuid"})
+    stage = _split(*[_pane({"kind": "map", "id": str(i)}) for i in range(4)])
 
     r = agent_client.post(
         f"{AGENT_PREFIX}/sessions/{session_id}/messages",
@@ -830,120 +888,84 @@ def test_an_invalid_stage_is_rejected(
     assert r.status_code == 422
 
 
-def _post_with_topic(agent_client, project: Project, topic: str | None):
-    body = {"name": "chat", "project_id": str(project.id)}
-    if topic is not None:
-        body["topic"] = topic
-    return agent_client.post(f"{AGENT_PREFIX}/sessions/", json=body)
-
-
-def test_a_session_created_with_a_topic_starts_on_study_scope_with_no_study_row(
-    agent_client, db: Session
-) -> None:
+def _add_button_session(agent_client, db: Session) -> str:
+    """Add a message-less session in the stored shape of a topic-button start."""
     settings_override(
         app={"knowledge_dir": str(FIXTURE_TREE), "default_model": "alpha"}
     )
-    project = _add_project(db, _caller(db))
-
-    r = _post_with_topic(agent_client, project, "alpha")
-
-    assert r.status_code == 201
-    assert r.json()["study"] is True
-    session_id = uuid.UUID(r.json()["id"])
-    step = chat_engine(db).open(str(session_id)).step(current_step(db, session_id))
-    assert step.node_id == "study_scope"
-    assert step.received.fields["topic"] == "alpha"
-    assert db.scalar(select(func.count()).select_from(Study)) == 0
-
-
-def test_a_general_topic_no_model_covers_still_opens_a_study(
-    agent_client, db: Session
-) -> None:
-    settings_override(
-        app={"knowledge_dir": str(FIXTURE_TREE), "default_model": "alpha"}
-    )
-    project = _add_project(db, _caller(db))
-
-    r = _post_with_topic(agent_client, project, "beta")
-
-    assert r.status_code == 201
-    assert r.json()["study"] is True
-    assert db.scalar(select(func.count()).select_from(Study)) == 0
-
-
-def _post_blank(agent_client, session_id: str, extra: dict | None = None):
-    return agent_client.post(
-        f"{AGENT_PREFIX}/sessions/{session_id}/messages",
-        json={"content": "  ", **(extra or {})},
-    )
-
-
-def test_a_blank_first_message_on_a_topic_session_runs_the_blank_topic_prompt(
-    agent_client, db: Session
-) -> None:
-    settings_override(
-        app={"knowledge_dir": str(FIXTURE_TREE), "default_model": "alpha"}
-    )
-    project = _add_project(db, _caller(db))
-    session_id = _post_with_topic(agent_client, project, "alpha").json()["id"]
-
-    r = _post_blank(agent_client, session_id)
-
-    assert r.status_code == 200
-    turn = _turn_for(db, uuid.UUID(r.json()["message_id"]))
-    assert turn.prompt == BLANK_TOPIC_PROMPT
-    prompt_row = db.get(
-        AgentMessage, db.get(AgentMessage, uuid.UUID(r.json()["message_id"])).prompt_id
-    )
-    assert prompt_row.parts == {"version": 1, "parts": []}
-
-
-def _unknown_topic(agent_client, db: Session) -> None:
-    project = _add_project(db, _caller(db))
-    assert _post_with_topic(agent_client, project, "nope").status_code == 422
-
-
-def _blank_first_message(agent_client, db: Session) -> None:
     project = _add_project(db, _caller(db))
     session_id = _create_session(agent_client, str(project.id))
-    assert _post_blank(agent_client, session_id).status_code == 422
+    store_study_document(db, uuid.UUID(session_id), "alpha")
+    return session_id
 
 
-def _blank_second_message(agent_client, db: Session) -> None:
+@pytest.mark.parametrize("extra", [{}, {"topic": "alpha"}], ids=["plain", "topic"])
+def test_a_new_session_starts_on_chat(agent_client, db: Session, extra: dict) -> None:
     project = _add_project(db, _caller(db))
-    session_id = _post_with_topic(agent_client, project, "alpha").json()["id"]
-    assert _post_blank(agent_client, session_id).status_code == 200
-    for message in db.scalars(select(AgentMessage)):
-        message.status = "complete"
-    db.commit()
-    assert _post_blank(agent_client, session_id).status_code == 422
-    # The first blank message ran the topic prompt, the second wrote nothing.
-    assert db.scalar(select(func.count()).select_from(AgentMessage)) == 2
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/", json={"project_id": str(project.id), **extra}
+    )
+
+    assert r.status_code == 201
+    session_id = uuid.UUID(r.json()["id"])
+    assert current_node(db, session_id) == "chat"
+
+
+def _post_blank(agent_client, session_id: str):
+    return agent_client.post(
+        f"{AGENT_PREFIX}/sessions/{session_id}/messages", json={"content": "  "}
+    )
+
+
+def _add_new_session(agent_client, db: Session) -> str:
+    return _create_session(agent_client, str(_add_project(db, _caller(db)).id))
 
 
 @pytest.mark.parametrize(
-    ("refuse", "messages"),
-    [
-        (_unknown_topic, 0),
-        (_blank_first_message, 0),
-        (_blank_second_message, 2),
-    ],
-    ids=["unknown-topic", "blank-first-message", "blank-second-message"],
+    "add_session",
+    [_add_new_session, _add_button_session],
+    ids=["new", "stored-study"],
 )
-def test_a_refused_topic_or_blank_message_is_422_and_persists_nothing(
-    agent_client, db: Session, refuse, messages: int
+def test_a_blank_first_message_is_422_and_persists_nothing(
+    agent_client, db: Session, add_session
 ) -> None:
-    settings_override(
-        app={"knowledge_dir": str(FIXTURE_TREE), "default_model": "alpha"}
-    )
+    session_id = add_session(agent_client, db)
 
-    refuse(agent_client, db)
+    assert _post_blank(agent_client, session_id).status_code == 422
 
-    assert db.scalar(select(func.count()).select_from(AgentMessage)) == messages
+    assert db.scalar(select(func.count()).select_from(AgentMessage)) == 0
     assert db.scalar(select(func.count()).select_from(Study)) == 0
-    assert db.scalar(select(func.count()).select_from(AgentSession)) == (
-        0 if refuse is _unknown_topic else 1
+
+
+def test_a_stored_button_session_loads_regenerates_and_continues(
+    agent_client, db: Session
+) -> None:
+    session_id = _add_button_session(agent_client, db)
+    opener = _seed_reply(db, session_id, "user", "", seconds=0)
+    opener.parts = {"version": 1, "parts": []}
+    reply = _seed_reply(
+        db, session_id, "assistant", "a", prompt_id=opener.id, seconds=1
     )
+
+    row = _session_row(agent_client, session_id)
+    assert current_node(db, uuid.UUID(session_id)) == "study_scope"
+    assert [m["role"] for m in row["messages"]] == ["user", "assistant"]
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/{session_id}/messages/{reply.id}/regenerate"
+    )
+    assert r.status_code == 200
+    new_id = uuid.UUID(r.json()["message_id"])
+    assert _turn_for(db, new_id).prompt == BLANK_TOPIC_PROMPT
+
+    db.get(AgentMessage, new_id).status = "complete"
+    db.commit()
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/{session_id}/messages", json={"content": "go on"}
+    )
+    assert r.status_code == 200
+    assert _turn_for(db, uuid.UUID(r.json()["message_id"])).prompt == "go on"
 
 
 def _ask_batch() -> dict:
@@ -1315,11 +1337,7 @@ def test_fork_gets_a_fresh_document_and_its_copied_rows_carry_its_step(
 
 
 def test_a_fork_mid_study_starts_on_the_study_step(agent_client, db: Session) -> None:
-    settings_override(
-        app={"knowledge_dir": str(FIXTURE_TREE), "default_model": "alpha"}
-    )
-    project = _add_project(db, _caller(db))
-    sid = _post_with_topic(agent_client, project, "alpha").json()["id"]
+    sid = _add_button_session(agent_client, db)
     first = _seed_reply(db, sid, "user", "one", seconds=0)
     reply = _seed_reply(db, sid, "assistant", "a", prompt_id=first.id, seconds=1)
 
@@ -1329,7 +1347,26 @@ def test_a_fork_mid_study_starts_on_the_study_step(agent_client, db: Session) ->
     step = chat_engine(db).open(str(fork_id)).step(current_step(db, fork_id))
     assert step.node_id == "study_scope"
     assert step.received.fields["topic"] == "alpha"
-    assert agent_client.get(f"{AGENT_PREFIX}/sessions/{fork_id}").json()["study"]
+
+
+def test_a_fork_labels_no_message_with_a_step_it_was_not_written_in(
+    agent_client, db: Session
+) -> None:
+    sid = _add_button_session(agent_client, db)
+    first = _seed_reply(db, sid, "user", "one", seconds=0)
+    _seed_reply(db, sid, "assistant", "a", prompt_id=first.id, seconds=1)
+    second = _seed_reply(db, sid, "user", "two", seconds=2)
+    reply = _seed_reply(db, sid, "assistant", "b", prompt_id=second.id, seconds=3)
+    second.step_id = reply.step_id = _move_to_bundle(db, sid)
+    db.commit()
+
+    body = _fork(agent_client, sid, reply.id).json()
+
+    steps = [m["step"] for m in body["session"]["messages"]]
+    assert steps[:3] == [None, None, None]
+    assert steps[3]["node"]["id"] == "study_bundle"
+    row = _forked_rows(db, body)[0]
+    assert message_frame(db, row).message.step is None
 
 
 def test_fork_at_an_ask_card_leaves_the_batch_open(
@@ -1390,41 +1427,48 @@ def test_fork_refusals(agent_client, db: Session, other_user_client) -> None:
     assert _fork(other_user_client, sid, done.id).status_code == 404
 
 
-def test_fork_relinks_board_entries_to_the_copied_messages(
+def test_fork_copies_documents_and_moves_them_to_the_copied_messages(
     agent_client, db: Session, project, session_id
 ) -> None:
     first = _seed_reply(db, session_id, "user", "one", seconds=0)
     reply = _seed_reply(db, session_id, "assistant", "a", prompt_id=first.id, seconds=1)
-    second = _seed_reply(db, session_id, "user", "two", seconds=2)
-    later = _seed_reply(
-        db, session_id, "assistant", "b", prompt_id=second.id, seconds=3
-    )
-    for position, message in enumerate((reply, later)):
-        db.add(
-            BoardEntry(
-                project_id=project.id,
-                scope_kind="results",
-                scope_id="n",
-                position=position,
-                origin=EntryOrigin.ADDED,
-                message_id=message.id,
-            )
+    chart = Document(project_id=project.id, kind="chart", name="c")
+    db.add(chart)
+    db.flush()
+    db.add(
+        DocumentVersion(
+            document_id=chart.id,
+            number=1,
+            body={"definition": {}},
+            by_assistant=True,
+            message_id=reply.id,
         )
+    )
+    db.add(
+        BoardEntry(
+            project_id=project.id,
+            scope_kind="results",
+            scope_id="n",
+            position=0,
+            origin=EntryOrigin.ADDED,
+            document_id=chart.id,
+        )
+    )
     db.commit()
 
     r = _fork(agent_client, session_id, reply.id)
 
     assert r.status_code == 201
-    body = r.json()
-    kept_reply = _forked_rows(db, body)[1]
-    entries = db.scalars(
-        select(BoardEntry)
-        .where(BoardEntry.project_id == uuid.UUID(body["project"]["id"]))
-        .order_by(BoardEntry.position)
-    ).all()
-    assert [e.message_id for e in entries] == [kept_reply.id, None]
+    branch_id = uuid.UUID(r.json()["project"]["id"])
+    (copy,) = db.scalars(select(Document).where(Document.project_id == branch_id))
+    assert copy.id != chart.id
+    (version,) = db.scalars(
+        select(DocumentVersion).where(DocumentVersion.document_id == copy.id)
+    )
+    assert version.message_id == _forked_rows(db, r.json())[-1].id
+    (entry,) = db.scalars(select(BoardEntry).where(BoardEntry.project_id == branch_id))
+    assert entry.document_id == copy.id
     # A chart added in the branch is absent from the parent.
-    branch_id = uuid.UUID(body["project"]["id"])
     db.add(
         BoardEntry(
             project_id=branch_id,
@@ -1435,7 +1479,7 @@ def test_fork_relinks_board_entries_to_the_copied_messages(
         )
     )
     db.commit()
-    assert _board_counts(db, project.id, branch_id) == (2, 3)
+    assert _board_counts(db, project.id, branch_id) == (1, 2)
 
 
 def _session_with_side_row(
@@ -1459,3 +1503,308 @@ def test_a_side_row_is_not_in_the_session_view(agent_client, db: Session) -> Non
 
     assert [m["id"] for m in body["messages"]] == [str(first.id), str(reply.id)]
     assert str(side.id) not in {m["id"] for m in body["messages"]}
+
+
+def _chat_chart(
+    db: Session, project: Project, message: AgentMessage, *, listed: bool = False
+) -> uuid.UUID:
+    return document_service.create(
+        db,
+        editor_access(project, _caller(db)),
+        "chart",
+        "C",
+        compare_body(),
+        message_id=message.id,
+        listed=listed,
+    ).id
+
+
+def _delete_session(agent_client: TestClient, db: Session, session_id: str) -> None:
+    r = agent_client.delete(f"{AGENT_PREFIX}/sessions/{session_id}")
+    assert r.status_code == 204, r.text
+    db.expire_all()
+
+
+def test_delete_session_takes_its_unlisted_charts_and_leaves_listed_ones(
+    agent_client, db: Session, project, session_id
+) -> None:
+    reply = _seed_reply(db, session_id, "assistant", "a")
+    unlisted = _chat_chart(db, project, reply)
+    listed = _chat_chart(db, project, reply, listed=True)
+
+    _delete_session(agent_client, db, session_id)
+
+    assert db.get(Document, unlisted) is None
+    assert db.get(Document, listed) is not None
+
+
+def test_delete_session_keeps_an_unlisted_chart_written_outside_it(
+    agent_client, db: Session, project, session_id
+) -> None:
+    access = editor_access(project, _caller(db))
+    reply = _seed_reply(db, session_id, "assistant", "a")
+    other_sid = _create_session(agent_client, str(project.id))
+    other = _seed_reply(db, other_sid, "assistant", "b")
+    refined_elsewhere = _chat_chart(db, project, reply)
+    edited_by_hand = _chat_chart(db, project, reply)
+    for chart_id, message_id in ((refined_elsewhere, other.id), (edited_by_hand, None)):
+        document_service.save(
+            db,
+            access,
+            chart_id,
+            version=1,
+            body=compare_body().model_copy(update={"caption": "Refined"}),
+            message_id=message_id,
+        )
+
+    _delete_session(agent_client, db, session_id)
+
+    assert db.get(Document, refined_elsewhere) is not None
+    assert db.get(Document, edited_by_hand) is not None
+
+
+def test_delete_session_leaves_the_charts_a_fork_copied(
+    agent_client, db: Session, project, session_id
+) -> None:
+    first = _seed_reply(db, session_id, "user", "one")
+    reply = _seed_reply(db, session_id, "assistant", "a", prompt_id=first.id, seconds=1)
+    original = _chat_chart(db, project, reply)
+    branch = _fork(agent_client, session_id, reply.id).json()
+
+    _delete_session(agent_client, db, session_id)
+
+    assert db.get(Document, original) is None
+    branch_id = uuid.UUID(branch["project"]["id"])
+    assert db.scalar(select(Document.id).where(Document.project_id == branch_id))
+
+
+def _show(db: Session, message: AgentMessage, part: dict) -> None:
+    message.parts = {"version": 1, "parts": [*message.parts["parts"], part]}
+    db.commit()
+
+
+def _chart_part(project: Project, chart_id: uuid.UUID, version: int) -> dict:
+    return {
+        "type": "chart",
+        "project_id": str(project.id),
+        "address": f"chart:{chart_id}@{version}",
+        "title": "C",
+    }
+
+
+def _refine(
+    db: Session,
+    project: Project,
+    chart_id: uuid.UUID,
+    version: int,
+    message: AgentMessage | None,
+) -> None:
+    document_service.save(
+        db,
+        editor_access(project, _caller(db)),
+        chart_id,
+        version=version,
+        body=compare_body().model_copy(update={"caption": f"after {version}"}),
+        message_id=message.id if message else None,
+    )
+
+
+def _versions(db: Session, document_id: uuid.UUID) -> list[tuple[int, uuid.UUID]]:
+    return [
+        (v.number, v.message_id)
+        for v in db.scalars(
+            select(DocumentVersion)
+            .where(DocumentVersion.document_id == document_id)
+            .order_by(DocumentVersion.number)
+        )
+    ]
+
+
+def _documents_of(db: Session, body: dict) -> list[Document]:
+    project_id = uuid.UUID(body["project"]["id"])
+    return list(db.scalars(select(Document).where(Document.project_id == project_id)))
+
+
+def test_a_fork_shows_its_own_copy_of_a_chat_chart_as_drawn(
+    agent_client, db: Session, project, session_id
+) -> None:
+    first = _seed_reply(db, session_id, "user", "one")
+    reply = _seed_reply(db, session_id, "assistant", "a", prompt_id=first.id, seconds=1)
+    second = _seed_reply(db, session_id, "user", "two", seconds=2)
+    later = _seed_reply(
+        db, session_id, "assistant", "b", prompt_id=second.id, seconds=3
+    )
+    original = _chat_chart(db, project, reply)
+    _show(db, reply, _chart_part(project, original, 1))
+    reply.compact_summary = f"Drew chart:{original}@1."
+    db.commit()
+    _refine(db, project, original, 1, later)
+
+    body = _fork(agent_client, session_id, reply.id).json()
+
+    copied = _forked_rows(db, body)[-1]
+    forked = db.get(Project, uuid.UUID(body["project"]["id"]))
+    found = document_service.resolve(
+        db,
+        editor_access(forked, _caller(db)),
+        Address.parse(copied.parts["parts"][-1]["address"]),
+    )
+    assert found.id != original
+    assert (found.version.number, found.listed) == (1, False)
+    assert _versions(db, found.id) == [(1, copied.id)]
+    assert copied.compact_summary == f"Drew chart:{found.id}@1."
+
+
+@pytest.mark.parametrize("shown_by", ["card", "directive", "layout"])
+def test_a_fork_takes_only_what_its_messages_show_of_another_chats_charts(
+    agent_client, db: Session, project, session_id, shown_by: str
+) -> None:
+    other_sid = _create_session(agent_client, str(project.id))
+    other = _seed_reply(db, other_sid, "assistant", "b")
+    shown = _chat_chart(db, project, other)
+    _chat_chart(db, project, other)
+    _refine(db, project, shown, 1, other)
+    _refine(db, project, shown, 2, None)
+    first = _seed_reply(db, session_id, "user", "one", seconds=1)
+    _show(
+        db,
+        first,
+        {
+            "card": _chart_part(project, shown, 2),
+            "directive": {
+                "type": "text",
+                "text": f'See\n::chart{{address="chart:{shown}@2"}}',
+            },
+            "layout": {
+                "type": "layout",
+                "layout": {
+                    "type": "pane",
+                    "tabs": [{"kind": "chart", "id": f"{shown}@2"}],
+                    "active": 0,
+                },
+                "adds": [],
+                "lines": [],
+            },
+        }[shown_by],
+    )
+    reply = _seed_reply(db, session_id, "assistant", "a", prompt_id=first.id, seconds=2)
+
+    body = _fork(agent_client, session_id, reply.id).json()
+
+    (copy,) = _documents_of(db, body)
+    assert _versions(db, copy.id) == [(2, _forked_rows(db, body)[0].id)]
+
+
+def test_delete_session_of_a_fork_takes_its_charts_and_leaves_the_originals(
+    agent_client, db: Session, project, session_id
+) -> None:
+    other_sid = _create_session(agent_client, str(project.id))
+    other = _seed_reply(db, other_sid, "assistant", "b")
+    borrowed = _chat_chart(db, project, other)
+    first = _seed_reply(db, session_id, "user", "one", seconds=1)
+    reply = _seed_reply(db, session_id, "assistant", "a", prompt_id=first.id, seconds=2)
+    _show(db, reply, _chart_part(project, borrowed, 1))
+    drawn = _chat_chart(db, project, reply)
+    body = _fork(agent_client, session_id, reply.id).json()
+    assert len(_documents_of(db, body)) == 2
+
+    _delete_session(agent_client, db, body["session"]["id"])
+
+    assert _documents_of(db, body) == []
+    assert _versions(db, drawn) == [(1, reply.id)]
+    assert _versions(db, borrowed) == [(1, other.id)]
+
+
+def test_a_fork_report_cites_the_forks_chart_and_both_are_its_uses(
+    agent_client, db: Session, project, session_id
+) -> None:
+    first = _seed_reply(db, session_id, "user", "one")
+    reply = _seed_reply(db, session_id, "assistant", "a", prompt_id=first.id, seconds=1)
+    original = _chat_chart(db, project, reply)
+    _show(db, reply, _chart_part(project, original, 1))
+    add_report(db, project, "R", f'::chart{{address="chart:{original}" id="c1"}}')
+    _refine(db, project, original, 1, None)
+
+    body = _fork(agent_client, session_id, reply.id).json()
+
+    documents = {d.kind: d for d in _documents_of(db, body)}
+    copy = documents["chart"]
+    assert [number for number, _ in _versions(db, copy.id)] == [1, 2]
+    markdown = db.scalar(
+        select(DocumentVersion.body).where(
+            DocumentVersion.document_id == documents["report"].id
+        )
+    )["markdown"]
+    assert f"chart:{copy.id}" in markdown
+    forked = db.get(Project, uuid.UUID(body["project"]["id"]))
+    access = editor_access(forked, _caller(db))
+    assert [u.session_id for u in chat_uses(db, access, copy.id)] == [
+        uuid.UUID(body["session"]["id"])
+    ]
+
+
+def _move_to_bundle(db: Session, session_id: str) -> str:
+    """Settle the specs, take the edge to `study_bundle` and return its step id."""
+    row = db.get_one(AgentSession, uuid.UUID(session_id))
+    settle_all(db, study_for(db, row))
+    engine = chat_engine(db)
+    step_id = engine.open(session_id).take_next("s1", "study_bundle", {}, None)
+    db.commit()
+    return step_id
+
+
+def test_a_study_scope_message_carries_its_step_and_next_bundle(
+    agent_client, db: Session
+) -> None:
+    session_id = _add_button_session(agent_client, db)
+    _seed_reply(db, session_id, "assistant", "a")
+
+    (message,) = _session_row(agent_client, session_id)["messages"]
+
+    assert message["step"] == {
+        "id": "s1",
+        "node": {"id": "study_scope", "title": "Scope"},
+        "next": {"id": "study_bundle", "title": "Bundle"},
+    }
+
+
+def test_a_study_bundle_message_carries_next_results(agent_client, db: Session) -> None:
+    session_id = _add_button_session(agent_client, db)
+    reply = _seed_reply(db, session_id, "assistant", "a")
+    reply.step_id = _move_to_bundle(db, session_id)
+    db.commit()
+
+    (message,) = _session_row(agent_client, session_id)["messages"]
+
+    assert message["step"] == {
+        "id": reply.step_id,
+        "node": {"id": "study_bundle", "title": "Bundle"},
+        "next": {"id": "study_results", "title": "Results"},
+    }
+
+
+def test_a_chat_message_has_an_untitled_step_and_no_next(
+    agent_client, db: Session, project, session_id
+) -> None:
+    _seed_reply(db, session_id, "assistant", "a")
+
+    (message,) = _session_row(agent_client, session_id)["messages"]
+
+    assert message["step"] == {
+        "id": "s1",
+        "node": {"id": "chat", "title": None},
+        "next": None,
+    }
+
+
+def test_the_message_frame_carries_the_step_of_the_view(
+    agent_client, db: Session
+) -> None:
+    session_id = _add_button_session(agent_client, db)
+    reply = _seed_reply(db, session_id, "assistant", "a")
+
+    frame = message_frame(db, reply).message.model_dump(mode="json")
+
+    (message,) = _session_row(agent_client, session_id)["messages"]
+    assert frame["step"]["node"]["title"] == "Scope"
+    assert frame["step"] == message["step"]

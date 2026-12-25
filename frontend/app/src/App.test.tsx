@@ -2,12 +2,13 @@
  * The route table is the app's public address space. The redirects, the root
  * and the bare admin path are contracts with bookmarks, so they are pinned here.
  */
+import { reportDoc } from "@/test/fixtures/documents"
 import { useEffect, type ReactNode } from "react"
 import type { QueryClient } from "@tanstack/react-query"
 import { act, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { type NavigateFunction, useLocation, useNavigate, useNavigationType } from "react-router"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest"
 import { useLastSettingsSection } from "@/features/settings"
 import { projectsQuery } from "@/lib/api/queries"
 import { useDialogStore } from "@/lib/stores/dialogs"
@@ -79,10 +80,8 @@ function LocationProbe() {
 const setup = (path: string, extra?: (http: FetchStub) => void, client?: QueryClient) => {
   http.route("/api/v1/version/", { ...VERSION, agent: "unconfigured" })
   http.route("/api/v1/auth/me", ME)
-  http.route("/api/v1/reports/", [])
-  http.route("/api/v1/maps/", [])
+  http.route("/api/v1/projects/p1/documents", [])
   http.route("/api/v1/agent/sessions/", [])
-  http.route("/api/v1/agent/topics", [])
   http.route("/api/v1/runs/", { data: [], meta: LIST_META })
   http.route("/api/v1/models/", { default_model: "alpha", models: [] })
   http.route("/api/v1/projects/p1/networks", { data: [] })
@@ -110,6 +109,7 @@ const setup = (path: string, extra?: (http: FetchStub) => void, client?: QueryCl
     figures: [],
     hidden: [],
     skipped: [],
+    missing: [],
   })
   // A run tab watches its Compare and Inputs boards, so serve empty ones.
   http.route("/api/v1/projects/p1/boards/compare", {
@@ -120,6 +120,7 @@ const setup = (path: string, extra?: (http: FetchStub) => void, client?: QueryCl
     figures: [],
     hidden: [],
     skipped: [],
+    missing: [],
   })
   http.route("/api/v1/projects/p1/boards/inputs", {
     scope_kind: "inputs",
@@ -129,6 +130,7 @@ const setup = (path: string, extra?: (http: FetchStub) => void, client?: QueryCl
     figures: [],
     hidden: [],
     skipped: [],
+    missing: [],
   })
   http.route("/api/v1/projects/", { data: [], meta: LIST_META })
   http.route("/api/v1/projects/p1", { ...PROJECT, id: "p1" })
@@ -155,6 +157,11 @@ const setup = (path: string, extra?: (http: FetchStub) => void, client?: QueryCl
 const location = () => screen.getByTestId("location").textContent
 
 describe("AppRoutes", () => {
+  it("mounts the workspace under a project, the chat alone", async () => {
+    setup("/projects/p1")
+    expect(await screen.findByText(/ask your admin to enable a model/i)).toBeInTheDocument()
+    expect(location()).toBe("/projects/p1")
+  })
   it("answers an unknown path with a titled 404 that names it, a way back and a route record", async () => {
     resetEvidenceForTests()
     setup("/nonsense")
@@ -215,8 +222,6 @@ describe("AppRoutes global pages", () => {
     expect(screen.queryByPlaceholderText(/ask/i)).not.toBeInTheDocument()
 
     await account()
-    expect(screen.getByText("Type a command or search…")).toBeInTheDocument()
-    expect(document.querySelector('[data-slot="title-bar"]')).not.toHaveTextContent("All projects")
     for (const name of ["Switch project", "Undo", "Redo"]) {
       expect(screen.queryByRole("button", { name })).not.toBeInTheDocument()
     }
@@ -229,7 +234,10 @@ describe("AppRoutes global pages", () => {
   it("renders Admin without the assistant column or a composer", async () => {
     setup("/admin/users", (h) => {
       h.route("/api/v1/auth/me", { ...ME, role: "admin" })
-      h.route("/api/v1/admin/users", { data: [], meta: { ...LIST_META, limit: 200 } })
+      h.route("/api/v1/admin/users", {
+        data: [],
+        meta: { ...LIST_META, limit: 200 },
+      })
     })
     expect(await screen.findByRole("button", { name: "Create user" })).toBeInTheDocument()
     expect(screen.queryByTestId("assistant-header")).not.toBeInTheDocument()
@@ -268,7 +276,10 @@ describe("AppRoutes global pages", () => {
       (h) =>
         h.route("/api/v1/projects/", async () => {
           await lookup
-          return { data: [projectRow("p1", "Acme")], meta: { ...LIST_META, total: 1, count: 1 } }
+          return {
+            data: [projectRow("p1", "Acme")],
+            meta: { ...LIST_META, total: 1, count: 1 },
+          }
         }),
       client,
     )
@@ -285,6 +296,11 @@ describe("AppRoutes global pages", () => {
     expect(await screen.findByText(/boom/i)).toBeInTheDocument()
     expect(location()).toBe("/projects")
   })
+
+  it("offers search on the rail of /projects", async () => {
+    setup("/projects")
+    expect(await screen.findByRole("button", { name: "Search and commands" })).toBeInTheDocument()
+  })
 })
 
 /** A minimal project row, named for the switcher, list-endpoint shaped. */
@@ -300,11 +316,11 @@ const projectRow = (id: string, name: string) => ({
   updated_at: "2026-01-01T00:00:00Z",
 })
 
-/** The top bar's account menu, mounted only once auth resolves past the loading spinner. */
+/** The rail's account menu, mounted only once auth resolves past the loading spinner. */
 const account = () => screen.findByRole("button", { name: "Account" })
 
-describe("AppRoutes top bar", () => {
-  it("shows the top bar and no rail or entity explorer on a network route", async () => {
+describe("AppRoutes rail", () => {
+  it("shows the rail and no entity explorer on a network route", async () => {
     setup("/projects/p1/networks/networks/n1.record", (h) => {
       h.route("/api/v1/projects/p1/networks/detail", {
         effective_role: "owner",
@@ -320,10 +336,20 @@ describe("AppRoutes top bar", () => {
     })
 
     await account()
-    expect(screen.queryByRole("navigation", { name: "Rail" })).not.toBeInTheDocument()
-    expect(screen.getByRole("link", { name: "PyPSA - all projects" })).toBeInTheDocument()
+    expect(screen.getByRole("navigation", { name: "Rail" })).toBeInTheDocument()
     for (const heading of ["Networks", "Reports"]) {
       expect(screen.queryByRole("button", { name: heading })).not.toBeInTheDocument()
+    }
+  })
+
+  it("hides the project controls off a project route", async () => {
+    setup("/projects", (h) => {
+      h.route("/api/v1/version/", { ...VERSION, runs_enabled: true })
+    })
+
+    await account()
+    for (const name of ["Switch project", "Undo", "Redo"]) {
+      expect(screen.queryByRole("button", { name })).not.toBeInTheDocument()
     }
   })
 })
@@ -384,19 +410,30 @@ describe("AppRoutes bare project route", () => {
   beforeEach(resetStores)
   afterEach(resetStores)
 
-  it("shows Home on the stage beside the column for a populated project with no open tab", async () => {
+  const populated = () =>
     setup("/projects/p1", (h) => {
       h.route("/api/v1/projects/p1", POPULATED_PROJECT)
       h.route("/api/v1/projects/p1/contents", POPULATED_CONTENTS)
     })
 
+  it("shows only the chat for a populated project with no open tab", async () => {
+    populated()
+
     expect(await screen.findByText(/ask your admin to enable a model/i)).toBeInTheDocument()
     const frame = within(screen.getByRole("main"))
-    expect(await frame.findByRole("group", { name: /start/i })).toBeVisible()
-    expect(frame.queryByRole("heading", { name: "Acme" })).not.toBeInTheDocument()
-    expect(frame.getByTestId("assistant-header")).toBeInTheDocument()
-    expect(frame.queryByText("https://github.com/PyPSA/pypsa-eur")).not.toBeInTheDocument()
-    expect(location()).toBe("/projects/p1")
+    expect(frame.getByRole("region", { name: "Chat" })).toBeVisible()
+    expect(frame.getAllByRole("region")).toHaveLength(1)
+    expect(frame.queryByRole("group", { name: /start/i })).not.toBeInTheDocument()
+  })
+
+  it("shows Home beside the chat swap below md for a populated project", async () => {
+    const width = window.innerWidth
+    window.innerWidth = 500
+    onTestFinished(() => void (window.innerWidth = width))
+    populated()
+
+    expect(await screen.findByRole("group", { name: /start/i })).toBeVisible()
+    expect(screen.getByRole("button", { name: "Show assistant" })).toBeInTheDocument()
   })
 
   it("keeps a half-typed message in the workspace composer across opening and closing Settings", async () => {
@@ -431,8 +468,7 @@ describe("AppRoutes bare project route", () => {
       h.route("/api/v1/projects/p1/contents", POPULATED_CONTENTS)
     })
 
-    // The Project overview's contents are the load signal, the stage shows only Home.
-    await screen.findAllByRole("button", { name: "Import network" })
+    expect(await screen.findByText(/ask your admin to enable a model/i)).toBeInTheDocument()
     const frame = within(screen.getByRole("main"))
     expect(frame.queryByRole("heading", { name: "Acme" })).not.toBeInTheDocument()
     expect(frame.queryByText("https://github.com/PyPSA/pypsa-eur")).not.toBeInTheDocument()
@@ -456,16 +492,7 @@ describe("AppRoutes mis-filed artifacts", () => {
   it("shows the placeholder for a report opened under the wrong project", async () => {
     setup("/projects/p2/reports/r1", (h) => {
       h.route("/api/v1/projects/p2/contents", EMPTY_CONTENTS)
-      h.route("/api/v1/reports/r1", {
-        id: "r1",
-        name: "Findings",
-        slug: "report",
-        project_id: "p1",
-        markdown: "",
-        effective_role: "editor",
-        created_at: "2026-01-01T00:00:00Z",
-        updated_at: "2026-01-01T00:00:00Z",
-      })
+      h.route("/api/v1/projects/p2/documents/r1", { detail: "Document not found" }, 404)
     })
     // The artifact is never moved to its own project; the pane shows the placeholder.
     expect(await screen.findByText(/no longer exists/)).toBeInTheDocument()
@@ -492,16 +519,15 @@ describe("AppRoutes mis-filed artifacts", () => {
     seedTabs([{ kind: "report", reportId: "r1", projectId: "p1" }])
     setup("/projects/p1/networks/networks/n404.record", (h) => {
       h.route("/api/v1/projects/p1/networks/detail", { detail: "Network not found" }, 404)
-      h.route("/api/v1/reports/r1", {
-        id: "r1",
-        name: "Findings",
-        slug: "report",
-        project_id: "p1",
-        markdown: "",
-        effective_role: "editor",
-        created_at: "2026-01-01T00:00:00Z",
-        updated_at: "2026-01-01T00:00:00Z",
-      })
+      h.route(
+        "/api/v1/projects/p1/documents/r1",
+        reportDoc({
+          id: "r1",
+          name: "Findings",
+          slug: "report",
+          project_id: "p1",
+        }),
+      )
     })
     expect(await screen.findByText(/no longer exists/)).toBeInTheDocument()
     expect(screen.queryByText(/network not found/i)).not.toBeInTheDocument()
@@ -648,10 +674,6 @@ describe("AppRoutes run page", () => {
 })
 
 describe("AppRoutes new project", () => {
-  const TOPICS = [
-    { id: "alpha", title: "Alpha topic", question: "What is alpha?" },
-    { id: "beta", title: "Beta topic", question: "What is beta?" },
-  ]
   const SESSION = {
     id: "s9",
     name: "New session",
@@ -665,11 +687,10 @@ describe("AppRoutes new project", () => {
   const posts = () => http.requests.filter((r) => r.method === "POST")
   const postTo = (path: string) => posts().filter((r) => r.path === path)
 
-  /** A ready agent, topics, and the three creates a first send makes. */
+  /** A ready agent and the three creates a first send makes. */
   const newProject = (path = "/projects/new", agent: "ready" | "unconfigured" = "ready") =>
     setup(path, (h) => {
       h.route("/api/v1/version/", { ...VERSION, agent })
-      h.route("/api/v1/agent/topics", TOPICS)
       h.route(
         "/api/v1/agent/sessions/",
         (r: { method: string }) => (r.method === "POST" ? SESSION : [SESSION]),
@@ -726,7 +747,7 @@ describe("AppRoutes new project", () => {
       }),
     ).toBeInTheDocument()
     expect(await screen.findByPlaceholderText(/describe a question/i)).toHaveFocus()
-    expect(await screen.findByRole("group", { name: "Study topics" })).toBeInTheDocument()
+    expect(screen.queryByRole("group", { name: "Study topics" })).not.toBeInTheDocument()
     await waitFor(() => expect(document.title).toBe("New project · PyPSA App"))
     expect(location()).toBe("/projects/new")
     expect(posts()).toEqual([])
@@ -739,9 +760,10 @@ describe("AppRoutes new project", () => {
     await userEvent.click(screen.getByRole("button", { name: "Send" }))
 
     // Home never shows across the hand-over, from the first render of /projects/p9 on.
+    const starters = () => screen.queryByRole("heading", { name: "Starters" })
     const homeSeen = vi.fn()
     const watcher = new MutationObserver(() => {
-      if (location() === "/projects/p9" && screen.queryByText(/ask the assistant/i)) homeSeen()
+      if (location() === "/projects/p9" && starters()) homeSeen()
     })
     watcher.observe(document.body, { childList: true, subtree: true })
     await waitFor(() => expect(location()).toBe("/projects/p9"))
@@ -759,33 +781,7 @@ describe("AppRoutes new project", () => {
     expect(await screen.findByText("Hello")).toBeInTheDocument()
     watcher.disconnect()
     expect(homeSeen).not.toHaveBeenCalled()
-    expect(screen.queryByText(/ask the assistant/i)).toBeNull()
-  })
-
-  it("sends a picked tile's topic with no text", async () => {
-    newProject()
-    await userEvent.click(await screen.findByRole("button", { name: "Alpha topic" }))
-    await userEvent.click(screen.getByRole("button", { name: "Send" }))
-
-    await waitFor(() => expect(location()).toBe("/projects/p9"))
-    expect(postTo("/api/v1/agent/sessions/").map((r) => r.body)).toEqual([
-      { project_id: "p9", topic: "alpha" },
-    ])
-    expect(postTo("/api/v1/agent/sessions/s9/messages").map((r) => r.body)).toMatchObject([
-      { content: "" },
-    ])
-  })
-
-  it("sends no topic when the picked tile is picked again", async () => {
-    newProject()
-    const alpha = await screen.findByRole("button", { name: "Alpha topic" })
-    await userEvent.click(alpha)
-    await userEvent.click(alpha)
-    await userEvent.type(screen.getByPlaceholderText(/describe a question/i), "Hello")
-    await userEvent.click(screen.getByRole("button", { name: "Send" }))
-
-    await waitFor(() => expect(location()).toBe("/projects/p9"))
-    expect(postTo("/api/v1/agent/sessions/").map((r) => r.body)).toEqual([{ project_id: "p9" }])
+    expect(starters()).toBeNull()
   })
 
   it("disables the composer and shows the setup hint with the agent unconfigured", async () => {

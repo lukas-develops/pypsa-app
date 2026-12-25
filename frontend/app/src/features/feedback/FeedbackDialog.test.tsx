@@ -107,7 +107,6 @@ const VIEW: AgentSessionView = {
   created_at: "2025-01-01T00:00:00Z",
   updated_at: "2025-01-01T00:00:00Z",
   seq: "0",
-  study: false,
   monitors: [],
   cost: { amount: 0, currency: "EUR", unpriced: [] },
   messages: [
@@ -236,7 +235,9 @@ function seedEnvironment(tab: "map" | "none" | "network" = "map") {
             },
           ],
         },
-        token: "t",
+        token: 1,
+        nameDirty: false,
+        projectId: "p1",
         dirty: false,
         saving: false,
       },
@@ -284,7 +285,11 @@ describe("FeedbackDialog", { timeout: 15_000 }, () => {
       assistant: {
         message_id: "99999999-2222-4333-8444-555555555555",
         tool_calls: [
-          { name: "run_model", args: '{"config": "base.yaml"}', error: "solver exploded" },
+          {
+            name: "run_model",
+            args: '{"config": "base.yaml"}',
+            error: "solver exploded",
+          },
         ],
       },
     }

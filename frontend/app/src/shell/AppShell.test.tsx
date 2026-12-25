@@ -1,4 +1,4 @@
-/** The shell frame: the top bar or mobile menu and the routed page. */
+/** The shell frame around the routed page, with the rail or the phone top bar. */
 import { screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { Route, Routes } from "react-router"
@@ -22,6 +22,7 @@ import { AppShell } from "./AppShell"
 beforeEach(() => {
   useLayoutStore.setState({ activeProjectId: null })
   useShellStore.setState(useShellStore.getInitialState())
+  useDialogStore.setState({ open: null })
 })
 
 describe("AppShell chat toggle", () => {
@@ -69,11 +70,18 @@ describe("AppShell chat toggle", () => {
     )
   }
 
-  it("has no chat toggle, rail or sidebar where no workspace mounted", () => {
+  it("shows the project switcher on a desktop workspace, and no chat toggle", async () => {
+    useLayoutStore.setState({ activeProjectId: "p1" })
+    renderShell()
+    expect(await screen.findByRole("button", { name: "Switch project" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /chat/i })).not.toBeInTheDocument()
+  })
+
+  it("has a rail, but no chat toggle or sidebar where no workspace mounted", () => {
     useLayoutStore.setState({ activeProjectId: null })
     renderShell()
     expect(screen.queryByRole("button", { name: /chat/i })).not.toBeInTheDocument()
-    expect(screen.queryByRole("navigation", { name: "Rail" })).not.toBeInTheDocument()
+    expect(screen.getByRole("navigation", { name: "Rail" })).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Toggle sidebar" })).not.toBeInTheDocument()
     expect(document.querySelector('[data-slot="sidebar"]')).toBeNull()
   })
@@ -88,12 +96,11 @@ describe("AppShell chat toggle", () => {
     ).not.toBeInTheDocument()
   })
 
-  it("renders a global page inside one card that names it, with no title in the bar and no banner", () => {
+  it("renders a global page inside one card, its own, with no banner", () => {
     renderGlobal()
     const card = screen.getByText("Admin body").closest('[data-slot="shell-card"]')
     expect(card).not.toBeNull()
     expect(card?.parentElement?.closest('[data-slot="shell-card"]')).toBeNull()
-    expect(document.querySelector('[data-slot="title-bar"]')).not.toHaveTextContent("Admin")
     expect(screen.queryByText(/early development/i)).not.toBeInTheDocument()
   })
 
@@ -160,6 +167,7 @@ describe("AppShell composer shortcuts", () => {
   })
 
   it("focuses the composer on / without touching a text field's own slash", async () => {
+    expect(useDialogStore.getState().open).toBeNull()
     useLayoutStore.setState({ activeProjectId: "p1" })
     renderComposer()
     await screen.findByLabelText("Message")
@@ -197,9 +205,6 @@ describe("AppShell composer shortcuts off the workspace", () => {
 })
 
 describe("AppShell shortcut list", () => {
-  beforeEach(() => useDialogStore.setState({ open: null }))
-  afterEach(() => useDialogStore.setState({ open: null }))
-
   it("toggles the shortcut dialog on the list shortcut", async () => {
     useLayoutStore.setState({ activeProjectId: null })
     const stub = stubFetch()

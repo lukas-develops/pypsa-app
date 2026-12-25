@@ -51,7 +51,7 @@ if TYPE_CHECKING:
 
     from pypsa_app.backend.models import Project
 
-SPECS_CITATION = {"book": "specs", "card": "extraction", "rung": "L0"}
+SPECS_CITATION = {"book": "specs", "card": "extraction"}
 
 _PIXI_SHIM = """#!/bin/bash
 if [ "$2" = "python" ]; then

@@ -1,23 +1,27 @@
-"""Surfaces opened or switched, runs started and reports made or edited by one turn."""
+"""Surfaces opened or switched, runs started, documents and board rows a turn wrote."""
 
 import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from typing import Any, Literal, TypedDict
+from typing import TYPE_CHECKING, Any, Literal, TypedDict, cast
 
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.models import ProjectRole, Report, Run
+from pypsa_app.backend.models import Document, ProjectRole, Run
 from pypsa_app.backend.schemas.agent import (
-    CardOpened,
-    CardReport,
+    CardDocument,
     CardRun,
+    CardTab,
     ChangeCardPart,
     ChangedFileEntry,
     LayoutAdd,
 )
+from pypsa_app.backend.schemas.boards import RowChange
 from pypsa_app.backend.services.access.policy import Access, require
 from pypsa_app.backend.services.runs.live import run_label
+
+if TYPE_CHECKING:
+    from pypsa_app.backend.schemas.documents import DocumentKind
 
 
 class OpenedSurface(TypedDict):
@@ -30,9 +34,9 @@ class OpenedSurface(TypedDict):
 class TurnChanges:
     """The turn's change record, persisted on its row for the card and undo.
 
-    ``reports_edited`` maps a report to its markdown from before the turn.
-    ``reports_written`` maps each report the turn made or edited to the
-    markdown its last write left, so Undo can tell a later user save apart.
+    ``documents`` maps each document the turn made or edited to which. Undo
+    reads the document versions the turn wrote, not this map.
+    ``rows`` are the board rows the turn made or repointed, oldest first.
     ``paths`` are the workflow paths that changed while the turn's own tool
     calls ran, so Undo leaves what other writers changed between them.
     ``untracked`` is set once a snapshot around a tool call failed, after
@@ -42,9 +46,10 @@ class TurnChanges:
     opened: list[OpenedSurface] = field(default_factory=list)
     switched: list[str] = field(default_factory=list)
     runs: list[uuid.UUID] = field(default_factory=list)
-    reports_created: list[uuid.UUID] = field(default_factory=list)
-    reports_edited: dict[uuid.UUID, str] = field(default_factory=dict)
-    reports_written: dict[uuid.UUID, str] = field(default_factory=dict)
+    documents: dict[uuid.UUID, Literal["created", "edited"]] = field(
+        default_factory=dict
+    )
+    rows: list[RowChange] = field(default_factory=list)
     study_steps: list[str] = field(default_factory=list)
     paths: set[str] = field(default_factory=set)
     untracked: bool = False
@@ -71,22 +76,17 @@ class TurnChanges:
             self.runs.append(run_id)
             self._dirty = True
 
-    def note_report_created(self, report_id: uuid.UUID) -> None:
-        if report_id not in self.reports_created:
-            self.reports_created.append(report_id)
+    def note_document(
+        self, document_id: uuid.UUID, action: Literal["created", "edited"]
+    ) -> None:
+        """Keep the first action, so a document made this turn stays created."""
+        if document_id not in self.documents:
+            self.documents[document_id] = action
             self._dirty = True
 
-    def note_report_edited(self, report_id: uuid.UUID, previous_markdown: str) -> None:
-        """Keep the first pre-turn text, and none for a report made this turn."""
-        if report_id in self.reports_created or report_id in self.reports_edited:
-            return
-        self.reports_edited[report_id] = previous_markdown
+    def note_row(self, change: RowChange) -> None:
+        self.rows.append(change)
         self._dirty = True
-
-    def note_report_written(self, report_id: uuid.UUID, markdown: str) -> None:
-        if self.reports_written.get(report_id) != markdown:
-            self.reports_written[report_id] = markdown
-            self._dirty = True
 
     def note_study(self, tool_name: str) -> None:
         self.study_steps.append(tool_name)
@@ -113,8 +113,8 @@ class TurnChanges:
             self.opened
             or self.switched
             or self.runs
-            or self.reports_created
-            or self.reports_edited
+            or self.documents
+            or self.rows
             or self.study_steps
         )
 
@@ -131,26 +131,32 @@ class TurnChanges:
         """Return the turn's card, None when it has no changes and no files."""
         if self.is_empty() and not files:
             return None
-        counts: dict[Literal["main", "side"], int] = {"main": 0, "side": 0}
-        for entry in self.opened:
-            counts[entry["slot"]] += 1
+        tabs: dict[tuple[str, str], Literal["opened", "switched"]] = {
+            (o["kind"], o["id"]): "opened" for o in self.opened
+        }
+        for surface in self.switched:
+            kind, surface_id = surface.split(":", 1)
+            tabs.setdefault((kind, surface_id), "switched")
         runs = []
         for run_id in self.runs:
             run = db.get(Run, run_id)
             runs.append(
                 CardRun(run_id=run_id, name=run_label(run) if run else str(run_id))
             )
-        reports = []
-        for action, ids in (
-            ("created", self.reports_created),
-            ("edited", list(self.reports_edited)),
-        ):
-            for report_id in ids:
-                report = db.get(Report, report_id)
-                reports.append(
-                    CardReport(
-                        report_id=report_id,
-                        title=report.name if report else str(report_id),
+        noted: dict[uuid.UUID, Literal["created", "edited", "placed"]] = dict(
+            self.documents
+        )
+        for change in self.rows:
+            noted.setdefault(change.after, "placed")
+        documents = []
+        for document_id, action in noted.items():
+            document = db.get(Document, document_id)
+            if document is not None:
+                documents.append(
+                    CardDocument(
+                        document_id=document_id,
+                        kind=cast("DocumentKind", document.kind),
+                        title=document.name,
                         action=action,
                     )
                 )
@@ -160,10 +166,12 @@ class TurnChanges:
             from_tree=from_tree,
             to_tree=to_tree,
             restorable=restorable,
-            opened=[CardOpened(slot=slot, count=n) for slot, n in counts.items() if n],
-            switched=len(self.switched),
+            tabs=[
+                CardTab(kind=kind, id=surface_id, action=action)
+                for (kind, surface_id), action in tabs.items()
+            ],
             runs=runs,
-            reports=reports,
+            documents=documents,
             study_steps=list(self.study_steps),
             live=live,
             undoable=not live,
@@ -174,9 +182,8 @@ class TurnChanges:
             "opened": [dict(o) for o in self.opened],
             "switched": list(self.switched),
             "runs": [str(r) for r in self.runs],
-            "reports_created": [str(r) for r in self.reports_created],
-            "reports_edited": {str(k): v for k, v in self.reports_edited.items()},
-            "reports_written": {str(k): v for k, v in self.reports_written.items()},
+            "documents": {str(k): v for k, v in self.documents.items()},
+            "rows": [r.model_dump(mode="json") for r in self.rows],
             "study_steps": list(self.study_steps),
             "paths": sorted(self.paths),
             "untracked": self.untracked,
@@ -188,13 +195,8 @@ class TurnChanges:
             opened=[OpenedSurface(**o) for o in record["opened"]],
             switched=list(record["switched"]),
             runs=[uuid.UUID(r) for r in record["runs"]],
-            reports_created=[uuid.UUID(r) for r in record["reports_created"]],
-            reports_edited={
-                uuid.UUID(k): v for k, v in record["reports_edited"].items()
-            },
-            reports_written={
-                uuid.UUID(k): v for k, v in record["reports_written"].items()
-            },
+            documents={uuid.UUID(k): v for k, v in record["documents"].items()},
+            rows=[RowChange.model_validate(r) for r in record["rows"]],
             study_steps=list(record["study_steps"]),
             paths=set(record["paths"]),
             untracked=record["untracked"],

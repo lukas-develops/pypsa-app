@@ -12,7 +12,6 @@ import json
 import sys
 import uuid
 from dataclasses import asdict, replace
-from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
@@ -24,7 +23,7 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.sdk.trace.id_generator import IdGenerator
 from pydantic import TypeAdapter
-from pydantic_ai import Agent, ModelRetry, RunContext
+from pydantic_ai import Agent, ModelRetry
 from pydantic_ai.exceptions import UsageLimitExceeded
 from pydantic_ai.messages import (
     ModelMessage,
@@ -43,9 +42,12 @@ from pypsa_app.backend.schemas.charts import (
     Encoding,
     TableData,
 )
-from pypsa_app.backend.schemas.directive import chart_directive, definition_payload
+from pypsa_app.backend.schemas.directive import (
+    cite_directive,
+    definition_payload,
+)
 from pypsa_app.backend.services.assistant import graph
-from pypsa_app.backend.services.assistant.results import AgentReportSaved
+from pypsa_app.backend.services.assistant.results import AgentDocument
 from pypsa_app.backend.services.assistant.versions import render_answers
 from pypsa_app.backend.services.charts.sample import row_sample
 from pypsa_app.backend.services.study import asks
@@ -66,6 +68,7 @@ SERVICE_NAME = "dev"
 INSTANCE_ID = "00000000-0000-4000-8000-0000000000c1"
 TOOL_CALL_LIMIT = 3
 REPORT_ID = uuid.UUID("c0de0000-0000-4000-8000-000000000001")
+CHART_ID = uuid.UUID("c0de0000-0000-4000-8000-000000000002")
 INSTRUCTIONS = "You are the PyPSA assistant. Be terse."
 CHART_DEFINITION = {
     "source": "statistics",
@@ -151,17 +154,20 @@ def _questions() -> list[dict[str, Any]]:
     ]
 
 
-def _report_saved(name: str) -> dict[str, Any]:
-    """What `create_report` and `save_report` return in the app."""
-    return AgentReportSaved(
-        report_id=REPORT_ID,
-        slug=name.lower(),
+def _report_saved(name: str, markdown: str = "", version: int = 1) -> dict[str, Any]:
+    """What `create_report` and `save_document` return in the app."""
+    return AgentDocument(
+        document_id=REPORT_ID,
+        kind="report",
         name=name,
-        updated_at=datetime(2026, 12, 18, tzinfo=UTC),
-    ).model_dump(mode="json")
+        slug=name.lower(),
+        address=f"report:{REPORT_ID}@{version}",
+        version=version,
+        body={"markdown": markdown},
+    ).model_dump(mode="json", exclude_none=True)
 
 
-def _chart_result(chart_id: str | None, definition: dict[str, Any]) -> dict[str, Any]:
+def _chart_result(definition: dict[str, Any]) -> dict[str, Any]:
     """What `charts_tools.create_chart` returns, built from the app's own models."""
     chart: ChartDefinition = TypeAdapter(ChartDefinition).validate_python(definition)
     rows: list[list[str | float | None]] = [[f"gen{i}", 100.0 + i] for i in range(12)]
@@ -172,7 +178,6 @@ def _chart_result(chart_id: str | None, definition: dict[str, Any]) -> dict[str,
         ),
         unit="MW",
         networks=[],
-        directive=chart_directive(chart),
         title="Generation capacity",
         lint=ChartLint(
             x="carrier",
@@ -185,11 +190,12 @@ def _chart_result(chart_id: str | None, definition: dict[str, Any]) -> dict[str,
             panels=1,
         ),
     )
-    shown = rendered.model_dump(mode="json", include={"directive", "title", "lint"})
+    shown = rendered.model_dump(mode="json", include={"title", "lint"})
     shown["lint"]["sample"] = row_sample(rendered.data)
     return {
         **shown,
-        "chart_id": chart_id,
+        "address": f"chart:{CHART_ID}@1",
+        "directive": cite_directive(f"chart:{CHART_ID}"),
         "definition": definition_payload(chart),
         "project_id": str(PROJECT_ID),
     }
@@ -225,12 +231,10 @@ def _build_agent(state: dict[str, Any]) -> Agent[Any, Any]:
         """Submit the written bundle as a run."""
         return {"run_id": "7a110000-0000-4000-8000-000000000001", "name": "de-2030"}
 
-    @agent.tool
-    def create_chart(
-        ctx: RunContext[Any], definition: dict[str, Any]
-    ) -> dict[str, Any]:
+    @agent.tool_plain
+    def create_chart(definition: dict[str, Any]) -> dict[str, Any]:
         """Draw a chart."""
-        return _chart_result(ctx.tool_call_id, definition)
+        return _chart_result(definition)
 
     @agent.tool_plain
     def create_report(name: str) -> dict[str, Any]:
@@ -238,9 +242,11 @@ def _build_agent(state: dict[str, Any]) -> Agent[Any, Any]:
         return _report_saved(name)
 
     @agent.tool_plain
-    def save_report(markdown: str, report: str) -> dict[str, Any]:
-        """Save a report's markdown."""
-        return _report_saved(report)
+    def save_document(
+        version: int, body: dict[str, Any], document: str
+    ) -> dict[str, Any]:
+        """Save a document's body."""
+        return _report_saved("Capacity", body["markdown"], version + 1)
 
     @agent.tool_plain
     async def delegate(target: str, task: str) -> str:
@@ -365,7 +371,7 @@ async def _run_session(session_id: str = SESSION_ID) -> None:
     await turn(
         "event",
         "Monitor fired: clone of the workflow finished.",
-        [[TextPart("The workflow clone is ready.")]],
+        [[TextPart("The workflow is ready.")]],
         kind="event",
     )
     await turn(
@@ -423,9 +429,13 @@ async def _run_report_session() -> None:
             [_call("create_report", {"name": "Capacity"}, "call_create_report")],
             [
                 _call(
-                    "save_report",
-                    {"markdown": "# Capacity\n\n- coal\n- gas", "report": "Capacity"},
-                    "call_save_report",
+                    "save_document",
+                    {
+                        "version": 1,
+                        "body": {"markdown": "# Capacity\n\n- coal\n- gas"},
+                        "document": f"report:{REPORT_ID}",
+                    },
+                    "call_save_document",
                 )
             ],
             [TextPart("The capacity report is saved.")],

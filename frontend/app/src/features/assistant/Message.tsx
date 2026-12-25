@@ -9,17 +9,20 @@ const RoleContext = createContext<MessageRole>("assistant")
 
 interface MessageProps {
   from: MessageRole
+  /** The message's id, for scrolling to it. */
+  id?: string
   className?: string
   children?: ReactNode
 }
 
-/** One turn. User turns hug the left edge in a bubble, assistant turns run the full width. */
-function Message({ from, className, children }: MessageProps) {
+/** One turn. User turns sit at the right edge in a bubble, assistant turns run the full width. */
+function Message({ from, id, className, children }: MessageProps) {
   return (
     <RoleContext.Provider value={from}>
       <div
         data-slot="ai-message"
         data-from={from}
+        data-message-id={id}
         className={cn("flex w-full justify-start", className)}
       >
         {children}
@@ -33,7 +36,7 @@ interface MessageContentProps {
   children?: ReactNode
 }
 
-/** Turn body. The user gets a bubble, the assistant unboxed prose on the ground. */
+/** Turn body. The user gets a bubble, the assistant unboxed prose. */
 function MessageContent({ className, children }: MessageContentProps) {
   const role = useContext(RoleContext)
 
@@ -42,7 +45,10 @@ function MessageContent({ className, children }: MessageContentProps) {
       <Item
         variant="bubble"
         data-slot="ai-message-content"
-        className={cn("w-fit max-w-full min-w-0 text-thread", className)}
+        className={cn(
+          "w-fit max-w-6/7 min-w-0 text-thread wrap-anywhere whitespace-pre-wrap",
+          className,
+        )}
       >
         {children}
       </Item>

@@ -3,7 +3,7 @@ import { QueryClient } from "@tanstack/react-query"
 import { beforeEach, describe, expect, it } from "vitest"
 import { useDialogStore } from "@/lib/stores/dialogs"
 import { recordInvalidations, stubFetch, toasts, type FetchStub } from "@/test/query-harness"
-import { markDirty, openTab, refOf, useLayoutStore } from "@/workspace"
+import { markDirty, openTab, refOf, turnLedger, useLayoutStore } from "@/workspace"
 import { listTabs, refKey } from "@/workspace/layout/model"
 import { TURNS_KEY } from "@/workspace/assistant-layout/controller"
 import { resetLayoutStore, stageKeys } from "@/workspace/layout/test-support"
@@ -17,7 +17,8 @@ const UNDONE = {
   undone: {
     stopped_runs: [],
     kept_runs: [],
-    kept_reports: [],
+    kept_documents: [],
+    deleted_documents: [],
     kept_files: [],
     study_steps: [],
     restored_files: 0,
@@ -88,6 +89,7 @@ describe("undoTurn sections", () => {
     turnSwitchedSection()
     await undoTurn(new QueryClient(), TURN)
     expect(sectionOf()).toEqual({ section: "map" })
+    expect(turnLedger("s1", "m1")?.kept).toEqual([])
     expect(hasMark()).toBe(false)
   })
 
@@ -97,6 +99,7 @@ describe("undoTurn sections", () => {
     useLayoutStore.getState().setFields(refOf(NET), { section: "tables" })
     await undoTurn(new QueryClient(), TURN)
     expect(sectionOf()).toEqual({ section: "tables" })
+    expect(turnLedger("s1", "m1")?.kept).toEqual([refOf(NET)])
   })
 
   it("undo restores the section and redo switches it again after a final refusal", async () => {
@@ -126,9 +129,37 @@ describe("undoTurn", () => {
     await Promise.all([undoTurn(client, TURN), undoTurn(client, TURN)])
 
     expect(http.requests.filter((r) => r.path === UNDO)).toHaveLength(1)
-    // An undone turn may have edited a report that is open.
-    expect(invalidated).toContainEqual(["report"])
+    // An undone turn may have edited a document that is open.
+    expect(invalidated).toContainEqual(["document"])
     expect(toasts()).toEqual([])
+  })
+
+  it("records a tab the user pinned as kept", async () => {
+    http.route(UNDO, UNDONE)
+    openTab(TAB)
+    useLayoutStore.getState().markTurn("p1", TURN)
+    useLayoutStore.getState().pin(refOf(TAB), true)
+    turnOpenedTab()
+
+    await undoTurn(new QueryClient(), TURN)
+
+    expect(stageKeys()).toEqual([refKey(refOf(TAB))])
+    expect(turnLedger("s1", "m1")?.kept).toEqual([refOf(TAB)])
+  })
+
+  it("records a dirty tab as kept until the discard dialog closes it", async () => {
+    http.route(UNDO, UNDONE)
+    useLayoutStore.getState().markTurn("p1", TURN)
+    openTab(TAB)
+    markDirty(TAB)
+    turnOpenedTab()
+
+    await undoTurn(new QueryClient(), TURN)
+    expect(turnLedger("s1", "m1")?.kept).toEqual([refOf(TAB)])
+
+    const dialog = useDialogStore.getState().open
+    if (dialog?.kind === "discard-tab") dialog.discard()
+    expect(turnLedger("s1", "m1")?.kept).toEqual([])
   })
 
   it("reverts its own project after a switch and leaves the other one's dirty tabs alone", async () => {

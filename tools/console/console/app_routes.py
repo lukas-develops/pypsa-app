@@ -11,7 +11,6 @@ ROUTES: dict[str, tuple[str, str]] = {
     "project_create": ("POST", f"{_API}/projects/"),
     "project_delete": ("DELETE", f"{_API}/projects/{{project_id}}"),
     "workflow_get": ("GET", f"{_API}/projects/{{project_id}}/workflow"),
-    "workflow_set": ("POST", f"{_API}/projects/{{project_id}}/workflow"),
     "session_create": ("POST", f"{_SESSIONS}/"),
     "session_fork": ("POST", f"{_SESSIONS}/{{session_id}}/fork"),
     "session_message": ("POST", f"{_SESSIONS}/{{session_id}}/messages"),
@@ -24,7 +23,8 @@ ROUTES: dict[str, tuple[str, str]] = {
     "session_stream": ("GET", f"{_SESSIONS}/{{session_id}}/stream"),
     "session_study": ("GET", f"{_SESSIONS}/{{session_id}}/study"),
     "board": ("GET", f"{_API}/projects/{{project_id}}/boards/{{scope_kind}}"),
-    "report": ("GET", f"{_API}/reports/{{report_id}}"),
+    "chart": ("GET", f"{_API}/projects/{{project_id}}/charts/by-address"),
+    "document": ("GET", f"{_API}/projects/{{project_id}}/documents/{{document_id}}"),
     "networks_upload": ("POST", f"{_API}/projects/{{project_id}}/networks/upload"),
     "networks_list": ("GET", f"{_API}/projects/{{project_id}}/networks"),
 }

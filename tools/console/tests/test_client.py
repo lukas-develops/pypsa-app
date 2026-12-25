@@ -22,7 +22,6 @@ from console.client import (
     TurnTimeout,
     _find_resume,
     cost_of,
-    jobs_of,
 )
 from console.config import ConsoleConfig
 from tests.fake_app import FakeApp, FakeTurn, chart_part, chart_ref_part
@@ -182,21 +181,6 @@ async def test_study_is_none_before_a_study_and_the_view_after() -> None:
         study = await client.study(session_id)
     assert study is not None
     assert study["specs"] == {"topic": "x"}
-
-
-async def test_ensure_workflow_polls_to_ready_and_treats_409_as_fine() -> None:
-    fake = FakeApp()
-    config = _config(poll_interval=0.01, workflow_timeout=1.0)
-    async with AppClient(config, transport=fake.transport) as client:
-        project_id = await client.create_project("p")
-        fake.delay_workflow(project_id, 2)
-
-        await client.ensure_workflow(project_id)
-        assert project_id in fake.workflow_requested
-
-        # A second call hits the already-requested workflow's 409 but still
-        # succeeds since it's ready.
-        await client.ensure_workflow(project_id)
 
 
 async def test_create_session_returns_the_full_row() -> None:
@@ -748,7 +732,11 @@ def _on_run(call: Callable[[AppClient, UUID], Awaitable[object]]) -> _Driver:
 def _on_report(call: Callable[[AppClient, UUID], Awaitable[object]]) -> _Driver:
     async def drive(_seed: AppClient, fake: FakeApp, _tmp: Path) -> _Call:
         report_id = uuid4()
-        fake.reports[report_id] = {"id": str(report_id), "markdown": "# v1\n"}
+        fake.reports[report_id] = {
+            "id": str(report_id),
+            "kind": "report",
+            "body": {"markdown": "# v1\n"},
+        }
         return lambda c: call(c, report_id)
 
     return drive
@@ -793,6 +781,11 @@ async def _drive_wait_network(seed: AppClient, _fake: FakeApp, tmp_path: Path) -
     return lambda c: c.wait_network(project_id, "net")
 
 
+async def _drive_chart(_seed: AppClient, fake: FakeApp, _tmp: Path) -> _Call:
+    fake.set_chart("chart:c@1", "dispatch")
+    return lambda c: c.chart(uuid4(), "chart:c@1")
+
+
 async def _drive_board(_seed: AppClient, fake: FakeApp, _tmp: Path) -> _Call:
     fake.set_board("results", "n.nc", [("e1", "dispatch", "Dispatch")])
     return lambda c: c.board(uuid4(), "network", "n.nc")
@@ -800,7 +793,7 @@ async def _drive_board(_seed: AppClient, fake: FakeApp, _tmp: Path) -> _Call:
 
 _DRIVERS: dict[str, _Driver] = {
     "create_project": _on_nothing(lambda c, _: c.create_project("p")),
-    "ensure_workflow": _on_project(lambda c, p: c.ensure_workflow(p)),
+    "require_workflow": _on_project(lambda c, p: c.require_workflow(p)),
     "create_session": _on_nothing(lambda c, _: c.create_session(uuid4(), "s")),
     "post_message": _on_session(lambda c, s: c.post_message(s, "hi")),
     "fork_session": _drive_fork_session,
@@ -817,8 +810,9 @@ _DRIVERS: dict[str, _Driver] = {
     "wait_for_resume": _drive_wait_for_resume,
     "message_ids": _on_session(lambda c, s: c.message_ids(s)),
     "study": _on_session(lambda c, s: c.study(s)),
-    "report": _on_report(lambda c, r: c.report(str(r))),
+    "report": _on_report(lambda c, r: c.report(uuid4(), str(r))),
     "board": _drive_board,
+    "chart": _drive_chart,
     "upload_network": _on_nothing(
         lambda c, t: c.upload_network(uuid4(), _network_file(t))
     ),
@@ -907,11 +901,3 @@ async def test_consultant_text_lists_each_question_with_its_options() -> None:
         "[question scope: Which scope? | options: eu, de]",
         "[question note: Anything else?]",
     ]
-
-
-def test_jobs_of_reads_the_jobs_key_a_bare_list_and_data() -> None:
-    row = {"rule": "solve_network", "wall_seconds": 1.0, "threads": 4}
-    assert jobs_of({"jobs": [row], "rules": [], "rulegraph": None}) == [row]
-    assert jobs_of([row]) == [row]
-    assert jobs_of({"data": [row]}) == [row]
-    assert jobs_of({"jobs": []}) == []

@@ -232,6 +232,23 @@ async def test_token_set_without_the_right_header_returns_401_and_stores_nothing
     assert app.state.store.spans_for_message("s1", "m1") == []
 
 
+@pytest.mark.parametrize("header", ["Bearer ", "Bearer"])
+async def test_empty_bearer_never_matches_an_empty_token(
+    console_app: tuple[FastAPI, httpx.AsyncClient, FakeApp], header: str
+) -> None:
+    app, http_client, _fake = console_app
+    app.state.config.receiver_token = SecretStr("")
+
+    response = await http_client.post(
+        "/v1/traces",
+        content=await turn_payload("s1", "m1"),
+        headers={"content-type": _PROTOBUF, "authorization": header},
+    )
+
+    assert response.status_code == httpx.codes.UNAUTHORIZED
+    assert app.state.store.spans_for_message("s1", "m1") == []
+
+
 async def test_token_set_with_right_header_stores_rows(
     console_app: tuple[FastAPI, httpx.AsyncClient, FakeApp],
 ) -> None:

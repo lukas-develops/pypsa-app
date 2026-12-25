@@ -22,6 +22,18 @@ The content-addressed directory a compute site keeps next to its work: the hub's
 on the hub, `<remote_root>/.cache` on a Slurm cluster. Files a site materialises or produces
 sit there as blobs and the workdir links into them, so a blob is held once per site.
 
+## Template
+
+The published source of a registered model's workflow: a depth-1 tree of its files that a
+server project binds at creation. A template is read-only and holds no history.
+
+## Fill
+
+The one-time step that gives a template-bound project its own source: the template's files and a
+git history of one commit, written into the project's workdir and recorded as a snapshot. It runs
+on the first need for the source and never again. See
+[workdirs](workdirs.md#unfilled-and-filled-projects).
+
 ## Snapshot
 
 One version of a project's tree: every file by path, content hash, size, mtime and mode, plus a
@@ -44,6 +56,35 @@ from, plus the blobs the bucket does not hold yet. The hub merges a proposal int
 current version by path ownership and answers with the version that results. A proposal that
 cannot be delivered stays pending and is retried. A run token proposes only while its run is live
 or its proposal is still pending (`published` false); a token of any other run is refused with 403.
+
+## Document
+
+A report, a map or a chart of a project, stored as a name, a kind and a list of versions. Its id and
+its address `<kind>:<id>` never change. Reports, maps and charts share one service, one set of
+routes under `/projects/{id}/documents` and one set of assistant tools.
+
+## Document version
+
+A document's body at one save, numbered from 1; the highest number is the current state. A version
+records its author, whether the assistant wrote it and the chat it came from. A save names the
+version it was made from and is refused when a newer one exists. Restore writes an old body as a
+new version. Undo of a turn deletes a document only that turn wrote, and gives any other a
+new version by the user who undid it. A chart only that turn wrote stays while a board or a report
+uses it, when someone kept it, or unlisted when the turn's reply shows it. A document changed since
+the turn is left alone.
+
+## Chart address
+
+The one name of a chart wherever it is shown: `chart:<id>` for its newest version, `chart:<id>@<n>`
+for one version, or a board place for a built-in figure nobody adjusted. Chats, boards and reports
+hold the address and no definition. See [one chart, one address](charts.md#one-chart-one-address).
+
+## Listed chart
+
+A chart that the project's lists show and that outlives the chat that drew it. A chart drawn in
+chat becomes listed when a board or a report shows it or when someone keeps it. Undo of the turn
+that drew or listed it takes it off the lists again, unless a board or a report still uses it or
+someone kept it.
 
 ## Version
 

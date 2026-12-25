@@ -42,6 +42,7 @@ import { AtMenu } from "../AtMenu"
 import type { AtItem, AtPickerOptions } from "../at-items"
 import { SlashMenu } from "../SlashMenu"
 import { SLASH_ITEMS, type SlashItem } from "../slash-items"
+import { AgentCaret } from "./agent-caret"
 import { CalloutNode } from "./callout"
 import { ReportCodeBlock } from "./code-block"
 import { ENTITY_REF_NAME, EntityRefNode } from "./entity-ref-node"
@@ -70,8 +71,7 @@ export function reportExtensions(
     slashMenu?: boolean
     atPicker?: AtPickerOptions
     projectId?: string
-    getReportName?: () => string | undefined
-    getReportSlug?: () => string | undefined
+    getReportId?: () => string | undefined
   } = {},
 ): Extensions {
   const math = reportMathExtensions()
@@ -92,8 +92,7 @@ export function reportExtensions(
     CalloutNode,
     ChartDirective.configure({
       projectId: opts.projectId,
-      getReportName: opts.getReportName,
-      getReportSlug: opts.getReportSlug,
+      getReportId: opts.getReportId,
     }),
     RowContainer,
     math.blockMath,
@@ -103,6 +102,7 @@ export function reportExtensions(
     math.mathEdit,
     OpaqueInline,
     Markdown,
+    AgentCaret,
     Placeholder.configure({ placeholder: opts.placeholder }),
     ...(opts.slashMenu ? [SlashCommand.configure({ projectId: opts.projectId })] : []),
     ...(opts.atPicker ? [AtMention.configure({ getItems: opts.atPicker.getItems })] : []),

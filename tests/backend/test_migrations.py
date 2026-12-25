@@ -70,6 +70,19 @@ def test_alembic_keeps_a_single_baseline_revision() -> None:
     assert script.get_base() == _current_head()
 
 
+def test_a_fresh_upgrade_has_documents_and_no_report_or_map_table(
+    db_engine: Engine,
+) -> None:
+    run_migrations()
+
+    tables = set(inspect(db_engine).get_table_names())
+    assert {"report_cells", "report_runs", "reports", "map_documents"}.isdisjoint(
+        tables
+    )
+    assert {"documents", "document_versions"} <= tables
+    verify_schema(db_engine)  # no raise
+
+
 def test_usernames_differing_only_in_case_violate_the_index(
     db_engine: Engine,
 ) -> None:

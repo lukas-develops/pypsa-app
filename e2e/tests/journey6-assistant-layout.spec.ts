@@ -1,14 +1,14 @@
 /**
  * Journey 6: a settled assistant turn carrying a layout part adds the network as a tab of the
- * group that holds the open map (no new group), marks the placed tab, lists the change in the
- * reply, undoes in one step, and a reload with the same stream applies nothing again.
+ * group that holds the open map (no new group), marks the placed tab, lists it on the reply's
+ * turn card, undoes in one step, and a reload with the same stream applies nothing again.
  *
  * The stack has no LLM key, so the assistant data is stubbed at the network layer. The session
  * view is a snapshot without the reply, and the stream settles it afterwards: a session this
  * browser has not watched is seeded without applying, so the layout must arrive as a live frame.
  *
  * The second journey streams a reply in two steps, the layout part while it is still running and
- * the settle after, then undoes the turn from its card and a following turn with Cmd+Z.
+ * the settle after, then undoes the turn from its card's footer and a following turn with Cmd+Z.
  *
  * The third journey shows a figure of a solved network open on Map, which switches the tab to
  * Results and rings the figure, and undo returns it to Map.
@@ -17,16 +17,16 @@ import { randomUUID } from "node:crypto"
 import path from "node:path"
 import { expect, test, type Page } from "@playwright/test"
 
-import { importFixtureNetwork } from "../helpers/api"
+import { createDocument, importFixtureNetwork } from "../helpers/api"
 import { stubAssistantReply, stubAssistantTimeline } from "../helpers/assistant"
-
-const CHANGE_LINE = "Opened the network next to the map"
+import { expectChatOnly, openPalette } from "../helpers/shell"
 
 /** The record of a turn the server undid without touching any file, run or report. */
 const UNDONE = {
   stopped_runs: [],
   kept_runs: [],
-  kept_reports: [],
+  kept_documents: [],
+  deleted_documents: [],
   kept_files: [],
   study_steps: [],
   restored_files: 0,
@@ -66,11 +66,7 @@ test("a turn rearranges the stage, undo restores it, a reload applies nothing", 
 
   const network = await importFixtureNetwork(request, projectId, `e2e-network-${suffix}`)
   const mapName = `e2e-map-${suffix}`
-  const created = await request.post("/api/v1/maps/", {
-    data: { project_id: projectId, name: mapName },
-  })
-  expect(created.status(), await created.text()).toBeLessThan(300)
-  const { id: mapId } = (await created.json()) as { id: string }
+  const mapId = await createDocument(request, projectId, "map", mapName)
 
   // Held until the map is open, so the turn settles onto a stage with something to rearrange.
   const release = await stubAssistantReply(page, {
@@ -90,16 +86,16 @@ test("a turn rearranges the stage, undo restores it, a reload applies nothing", 
           ],
         },
         adds: [{ surface: { kind: "network", id: network.path }, slot: "main", anchor: null }],
-        lines: [CHANGE_LINE],
       },
+      card({ tabs: [{ kind: "network", id: network.path, action: "opened" }] }),
     ],
   })
 
   // Cmd+Z on the turn asks the server to undo it first.
   await stubUndo(page, [])
   await page.goto(`/projects/${projectId}`)
-  await expect(page.locator("[data-empty-stage]")).toBeVisible()
-  await page.getByRole("button", { name: "Type a command or search…" }).click()
+  await expectChatOnly(page)
+  await openPalette(page)
   await page.getByPlaceholder("Search commands").fill("Open Project")
   await page.getByRole("option", { name: "Open Project" }).click()
   await page.getByRole("button", { name: mapName }).click()
@@ -109,7 +105,8 @@ test("a turn rearranges the stage, undo restores it, a reload applies nothing", 
   const before = await panes(page)
   release()
 
-  await expect(page.getByText(CHANGE_LINE)).toBeVisible()
+  const openedRow = page.getByTestId("turn-row").filter({ hasText: "opened" })
+  await expect(openedRow).toBeVisible()
   await expect(page.locator("[data-group-id]")).toHaveCount(1)
   const placed = page.locator('[data-pill^="network:"]')
   await expect(placed.getByRole("img", { name: "Placed by the assistant" })).toBeVisible()
@@ -124,7 +121,7 @@ test("a turn rearranges the stage, undo restores it, a reload applies nothing", 
 
   // The same stream after a reload, where the record knows the part, so the stage stays as it was.
   await page.reload()
-  await expect(page.getByText(CHANGE_LINE)).toBeVisible()
+  await expect(openedRow).toBeVisible()
   await page.waitForTimeout(1000)
   await expect(page.locator("[data-group-id]")).toHaveCount(1)
   await expect(page.locator('[data-pill^="network:"]')).toHaveCount(0)
@@ -137,9 +134,9 @@ const card = (extra: object) => ({
   type: "change-card",
   undoable: true,
   files: [],
-  opened: [],
+  tabs: [],
   runs: [],
-  reports: [],
+  documents: [],
   study_steps: [],
   live: false,
   ...extra,
@@ -150,7 +147,6 @@ const layoutPart = (tabs: { kind: string; id: string }[], active: number) => ({
   type: "layout",
   layout: { type: "pane", active, tabs },
   adds: [{ surface: tabs[tabs.length - 1], slot: "main", anchor: null }],
-  lines: ["Opened a tab next to the map"],
 })
 
 test("a report opens mid-reply, undo from the card and Cmd+Z take turns back", async ({
@@ -165,17 +161,11 @@ test("a report opens mid-reply, undo from the card and Cmd+Z take turns back", a
   const { id: projectId } = (await project.json()) as { id: string }
   const network = await importFixtureNetwork(request, projectId, `e2e-network-${suffix}`)
   const mapName = `e2e-map-${suffix}`
-  const map = await request.post("/api/v1/maps/", {
-    data: { project_id: projectId, name: mapName },
-  })
-  expect(map.status(), await map.text()).toBeLessThan(300)
-  const { id: mapId } = (await map.json()) as { id: string }
+  const mapId = await createDocument(request, projectId, "map", mapName)
   const reportTitle = `e2e-report-${suffix}`
-  const report = await request.post("/api/v1/reports/", {
-    data: { name: reportTitle, project_id: projectId, markdown: "Findings." },
+  const reportId = await createDocument(request, projectId, "report", reportTitle, {
+    markdown: "Findings.",
   })
-  expect(report.status(), await report.text()).toBe(201)
-  const { id: reportId } = (await report.json()) as { id: string }
 
   const timeline = await stubAssistantTimeline(page, { projectId, name: "Undo journey session" })
   timeline.seed({ id: randomUUID(), role: "user", parts: [text("Open a report")] })
@@ -183,8 +173,8 @@ test("a report opens mid-reply, undo from the card and Cmd+Z take turns back", a
   await stubUndo(page, undone)
 
   await page.goto(`/projects/${projectId}`)
-  await expect(page.locator("[data-empty-stage]")).toBeVisible()
-  await page.getByRole("button", { name: "Type a command or search…" }).click()
+  await expectChatOnly(page)
+  await openPalette(page)
   await page.getByPlaceholder("Search commands").fill("Open Project")
   await page.getByRole("option", { name: "Open Project" }).click()
   await page.getByRole("button", { name: mapName }).click()
@@ -201,8 +191,8 @@ test("a report opens mid-reply, undo from the card and Cmd+Z take turns back", a
     { kind: "report", id: reportId },
   ]
   const reportParts = {
-    reports: [{ report_id: reportId, title: reportTitle, action: "created" }],
-    opened: [{ slot: "main", count: 1 }],
+    documents: [{ document_id: reportId, kind: "report", title: reportTitle, action: "created" }],
+    tabs: [{ kind: "report", id: reportId, action: "opened" }],
   }
   await timeline.message({ id: firstId, role: "assistant", status: "streaming", parts: [] })
   await timeline.part(firstId, 0, layoutPart(firstTabs, 1))
@@ -210,7 +200,7 @@ test("a report opens mid-reply, undo from the card and Cmd+Z take turns back", a
   const reportPill = page.locator('[data-pill^="report:"]')
   await expect(reportPill).toBeVisible()
   await expect(reportPill).toHaveAttribute("aria-selected", "true")
-  await expect(page.getByTestId("change-card-header")).toHaveText(/This turn so far/)
+  await expect(page.getByTestId("turn-card")).toContainText(reportTitle)
   await expect(page.getByRole("button", { name: "Undo turn" })).toHaveCount(0)
   await expect(composer).toBeFocused()
 
@@ -219,7 +209,7 @@ test("a report opens mid-reply, undo from the card and Cmd+Z take turns back", a
     role: "assistant",
     parts: [text("Opened the report."), layoutPart(firstTabs, 1), card(reportParts)],
   })
-  await expect(page.getByTestId("change-card-header")).toHaveText(/This turn changed/)
+  await expect(page.getByTestId("turn-footer")).toContainText("Deletes the new report")
   await expect(reportPill).toBeVisible()
 
   // Undo from the card: the route is asked, then the server's card marks the turn undone.
@@ -235,11 +225,12 @@ test("a report opens mid-reply, undo from the card and Cmd+Z take turns back", a
       layoutPart(firstTabs, 1),
       card({
         ...reportParts,
-        undone: UNDONE,
+        undone: { ...UNDONE, deleted_documents: [reportId] },
       }),
     ],
   })
-  await expect(page.getByTestId("change-card-header")).toHaveText(/Turn undone/)
+  await expect(page.getByTestId("turn-footer")).toContainText("Turn undone.")
+  await expect(page.getByTestId("turn-row")).toContainText("removed")
   await expect(reportPill).toHaveCount(0)
   expect(await panes(page)).toEqual(before)
   await expect(page.locator('[data-pill^="map:"]')).toHaveAttribute("aria-selected", "true")
@@ -259,7 +250,7 @@ test("a report opens mid-reply, undo from the card and Cmd+Z take turns back", a
   const second = [
     text("Opened the network."),
     layoutPart(secondTabs, 1),
-    card({ opened: [{ slot: "main", count: 1 }] }),
+    card({ tabs: [{ kind: "network", id: network.path, action: "opened" }] }),
   ]
   await timeline.message({ id: secondId, role: "assistant", parts: second })
   await expect(page.getByRole("button", { name: "Undo turn" })).toBeVisible()
@@ -282,7 +273,7 @@ test("a report opens mid-reply, undo from the card and Cmd+Z take turns back", a
     parts: [
       ...second.slice(0, 2),
       card({
-        opened: [{ slot: "main", count: 1 }],
+        tabs: [{ kind: "network", id: network.path, action: "opened" }],
         undone: UNDONE,
       }),
     ],
@@ -290,7 +281,7 @@ test("a report opens mid-reply, undo from the card and Cmd+Z take turns back", a
   await timeline.synced()
   await page.reload()
   await expect(page.getByText("Opened the network.")).toBeVisible()
-  await expect(page.getByTestId("change-card-header")).toHaveText([/Turn undone/, /Turn undone/])
+  await expect(page.getByTestId("turn-footer")).toHaveText([/Turn undone/, /Turn undone/])
   await page.waitForTimeout(1000)
   await expect(reportPill).toHaveCount(0)
   await expect(networkPill).toHaveCount(0)
@@ -340,7 +331,6 @@ test("showing a figure opens its section and rings it, undo returns to Map", asy
             item: entryId,
           },
         ],
-        lines: ["Showed the figure on Results"],
       },
     ],
   })
@@ -356,7 +346,6 @@ test("showing a figure opens its section and rings it, undo returns to Map", asy
   )
   release()
 
-  await expect(page.getByText("Showed the figure on Results")).toBeVisible()
   await expect(page.getByRole("tab", { name: "Results", exact: true })).toHaveAttribute(
     "aria-selected",
     "true",

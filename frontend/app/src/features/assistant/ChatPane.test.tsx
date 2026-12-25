@@ -1,9 +1,8 @@
-/** ChatPane over a routed session and its stream: thread, scrolling, turn states, versions and undo. */
-import { act, fireEvent, screen, waitFor } from "@testing-library/react"
+import { act, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { ChangeCardPart } from "@/lib/api/types"
-import { PROJECT, RUN, type RecordedRequest } from "@/test/query-harness"
+import { PROJECT, type RecordedRequest } from "@/test/query-harness"
 import { ScriptedEventSource, settledFrame } from "@/test/scripted-event-source"
 import { refOf, useLayoutStore, type TabDescriptor } from "@/workspace"
 import { TURNS_KEY } from "@/workspace/assistant-layout/controller"
@@ -11,10 +10,10 @@ import {
   MESSAGES_PATH,
   type TestMessage,
   assistantMessage,
+  eventMessage,
   http,
   installChatPaneLifecycle,
   isSend,
-  runMonitor,
   settled,
   setup,
   source,
@@ -41,8 +40,6 @@ describe("ChatPane", () => {
     for (const text of ["First question", "First answer", "First detail", "Second question"]) {
       expect(screen.getByText(text)).toBeTruthy()
     }
-    // The user's own words sit in a bubble.
-    expect(screen.getByText("First question")).toHaveClass("bg-muted")
     expect(screen.queryByRole("button", { name: /collapse|expand/i })).toBeNull()
     expect(screen.queryByRole("button", { expanded: false })).toBeNull()
   })
@@ -53,175 +50,6 @@ describe("ChatPane", () => {
     expect(await screen.findByPlaceholderText(/ask/i)).not.toHaveFocus()
     expect(screen.getByRole("log")).toBeTruthy()
     expect(screen.queryByRole("heading")).toBeNull()
-  })
-
-  it("renders the monitor card from the view's monitors, and drops it on a monitors frame", async () => {
-    setup({
-      view: { monitors: [runMonitor()] },
-      runs: [{ ...RUN, id: "run-1", status: "RUNNING", configfile: "cfg.yaml" }],
-    })
-
-    await screen.findByText("cfg.yaml")
-    await settled()
-    act(() => source().emit({ event: "monitors", monitors: [] }))
-
-    await waitFor(() => expect(screen.queryByText("cfg.yaml")).toBeNull())
-  })
-
-  it("fetches the study panel only when the view says the session is in a study", async () => {
-    http.route("/api/v1/agent/sessions/s1/study", { study: null })
-    setup({ view: { study: false } })
-
-    await screen.findByPlaceholderText(/ask/i)
-    await settled()
-
-    expect(http.requests.some((r) => r.path.endsWith("/sessions/s1/study"))).toBe(false)
-  })
-
-  it("shows the study review and monitor cards at the end of the conversation's scroller", async () => {
-    http.route("/api/v1/agent/sessions/s1/study", {
-      study: {
-        id: "st1",
-        stage: "pre-bundle",
-        specs: {},
-        bundle: {},
-        review_current: true,
-        review: {
-          outcome: "reviewed",
-          plain_summary: "One change cannot take effect.",
-          dry_run_ok: true,
-          dry_run_tail: "",
-          findings: [],
-        },
-      },
-    })
-    setup({
-      view: { study: true, monitors: [runMonitor()] },
-      runs: [{ ...RUN, id: "run-1", status: "RUNNING", configfile: "cfg.yaml" }],
-    })
-
-    const review = await screen.findByText("One change cannot take effect.")
-    const monitor = await screen.findByText("cfg.yaml")
-    const composer = screen.getByPlaceholderText(/ask/i)
-    const before = (a: Node, b: Node) =>
-      Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
-    expect(before(review, monitor)).toBe(true)
-    expect(before(monitor, composer)).toBe(true)
-    // One scroller for the pane: the cards scroll with the conversation, outside
-    // the live log so they are not announced as messages.
-    const scroller = document.querySelector('[data-slot="ai-conversation"]')
-    expect(scroller?.contains(review)).toBe(true)
-    expect(scroller?.contains(monitor)).toBe(true)
-    expect(screen.getByRole("log").contains(review)).toBe(false)
-    expect(scroller?.contains(composer)).toBe(false)
-  })
-})
-
-/**
- * jsdom has no layout, so the scroller's geometry is stubbed: a pane `height`
- * tall, the log ending `logEnd` below the content's top, `total` content in all.
- * The global ResizeObserver stub never fires, so a capturing one stands in.
- */
-function stubConversationLayout() {
-  const observers: ResizeObserverCallback[] = []
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      constructor(cb: ResizeObserverCallback) {
-        observers.push(cb)
-      }
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  )
-  return (geometry: { logEnd: number; total: number; height?: number }) => {
-    const { logEnd, total, height = 600 } = geometry
-    const content = document.querySelector<HTMLElement>('[data-slot="ai-conversation-content"]')!
-    const scroller = content.parentElement!
-    const log = screen.getByRole("log")
-    let scrollTop = 0
-    Object.defineProperties(scroller, {
-      clientHeight: { configurable: true, get: () => height },
-      scrollHeight: { configurable: true, get: () => total },
-      scrollTop: {
-        configurable: true,
-        get: () => scrollTop,
-        set: (v: number) => {
-          scrollTop = Math.max(0, Math.min(v, total - height))
-          scroller.dispatchEvent(new Event("scroll"))
-        },
-      },
-    })
-    const rect = (top: number, bottom: number) =>
-      ({ top, bottom, left: 0, right: 0, width: 0, height: bottom - top, x: 0, y: top }) as DOMRect
-    vi.spyOn(log, "getBoundingClientRect").mockImplementation(() =>
-      rect(-scrollTop, logEnd - scrollTop),
-    )
-    vi.spyOn(content, "getBoundingClientRect").mockImplementation(() =>
-      rect(-scrollTop, total - scrollTop),
-    )
-    act(() => {
-      for (const cb of observers) {
-        cb([{ contentRect: { height: total } } as ResizeObserverEntry], {} as ResizeObserver)
-      }
-    })
-    return scroller
-  }
-}
-
-describe("ChatPane following with a notices footer", () => {
-  afterEach(() => vi.restoreAllMocks())
-
-  const setupWithNotices = async () => {
-    const layout = stubConversationLayout()
-    setup({
-      messages: [
-        userMessage("Compare my networks"),
-        assistantMessage({
-          status: "streaming",
-          parts: { version: 1, parts: [{ type: "text", text: "Two networks." }] },
-        }),
-      ],
-      view: { monitors: [runMonitor()] },
-      runs: [{ ...RUN, id: "run-1", status: "RUNNING", configfile: "cfg.yaml" }],
-    })
-    await screen.findByText("Two networks.")
-    await screen.findByText("cfg.yaml")
-    return layout
-  }
-
-  it("still follows to the very bottom when the footer fits under the reply", async () => {
-    const layout = await setupWithNotices()
-    const scroller = layout({ logEnd: 1350, total: 1400 })
-
-    // The very bottom: scrollHeight - 1 - clientHeight.
-    await waitFor(() => expect(scroller.scrollTop).toBeCloseTo(799, 0), { timeout: 3000 })
-  })
-
-  it("keeps the end of the reply in view when the footer nearly fills the pane", async () => {
-    const layout = await setupWithNotices()
-    const scroller = layout({ logEnd: 800, total: 1401 })
-
-    // The very bottom is 800, which would put the log end at the viewport's top edge.
-    await waitFor(() => expect(scroller.scrollTop).toBeCloseTo(200, 0), { timeout: 3000 })
-  })
-
-  it("brings the scroll-to-bottom button back to the end of the reply", async () => {
-    const layout = await setupWithNotices()
-    const scroller = layout({ logEnd: 800, total: 2000 })
-    await waitFor(() => expect(scroller.scrollTop).toBeCloseTo(200, 0), { timeout: 3000 })
-
-    act(() => {
-      scroller.scrollTop = 0
-    })
-    const button = await screen.findByRole("button", { name: "Scroll to bottom" })
-    fireEvent.click(button)
-
-    await waitFor(() => expect(scroller.scrollTop).toBeCloseTo(200, 0), { timeout: 3000 })
-    await waitFor(() =>
-      expect(screen.queryByRole("button", { name: "Scroll to bottom" })).toBeNull(),
-    )
   })
 })
 
@@ -241,6 +69,64 @@ describe("ChatPane markdown", () => {
     const image = await screen.findByAltText("The proposed cable")
     expect(image.getAttribute("src")).toBe("/api/v1/projects/p1/files/figures/cable.png?as=inline")
     expect(screen.queryByText(/Image blocked/)).toBeNull()
+  })
+
+  it("renders headings of three levels as headings with their text", async () => {
+    setup({
+      messages: [
+        assistantMessage({
+          parts: {
+            version: 1,
+            parts: [{ type: "text", text: "# Alpha\n\n## Beta\n\n### Gamma\n" }],
+          },
+        }),
+      ],
+    })
+
+    for (const [level, name] of [
+      [1, "Alpha"],
+      [2, "Beta"],
+      [3, "Gamma"],
+    ] as const) {
+      expect(await screen.findByRole("heading", { level, name })).toBeDefined()
+    }
+  })
+
+  it("renders a nested list as nested lists", async () => {
+    setup({
+      messages: [
+        assistantMessage({
+          parts: {
+            version: 1,
+            parts: [{ type: "text", text: "- outer\n  - inner\n" }],
+          },
+        }),
+      ],
+    })
+
+    const inner = await screen.findByText("inner")
+    expect(inner.closest("ul")?.parentElement?.closest("ul")).not.toBeNull()
+  })
+
+  it("copies a code block from the keyboard and offers no download", async () => {
+    const user = userEvent.setup()
+    setup({
+      messages: [
+        assistantMessage({
+          parts: {
+            version: 1,
+            parts: [{ type: "text", text: "```python\nn.statistics()\n```\n" }],
+          },
+        }),
+      ],
+    })
+
+    const copy = await screen.findByRole("button", { name: "Copy Code" })
+    for (let i = 0; i < 20 && document.activeElement !== copy; i++) await user.tab()
+    expect(document.activeElement).toBe(copy)
+    await user.keyboard("{Enter}")
+    await waitFor(async () => expect(await navigator.clipboard.readText()).toBe("n.statistics()\n"))
+    expect(screen.queryByRole("button", { name: /download/i })).toBeNull()
   })
 })
 
@@ -449,7 +335,45 @@ describe("ChatPane regenerate and versions", () => {
   })
 })
 
-describe("ChatPane change card undo", () => {
+describe("ChatPane covered run chips", () => {
+  const listing: ChangeCardPart = {
+    type: "change-card",
+    files: [],
+    restorable: true,
+    undoable: false,
+    tabs: [],
+    runs: [{ run_id: "run-1", name: "row of run-1" }],
+    documents: [],
+    study_steps: [],
+    live: false,
+  }
+  const chip = (id: string) => ({ type: "run-ref" as const, run_id: id, name: `chip of ${id}` })
+  const event = (id: string, parts: NonNullable<TestMessage["parts"]["parts"]>) =>
+    eventMessage({ id, parts: { version: 1, parts } })
+
+  it("drops the chip of a run an earlier turn card lists, and the row left empty", async () => {
+    http.route("/api/v1/projects/p1", PROJECT, 200)
+    for (const id of ["run-1", "run-2"])
+      http.route(`/api/v1/runs/${id}`, { detail: "Run not found" }, 404)
+    setup({
+      messages: [
+        event("e0", [chip("run-1")]),
+        assistantMessage({ id: "a1", parts: { version: 1, parts: [listing] } }),
+        event("e1", [{ type: "text", text: "Run finished" }, chip("run-1")]),
+        event("e2", [chip("run-1"), chip("run-2")]),
+      ],
+    })
+
+    expect(await screen.findByText("row of run-1")).toBeInTheDocument()
+    // The one above the card stays.
+    expect(screen.getAllByText("chip of run-1")).toHaveLength(1)
+    expect(screen.getByText("chip of run-2")).toBeInTheDocument()
+    expect(screen.queryByText("Run finished")).not.toBeInTheDocument()
+    expect(screen.getAllByTestId("event-row")).toHaveLength(2)
+  })
+})
+
+describe("ChatPane turn card undo", () => {
   const marked = () =>
     useLayoutStore.getState().projects.p1.history.past.some((e) => e.kind === "turn")
   const UNDO_PATH = (id: string) => `${MESSAGES_PATH}/${id}/undo`
@@ -462,10 +386,9 @@ describe("ChatPane change card undo", () => {
     to_tree: "bbb",
     restorable: true,
     undoable: true,
-    opened: [],
-    switched: 0,
+    tabs: [],
     runs: [],
-    reports: [],
+    documents: [],
     study_steps: [],
     live: false,
     ...over,
@@ -484,9 +407,9 @@ describe("ChatPane change card undo", () => {
       ],
     })
 
-    expect(await screen.findAllByTestId("change-card")).toHaveLength(2)
+    expect(await screen.findAllByTestId("turn-card")).toHaveLength(2)
     expect(screen.getAllByRole("button", { name: "Undo turn" })).toHaveLength(1)
-    const last = screen.getAllByTestId("change-card")[1]
+    const last = screen.getAllByTestId("turn-card")[1]
     expect(last.querySelector("button")).not.toBeNull()
   })
 
@@ -494,7 +417,8 @@ describe("ChatPane change card undo", () => {
     undone: {
       stopped_runs: [],
       kept_runs: [],
-      kept_reports: [],
+      kept_documents: [],
+      deleted_documents: [],
       kept_files: [],
       study_steps: [],
       restored_files: 1,

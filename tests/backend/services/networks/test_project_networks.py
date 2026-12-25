@@ -562,12 +562,12 @@ def test_a_transient_failure_keeps_an_upload_an_upload_across_the_retry(
     bump_mtime(root / source_rel)
     _convert_raising(monkeypatch, OSError(28, "No space left on device"), [1.0])
 
-    reconcile.reconcile(project, quiet=True)
+    reconcile.reconcile(project)
 
     assert not (root / "networks" / "up.record").exists()
     assert read_verdicts(db, project)[source_rel].origin is SourceOrigin.UPLOAD
     age_verdict(db, project, source_rel)
-    reconcile.reconcile(project, quiet=True)
+    reconcile.reconcile(project)
     stamp = read_stamp(root / "networks" / "up.record")
     assert stamp is not None
     assert stamp.origin == "upload"

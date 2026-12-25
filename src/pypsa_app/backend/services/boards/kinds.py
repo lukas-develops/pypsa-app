@@ -13,6 +13,7 @@ from sqlalchemy import select
 
 from pypsa_app.backend.errors import NotFoundError, UnprocessableError
 from pypsa_app.backend.models import Run
+from pypsa_app.backend.schemas.chart_inputs import normalized_path
 from pypsa_app.backend.schemas.charts import CompareChart
 from pypsa_app.backend.services.boards.compare import run_members
 from pypsa_app.backend.services.charts.bind import bind, bind_all
@@ -57,6 +58,7 @@ __all__ = [
     "BoardKind",
     "Scope",
     "View",
+    "board_name",
     "open_compare",
     "project_run",
 ]
@@ -80,11 +82,14 @@ class View(NamedTuple):
 
 @dataclass(frozen=True)
 class BoardKind:
-    """One board kind: how it opens a scope and checks a figure placed on it."""
+    """One board kind: how it opens a scope and checks a figure placed on it.
+
+    The check's label names the figure in a refusal.
+    """
 
     name: ScopeKind
     open: Callable[[Session, Access, str], View]
-    check_item: Callable[[Scope, Access, int, PlaceDefinition], None]
+    check_item: Callable[[Scope, Access, str, PlaceDefinition], None]
 
 
 def project_run(db: Session, project: Project, scope_id: str) -> Run:
@@ -101,13 +106,27 @@ def project_run(db: Session, project: Project, scope_id: str) -> Run:
     return run
 
 
+def board_name(db: Session, project: Project, kind: ScopeKind, scope_id: str) -> str:
+    """Return the name the board shows, its scope id when the scope is gone."""
+    try:
+        if kind == "results":
+            path = normalized_path(scope_id)
+            return network_name(require_network(project, path), path)
+        if kind == "compare":
+            return run_label(project_run(db, project, scope_id))
+    except NotFoundError:
+        pass
+    return scope_id
+
+
 def _open_results(db: Session, access: Access, scope_id: str) -> View:
     del db
-    record = require_network(access.project, scope_id)
+    path = normalized_path(scope_id)
+    record = require_network(access.project, path)
     return View(
-        scope_id,
-        network_name(record, scope_id),
-        network_catalogue(record, scope_id).entries,
+        path,
+        network_name(record, path),
+        network_catalogue(record, path).entries,
         lambda: record_version(record),
     )
 
@@ -132,12 +151,13 @@ def open_compare(
 def _open_inputs(db: Session, access: Access, scope_id: str) -> View:
     """Open the Inputs board of the run folder `scope_id`."""
     project = access.project
-    posix = PurePosixPath(scope_id)
+    folder = normalized_path(scope_id)
+    posix = PurePosixPath(folder)
     safe = posix.parts and not posix.is_absolute() and ".." not in posix.parts
 
     if safe:
         subject = RunFolderSubject(
-            posix.as_posix(),
+            folder,
             knowledge_for(project.model_id),
             functools.partial(files.file_names, project),
         )
@@ -145,7 +165,7 @@ def _open_inputs(db: Session, access: Access, scope_id: str) -> View:
     else:
         entries, present = [], False
     drawn = [e.definition for e in entries if e.definition is not None]
-    if not present and (not safe or posix.as_posix() not in _run_folders(db, project)):
+    if not present and (not safe or folder not in _run_folders(db, project)):
         msg = f"Run {scope_id!r} not found."
         raise NotFoundError(msg)
 
@@ -153,7 +173,7 @@ def _open_inputs(db: Session, access: Access, scope_id: str) -> View:
         bounds = bind_all(db, project, drawn)
         return json.dumps([None if b is None else b.version for b in bounds])
 
-    return View(posix.as_posix(), posix.as_posix(), entries, version)
+    return View(folder, folder, entries, version)
 
 
 def _run_folders(db: Session, project: Project) -> set[str]:
@@ -177,46 +197,46 @@ def _draw_checked(scope: Scope, access: Access, definition: ChartDefinition) -> 
 
 
 def _check_results_item(
-    scope: Scope, access: Access, index: int, item: PlaceDefinition
+    scope: Scope, access: Access, label: str, item: PlaceDefinition
 ) -> None:
     if binding_of(item.definition) != "records":
         msg = (
-            f"Item {index} is file-bound; a results board draws network charts. "
+            f"{label} is file-bound; a results board draws network charts. "
             "Place input figures with inputs= on the run folder's board."
         )
         raise UnprocessableError(msg)
     _draw_checked(scope, access, item.definition)
     if scope.scope_id not in bind(scope.db, access.project, item.definition).paths:
-        msg = f"Item {index} does not draw the network {scope.scope_id!r}."
+        msg = f"{label} does not draw the network {scope.scope_id!r}."
         raise UnprocessableError(msg)
 
 
 def _check_inputs_item(
-    scope: Scope, access: Access, index: int, item: PlaceDefinition
+    scope: Scope, access: Access, label: str, item: PlaceDefinition
 ) -> None:
     """Refuse an item an inputs board cannot take."""
     if binding_of(item.definition) != "files":
-        msg = f"Item {index} is network-bound; an inputs board takes file-bound charts."
+        msg = f"{label} is network-bound; an inputs board takes file-bound charts."
         raise UnprocessableError(msg)
     paths = bind(scope.db, access.project, item.definition).paths
     for state in files.peek(scope.db, access.project, list(paths)):
         if state.state == "missing":
-            msg = f"Item {index}: the project has no file {state.path!r}."
+            msg = f"{label}: the project has no file {state.path!r}."
             raise NotFoundError(msg)
 
 
 def _check_compare_item(
-    scope: Scope, access: Access, index: int, item: PlaceDefinition
+    scope: Scope, access: Access, label: str, item: PlaceDefinition
 ) -> None:
     """Refuse an item a compare board cannot take."""
     definition = item.definition
     if not isinstance(definition, CompareChart):
-        msg = f"Item {index}: a Compare board takes compare-source definitions."
+        msg = f"{label}: a Compare board takes compare-source definitions."
         raise UnprocessableError(msg)
     for network in definition.networks:
         record = require_network(access.project, network)
         if not record_profile(record).solved:
-            msg = f"Item {index}: the network {network!r} is not solved."
+            msg = f"{label}: the network {network!r} is not solved."
             raise UnprocessableError(msg)
     _draw_checked(scope, access, definition)
 

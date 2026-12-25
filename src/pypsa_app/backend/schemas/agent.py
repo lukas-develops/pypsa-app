@@ -1,7 +1,7 @@
 """Agent chat schemas. Message parts are a discriminated union like report blocks."""
 
 from datetime import datetime
-from typing import Annotated, Any, Literal, Self, cast
+from typing import Annotated, Any, Literal, Self
 from uuid import UUID
 
 from pydantic import (
@@ -9,31 +9,36 @@ from pydantic import (
     ConfigDict,
     Discriminator,
     Field,
-    GetJsonSchemaHandler,
-    PositiveInt,
-    SerializationInfo,
-    SerializerFunctionWrapHandler,
-    model_serializer,
     model_validator,
 )
-from pydantic.json_schema import JsonSchemaValue
-from pydantic_core import CoreSchema
 
 from pypsa_app.backend.models import DEFAULT_SESSION_NAME, MessageStatus, RunStatus
 from pypsa_app.backend.schemas.address import Address
-from pypsa_app.backend.schemas.boards import ScopeKind
-from pypsa_app.backend.schemas.charts import ChartDefinition
 from pypsa_app.backend.schemas.common import ListMeta
 from pypsa_app.backend.schemas.cost import CostBlock
-from pypsa_app.backend.schemas.directive import definition_payload
+from pypsa_app.backend.schemas.documents import DocumentKind
 from pypsa_app.backend.schemas.feedback import COMMENT_MAX, FeedbackAssistantContext
 from pypsa_app.backend.schemas.questions import AnswerPart, AskPart, QuestionAnswer
-from pypsa_app.backend.schemas.study import BundleReview, Stage
+from pypsa_app.backend.schemas.study import BundleReview, ReviewFinding, Stage
 
 
 class TextPart(BaseModel):
     type: Literal["text"]
     text: str = ""
+
+
+class GraphNode(BaseModel):
+    """A node of the context graph, as the user sees it."""
+
+    id: str
+    title: str | None
+
+
+class CallTarget(BaseModel):
+    """The node a tool call leads to."""
+
+    edge: Literal["next", "spawn"]
+    node: GraphNode
 
 
 class ToolCallPart(BaseModel):
@@ -45,32 +50,27 @@ class ToolCallPart(BaseModel):
     # Set on a subagent's own tool call: its agent name and the parent call id.
     agent: str | None = None
     parent_id: str | None = None
+    target: CallTarget | None = None
+
+
+class BranchReportPart(BaseModel):
+    """What a side branch reported back to the call that spawned it."""
+
+    type: Literal["branch-report"]
+    call_id: str
+    node: GraphNode
+    outcome: Literal["reported", "declined", "failed"]
+    summary: str
+    # The branch was cut short, so its report covers only what it had found by then.
+    partial: bool = False
+    dry_run_ok: bool | None = None
+    findings: list[ReviewFinding] = Field(default_factory=list)
 
 
 class RunRefPart(BaseModel):
     type: Literal["run-ref"]
     run_id: UUID
     name: str
-
-
-# A settled monitor's outcome, collapsed onto one status a chip renders
-# without reading the model-facing outcome text.
-MonitorOutcomeStatus = Literal["finished", "failed", "timed_out", "cancelled"]
-
-
-class CloneRefPart(BaseModel):
-    """A watched workflow clone's settled outcome, as the parent session sees it.
-
-    Replayed as a chip instead of the model's own text.
-    """
-
-    type: Literal["clone-ref"]
-    project_id: UUID
-    name: str
-    status: MonitorOutcomeStatus
-    error: str | None
-    started_at: datetime
-    finished_at: datetime | None
 
 
 class ChangedFileEntry(BaseModel):
@@ -82,11 +82,12 @@ class ChangedFileEntry(BaseModel):
     deletions: int | None
 
 
-class CardOpened(BaseModel):
-    """How many surfaces a turn opened in one stage slot."""
+class CardTab(BaseModel):
+    """A stage tab a turn opened, or moved to another section."""
 
-    slot: Literal["main", "side"]
-    count: int
+    kind: str
+    id: str
+    action: Literal["opened", "switched"]
 
 
 class CardRun(BaseModel):
@@ -94,10 +95,12 @@ class CardRun(BaseModel):
     name: str
 
 
-class CardReport(BaseModel):
-    report_id: UUID
+class CardDocument(BaseModel):
+    document_id: UUID
+    kind: DocumentKind
     title: str
-    action: Literal["created", "edited"]
+    # placed means the turn put or pointed a board row on it without writing it.
+    action: Literal["created", "edited", "placed"]
 
 
 class CardUndone(BaseModel):
@@ -105,15 +108,17 @@ class CardUndone(BaseModel):
 
     stopped_runs: list[UUID] = []
     kept_runs: list[UUID] = []
-    # Reports and workflow files changed since the turn, which undo leaves as they are.
-    kept_reports: list[UUID] = []
+    # Documents and files changed since the turn, which undo leaves as they are.
+    kept_documents: list[UUID] = []
+    # The turn's documents that are gone, by the undo or deleted before it.
+    deleted_documents: list[UUID] = []
     kept_files: list[str] = []
     study_steps: list[str] = []
     restored_files: int = 0
 
 
 class ChangeCardPart(BaseModel):
-    """What a turn changed: workflow files, surfaces, runs, reports, study steps.
+    """What a turn changed: workflow files, surfaces, runs, documents, study steps.
 
     Live while the turn runs, final once it settles. The tree SHAs are null for
     a turn without workdir changes. ``restorable`` is true only when
@@ -128,10 +133,9 @@ class ChangeCardPart(BaseModel):
     from_tree: str | None = None
     to_tree: str | None = None
     restorable: bool = False
-    opened: list[CardOpened] = []
-    switched: int = 0
+    tabs: list[CardTab] = []
     runs: list[CardRun] = []
-    reports: list[CardReport] = []
+    documents: list[CardDocument] = []
     study_steps: list[str] = []
     live: bool = False
     undoable: bool = False
@@ -139,49 +143,35 @@ class ChangeCardPart(BaseModel):
 
 
 class ChartPart(BaseModel):
-    """A chart a turn created: its definition, drawn live in chat."""
+    """A chart a turn drew, shown in chat at the version its address pins."""
 
     type: Literal["chart"]
     project_id: UUID
-    definition: ChartDefinition
+    address: str
     title: str
-    chart_id: str | None = None
-
-    @model_serializer(mode="wrap")
-    def _dump(
-        self, handler: SerializerFunctionWrapHandler, info: SerializationInfo
-    ) -> dict[str, Any]:
-        """Dump the definition's `query` and `marks` as set."""
-        dumped: dict[str, Any] = handler(self)
-        mode: Literal["json", "python"] = "python" if info.mode == "python" else "json"
-        dumped["definition"] = definition_payload(self.definition, mode)
-        return dumped
-
-    @classmethod
-    def __get_pydantic_json_schema__(
-        cls, core_schema: CoreSchema, handler: GetJsonSchemaHandler
-    ) -> JsonSchemaValue:
-        """Keep the model's schema, not the serializer's `dict` return annotation."""
-        plain = {k: v for k, v in core_schema.items() if k != "serialization"}
-        return handler(cast("CoreSchema", plain))
 
 
-class ReportRefPart(BaseModel):
-    """A write to a report, rendered as a chip linking it."""
+class DocumentRefPart(BaseModel):
+    """A write to a document, rendered as a row of the turn card linking it."""
 
-    type: Literal["report-ref"]
-    report_id: UUID
+    type: Literal["document-ref"]
+    document_id: UUID
+    kind: DocumentKind
     name: str
+    # The version the write saved; the client matches it to the document's own.
+    version: int
 
 
 class ChartRefPart(BaseModel):
-    """A figure the agent placed on a board, rendered as a card opening it."""
+    """A figure the agent placed on a board, rendered as a turn card row opening it."""
 
     type: Literal["chart-ref"]
     project_id: UUID
     address: Address
     title: str
     gist: str | None = None
+    # The chart document behind the figure, None for a catalogue default.
+    document_id: UUID | None = None
 
 
 class CompactionPart(BaseModel):
@@ -199,12 +189,6 @@ class StageSurface(BaseModel):
     # Open-ended, as the frontend may add kinds the backend has not seen.
     kind: str = Field(pattern=STAGE_KIND_PATTERN)
     id: str = Field(max_length=1024)
-
-    @model_validator(mode="after")
-    def _report_id_is_uuid(self) -> Self:
-        if self.kind == "report":
-            UUID(self.id)
-        return self
 
 
 class StageTab(StageSurface):
@@ -284,7 +268,6 @@ class LayoutPart(BaseModel):
     type: Literal["layout"]
     layout: LayoutNode
     adds: list[LayoutAdd]
-    lines: list[str]
 
 
 class FeedbackDraftPart(BaseModel):
@@ -304,16 +287,16 @@ MessagePart = Annotated[
     TextPart
     | ToolCallPart
     | RunRefPart
-    | CloneRefPart
     | ChangeCardPart
     | ChartPart
-    | ReportRefPart
+    | DocumentRefPart
     | ChartRefPart
     | CompactionPart
     | LayoutPart
     | AskPart
     | AnswerPart
-    | FeedbackDraftPart,
+    | FeedbackDraftPart
+    | BranchReportPart,
     Field(discriminator="type"),
 ]
 
@@ -329,12 +312,12 @@ class AgentMessageParts(BaseModel):
 MessageRole = Literal["user", "assistant", "event"]
 
 
-MonitorKindName = Literal["run", "clone"]
+MonitorKindName = Literal["run"]
 MonitorStateName = Literal["armed", "fired", "expired", "cleared"]
 
 
 class MonitorResponse(BaseModel):
-    """One armed or settled watch over a run or workflow clone."""
+    """One armed or settled watch over a run."""
 
     id: UUID
     kind: MonitorKindName
@@ -366,8 +349,6 @@ class SessionFields(BaseModel):
     """What a session says about itself, the body of a ``session`` frame."""
 
     name: str
-    # Whether the session's current step is a study node.
-    study: bool = False
 
 
 class AgentSessionSummary(BaseModel):
@@ -393,7 +374,6 @@ class AgentSessionCreate(BaseModel):
     # Node id to catalogue id. Empty runs every node on its tier's model.
     model_overrides: dict[str, str] = Field(default_factory=dict)
     project_id: UUID
-    topic: str | None = Field(default=None, max_length=100)
 
 
 class AgentSessionUpdate(BaseModel):
@@ -417,6 +397,15 @@ class AgentSessionAdminResponse(AgentSessionSummary):
 class AgentSessionListResponse(BaseModel):
     data: list[AgentSessionAdminResponse]
     meta: ListMeta
+
+
+class MessageStep(BaseModel):
+    """The graph step a message belongs to."""
+
+    id: str
+    node: GraphNode
+    # The titled node the step works towards, null when there is none.
+    next: GraphNode | None
 
 
 class AgentMessageResponse(BaseModel):
@@ -448,6 +437,7 @@ class AgentMessageResponse(BaseModel):
     version_count: int | None = None
     # Micro-units the turn cost, null when nothing is priced or it has no usage rows.
     cost: int | None = None
+    step: MessageStep | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -584,40 +574,3 @@ class AgentCancelResponse(BaseModel):
 class ActiveVersionRequest(BaseModel):
     # 1-based position among the last reply's completed versions, oldest first.
     index: int = Field(ge=1)
-
-
-class TopicTile(BaseModel):
-    """One study topic offered on the new-chat hero."""
-
-    id: str
-    title: str
-    question: str
-
-
-class ChatChartRef(BaseModel):
-    """A chart of this chat, by the `chart_id` its create_chart result carried."""
-
-    surface: Literal["chat"]
-    chart: str
-
-
-class BoardChartRef(BaseModel):
-    """A figure on a board, by slug or entry id."""
-
-    surface: Literal["board"]
-    board: ScopeKind
-    scope: str
-    entry: str
-
-
-class ReportChartRef(BaseModel):
-    """A chart of a report: its slug and the 1-based place among its `::chart` lines."""
-
-    surface: Literal["report"]
-    report: str
-    chart: PositiveInt
-
-
-ChartRef = Annotated[
-    ChatChartRef | BoardChartRef | ReportChartRef, Discriminator("surface")
-]

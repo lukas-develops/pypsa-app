@@ -1,5 +1,5 @@
 /**
- * Projects: their metadata, workdir tree, workflow diffs, and membership.
+ * Projects: their metadata, workflow diffs, and membership.
  */
 import {
   keepPreviousData,
@@ -25,7 +25,7 @@ import type {
 } from "../types"
 import { agentKeys } from "./agent"
 import { networkKeys, projectNetworksQuery } from "./networks"
-import { reportKeys } from "./reports"
+import { documentKeys } from "./documents"
 import { invalidateRunLists } from "./runs"
 import { gated, showApiError, type FilterAst, type ReadOptions } from "./shared"
 
@@ -151,25 +151,6 @@ export const projectFilesQuery = (projectId: string | undefined, path: string, a
 /** Poll every 5s while the run is live. */
 export const workdirPollInterval = (live: boolean) => (live ? 5000 : false)
 
-/**
- * One directory of the project workdir, `""` for the root. The tree mounts one
- * query per expanded directory, so a run page mounting with `live` polls exactly
- * the directories on screen, at the same cadence the run itself polls.
- */
-export function useWorkdirDir(
-  projectId: string | undefined,
-  path: string,
-  live = false,
-  opts?: ReadOptions,
-) {
-  const query = projectFilesQuery(projectId, path)
-  return useQuery({
-    ...query,
-    refetchInterval: workdirPollInterval(live),
-    ...gated(query, opts),
-  })
-}
-
 /** Marks a just-created project as holding nothing, so it mounts chat-only without a loading flash. */
 export function seedEmptyProject(qc: QueryClient, id: string) {
   qc.setQueryData(projectContentsQuery(id).queryKey, {
@@ -286,7 +267,7 @@ export function useUpdateProject(id: string) {
       // instance_visible reaches every object in the project, so every list
       // holding one is stale too.
       invalidateRunLists(qc)
-      qc.invalidateQueries({ queryKey: reportKeys.lists() })
+      qc.invalidateQueries({ queryKey: documentKeys.lists() })
       qc.invalidateQueries({ queryKey: agentKeys.sessions() })
     },
     onError: showApiError,
@@ -314,7 +295,7 @@ export function useDeleteProject() {
       qc.removeQueries({ queryKey: networkKeys.project(id) })
       invalidateProjectLists(qc)
       invalidateRunLists(qc)
-      qc.invalidateQueries({ queryKey: reportKeys.lists() })
+      qc.invalidateQueries({ queryKey: documentKeys.lists() })
       qc.invalidateQueries({ queryKey: agentKeys.sessions() })
     },
     onError: showApiError,

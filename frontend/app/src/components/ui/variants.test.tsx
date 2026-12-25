@@ -10,6 +10,7 @@ import { EmptyMedia } from "./empty"
 import { Item } from "./item"
 import { Skeleton } from "./skeleton"
 import { Surface } from "./surface"
+import { Table, TableBody, TableCell, TableRow } from "./table"
 import { Swatch } from "./swatch"
 import { Tabs, TabsList, TabsTrigger } from "./tabs"
 import {
@@ -168,7 +169,7 @@ describe("variants", () => {
     expect(screen.getByText("here")).toHaveAttribute("aria-current", "true")
   })
 
-  it.each(["float", "float-pill", "hit"] as const)(
+  it.each(["float", "float-pill", "hit", "actions"] as const)(
     "renders content in the %s surface",
     (variant) => {
       render(<Surface variant={variant}>content</Surface>)
@@ -176,6 +177,19 @@ describe("variants", () => {
       expect(screen.getByText("content")).toHaveAttribute("data-variant", variant)
     },
   )
+
+  it("renders a table row in the ground variant with its cells", () => {
+    render(
+      <Table>
+        <TableBody>
+          <TableRow variant="ground">
+            <TableCell>ground cell</TableCell>
+          </TableRow>
+        </TableBody>
+      </Table>,
+    )
+    expect(screen.getByRole("cell", { name: "ground cell" })).toBeVisible()
+  })
 
   it("renders the ramp swatch with its gradient", () => {
     render(<Swatch variant="ramp" color="linear-gradient(red, blue)" data-testid="ramp" />)

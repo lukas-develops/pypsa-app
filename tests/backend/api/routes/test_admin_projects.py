@@ -16,14 +16,16 @@ from pypsa_app.backend.api.routes.admin import router as admin_router
 from pypsa_app.backend.models import (
     AgentSession,
     Project,
-    Report,
     Run,
     User,
 )
+from pypsa_app.backend.services.documents import service as documents
+from tests.support.documents import add_report, compare_body
 from tests.support.users import (
     add_member,
     add_project,
     add_user,
+    editor_access,
 )
 
 
@@ -37,13 +39,6 @@ def add_run(db: Session, project: Project, workflow: str = "wf") -> Run:
     db.add(run)
     db.commit()
     return run
-
-
-def add_report(db: Session, project: Project, name: str = "rep") -> Report:
-    report = Report(project_id=project.id, name=name, slug=str(uuid.uuid4()))
-    db.add(report)
-    db.commit()
-    return report
 
 
 def add_session(
@@ -61,7 +56,7 @@ def add_session(
 def test_the_list_counts_sorts_and_filters_every_project(
     app: FastAPI, db: Session
 ) -> None:
-    """The admin is a member of neither project."""
+    """The admin is a member of neither project, and a chart is no report."""
     owner = add_user(db)
     busy = add_project(db, owner, name="Grid study", instance_visible=True)
     add_member(db, busy, add_user(db))
@@ -69,6 +64,7 @@ def test_the_list_counts_sorts_and_filters_every_project(
     add_run(db, busy)
     for _ in range(3):
         add_report(db, busy)
+    documents.create(db, editor_access(busy), "chart", "c", compare_body())
     add_session(db, busy, owner)
     add_project(db, owner, name="Alpha")
     client = TestClient(app)

@@ -11,10 +11,9 @@ condition holds, so the list a session sees depends on the mode and the project.
 | Family | Tools | Available when |
 | --- | --- | --- |
 | `exec` | run Python and shell, read, write and edit files, copy a knowledge card's analysis code into the project, fetch cluster files, dry-run a workflow, bring a registered run's files into the project | execution is active |
-| `runs` | start a run from a config, cancel a run, read a run's status, monitor a run or clone | always |
-| `clone` | clone the workflow | until the project's template has filled its source |
-| `reports` | read, edit and save a report | always |
-| `charts` | create a chart, read what a chart kind accepts, place figures on a board, read a chart back | always |
+| `runs` | start a run from a config, cancel a run, read a run's status, monitor a run | always |
+| `documents` | list and read the project's reports, maps and charts, save a document, create and edit a report | always |
+| `charts` | create and adjust a chart, read what a chart kind accepts, place figures on a board, read a chart back | always |
 | `networks` | list the project's networks | always |
 | `knowledge` | list topics, read a topic card or how the model answers it, find the model's solved runs, read a quantity, data quality, a method or a carrier, list carriers, list the registry's models | the knowledge base is present |
 | `policy` | policy coverage and policy queries | the knowledge base is present |
@@ -47,6 +46,29 @@ confirmation the same way.
 
 Beside a reply, the assistant may point at one figure that carries the reply's point, and never
 twice at the same one in a session. Say "no charts" and it stops for the rest of the session.
+
+Reports, maps and charts are documents: a save adds a version, and the assistant's saves are
+marked "with the assistant" and carry the chat they came from. While one person types in a report
+or edits a map, the autosaves keep about one version per ten minutes, plus the last. A save made
+from an older version than the current one is refused with the current document, and the assistant
+reads it again before retrying. A chart on a board must keep fitting it: a save the board would not
+place is refused. Undo on a turn's card takes back what that turn wrote to documents: a document the turn
+created is deleted, and one it edited gets a new version holding the text from before the turn,
+written by the user who undid it. A chart the turn created stays while a board or a report uses it
+or when someone kept it, and stays unlisted when the reply shows it. An earlier chat chart the turn
+put on a board or in a report leaves the project's lists again under the same conditions. A document someone changed after the turn is left as it is, and
+the card says so. Other people's versions are never removed, so Restore in the document's history
+brings any of them back.
+
+History is a section of the inspector on a report or map tab. It names the author, "with the
+assistant" where it applies, and "from a chat by <name>", then lists the versions newest first,
+each older one with the chat it came from.
+The origin is a button for the person who owns that chat: it shows the chat on that session and
+scrolls to the message. For everyone else it is plain text. In a forked project the versions from
+messages the fork copied link to the fork's own chat, and only those from messages it did not copy
+are plain text. Viewers see the list without Restore.
+On a board, a figure with a document has "About this figure" in its toolbar, which opens the same
+list in a dialog.
 
 A report can carry a figure the typed charts cannot draw. Ask the assistant for one and it
 writes the image into the project with Python, under `figures/`, and embeds it as
@@ -93,8 +115,7 @@ policy registry. The cards form a registry: model-free general cards plus one di
 with its manifest and model cards. It ships inside the wheel and the image. The api reads the
 manifests (model listing, project creation, settings validation) and the worker reads the cards.
 
-Each project is bound to the instance's `PYPSA_APP_APP_DEFAULT_MODEL` at creation. The Projects page has no model select: the agent binds the workflow on its first
-clone, picked in chat (see below). The knowledge tools are offered whenever the base is present. In a project bound to a model, the card index lists every
+Each project is bound to the instance's `PYPSA_APP_APP_DEFAULT_MODEL` at creation. The Projects page has no model select. The knowledge tools are offered whenever the base is present. In a project bound to a model, the card index lists every
 general card and marks the ones the model has no section for (`[no <model> section]`), and
 reading such a card returns the general concept with a one-line note. A project bound to no model, or a
 chat outside any project, takes the general-only path: the index and `list_topics` read the general
@@ -104,23 +125,14 @@ counts and which one is the default, so the assistant can say which models exist
 
 ### How a project's model is chosen
 
-In server mode a new project whose model has a published template is bound to it. Its
-directory stays empty until something needs the source, such as a read or change of a workflow
-file, a dry run or a run, and the template then fills it without a clone. Before that, you can
-ask for a different source, and the assistant clones it instead. Once the template has filled
-the project, its model and source are fixed.
+A project's model is set at creation and does not change. In server mode a new project whose
+model has a published template is bound to it, and its directory stays empty until something needs
+the source: a read or change of a workflow file, a dry run, a study check or a run. The template
+then fills it (see [workdirs](workdirs.md#unfilled-and-filled-projects)). A project whose model has
+no template has no source and no way to get one.
 
-Any other new project's directory is empty until the assistant clones a workflow into it, and
-the clone settles the model:
-
-- **In chat.** With one registered model the assistant clones it at once. With several, it clones
-  at once when your message names a registered model or the bound default clearly fits; otherwise
-  it lists the models with the default marked, asks, and clones once you answer.
-- **Escape hatches.** The clone takes a ref, to check out another branch or commit of a
-  registered model, or a raw http(s) git URL, which binds no model and leaves only the general
-  knowledge.
-- **The rebind window.** The first clone request may change the project's model. After that the
-  model is fixed and a clone naming a different one is refused.
+In local mode a provisioned project has no source. Register a checkout of the workflow as a
+project to edit or run it.
 
 ## Configuration
 

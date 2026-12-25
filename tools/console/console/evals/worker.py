@@ -12,9 +12,9 @@ import sys
 from typing import TYPE_CHECKING
 
 from pydantic import ValidationError
+from pydantic_settings import SettingsError
 
 from console.config import ConsoleConfig
-from console.evals.capability import tile_seeds
 from console.evals.caps import BatchCaps
 from console.evals.driver import (
     ForeignCurrencyError,
@@ -23,7 +23,7 @@ from console.evals.driver import (
     drive,
 )
 from console.evals.gate import regression_gate
-from console.evals.personas import load_personas, pick, seed_opener
+from console.evals.personas import load_personas, pick
 from console.evals.records import trial_rows
 from console.evals.report import BatchManifest, now
 from console.store.batches import BatchRecord, BatchStore
@@ -126,10 +126,7 @@ def run_batch(
         return _error(str(exc))
     if not chosen:
         return _error("no persona selected")
-    seeds = tile_seeds(config.app_repo_path)
-    chosen = [
-        seed_opener(cand, seeds) for cand in draw_variants(chosen, batch, _VARIANTS)
-    ]
+    chosen = draw_variants(chosen, batch, _VARIANTS)
     plan = Plan(
         batch=batch,
         until=row.until,
@@ -171,7 +168,7 @@ def main(argv: list[str] | None = None) -> int:
         return _CONFIG_ERROR
     try:
         config = ConsoleConfig()
-    except ValidationError as exc:
+    except (SettingsError, ValidationError) as exc:
         return _error(str(exc))
     return run_batch(args[0], config)
 

@@ -20,17 +20,13 @@ from pypsa_app.backend.models import (
     AgentSession,
     Job,
     MonitorKind,
-    MonitorState,
     Project,
     ProjectRole,
-    Report,
     Run,
     RunStatus,
     User,
 )
-from pypsa_app.backend.schemas.project import WorkflowStatusResponse
 from pypsa_app.backend.services.assistant import turn_actions
-from pypsa_app.backend.services.reports import document
 from tests.support.agent_monitors import add_run, add_session
 from tests.support.settings import settings_override
 from tests.support.users import add_project, add_user, editor_access
@@ -244,9 +240,6 @@ async def test_a_viewer_starts_stops_and_watches_nothing(
         "arm": lambda: turn_actions.arm_session_monitor(
             *viewer, subject_id=run.id, timeout=None
         ),
-        "clone": lambda: turn_actions.clone_session_workflow(
-            *viewer, workflow=None, ref=None
-        ),
         "start": lambda: turn_actions.start_session_run(
             *viewer,
             configfile="a.yaml",
@@ -283,52 +276,32 @@ def test_arm_monitor_watches_a_project_run(engine_db: Session, turn: _Turn) -> N
     assert monitor.deadline is None
 
 
-def test_arm_monitor_gives_a_clone_its_deadline_and_honours_a_timeout(
+def test_arm_monitor_with_the_projects_id_is_a_404(
     engine_db: Session, turn: _Turn
 ) -> None:
-    response = turn_actions.arm_session_monitor(
-        engine_db,
-        turn.access,
-        turn.session,
-        subject_id=turn.project.id,
-        timeout=60,
+    with pytest.raises(NotFoundError):
+        turn_actions.arm_session_monitor(
+            engine_db,
+            turn.access,
+            turn.session,
+            subject_id=turn.project.id,
+            timeout=60,
+        )
+
+    assert _monitors(engine_db, turn) == []
+
+
+def test_arm_monitor_honours_a_timeout(engine_db: Session, turn: _Turn) -> None:
+    run = add_run(engine_db, project=turn.project, status=RunStatus.RUNNING)
+
+    turn_actions.arm_session_monitor(
+        engine_db, turn.access, turn.session, subject_id=run.id, timeout=60
     )
 
-    assert response.kind == "clone"
     (monitor,) = _monitors(engine_db, turn)
-    assert monitor.kind == MonitorKind.CLONE
-    assert monitor.state == MonitorState.ARMED
     assert monitor.deadline is not None
     assert (monitor.deadline - monitor.created_at).total_seconds() == pytest.approx(
         60, abs=5
-    )
-
-
-# clone_session_workflow
-
-
-async def test_clone_queues_the_clone_and_arms_its_monitor(
-    engine_db: Session, turn: _Turn, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    seen: list[tuple[Any, ...]] = []
-
-    async def fake_clone(db, access, workflow, ref):
-        seen.append((access, workflow, ref))
-        return WorkflowStatusResponse(status="cloning")
-
-    monkeypatch.setattr(turn_actions, "clone_project_workflow", fake_clone)
-
-    response = await turn_actions.clone_session_workflow(
-        engine_db, turn.access, turn.session, workflow="https://x/y", ref="main"
-    )
-
-    assert seen == [(turn.access, "https://x/y", "main")]
-    (monitor,) = _monitors(engine_db, turn)
-    assert response.monitor_id == monitor.id
-    assert (monitor.kind, monitor.subject_id, monitor.name) == (
-        MonitorKind.CLONE,
-        turn.project.id,
-        "workflow clone",
     )
 
 
@@ -406,54 +379,6 @@ async def test_start_run_without_targets_or_args_passes_none(
     assert captured[0].snakemake_args is None
 
 
-# submit_session_bundle
-
-
-# report read, save and edit
-
-
-def _report(db: Session, turn: _Turn, markdown: str = "") -> Report:
-    created = document.create_report(db, turn.access, "Doc", markdown)
-    return db.get(Report, created.id)
-
-
-def test_target_report_with_none_focused_lists_the_candidates(
-    engine_db: Session, turn: _Turn, data_dir: None
-) -> None:
-    _report(engine_db, turn)
-
-    for focused in (None, uuid.uuid4()):
-        with pytest.raises(turn_actions.NoReportTargetError) as error:
-            turn_actions.target_report(engine_db, turn.access, None, focused)
-        assert "doc (Doc)" in error.value.detail
-        assert "name one with the report argument" in error.value.detail
-        assert error.value.body()["candidates"] == [{"slug": "doc", "name": "Doc"}]
-
-
-def test_an_over_limit_edit_leaves_the_report_unchanged(
-    engine_db: Session, turn: _Turn, data_dir: None
-) -> None:
-    report = _report(engine_db, turn, "keep")
-    too_long = "x" * (document.REPORT_TEXT_MAX + 1)
-    with pytest.raises(UnprocessableError):
-        turn_actions.edit_report_action(
-            engine_db, turn.access, "doc", None, "keep", too_long
-        )
-    assert report.markdown == "keep"
-
-
-def test_an_empty_old_string_fills_an_empty_report(
-    engine_db: Session, turn: _Turn, data_dir: None
-) -> None:
-    _report(engine_db, turn)
-
-    edited = turn_actions.edit_report_action(
-        engine_db, turn.access, "doc", None, "", "first"
-    )
-
-    assert edited.markdown == "first"
-
-
 # argument limits
 
 
@@ -476,13 +401,9 @@ async def test_an_argument_out_of_range_is_refused(
             backend=None,
         )
 
-    def create(name: str) -> Any:
-        return turn_actions.create_report_action(engine_db, turn.access, name)
-
     for word, act, values in (
         ("timeout", arm, (0, 7201)),
         ("configfile", start, ("", "x" * 513)),
-        ("name", create, ("", "x" * 256)),
     ):
         acts = {f"{word} {value!r:.9}": partial(act, value) for value in values}
         assert await _passed(acts, UnprocessableError, word) == {}

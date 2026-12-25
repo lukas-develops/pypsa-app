@@ -94,7 +94,6 @@ const view = (
 ): AgentSessionView => ({
   ...s,
   seq: "0",
-  study: false,
   monitors: [],
   messages: [],
   cost: { amount: 0, currency: "EUR", unpriced: [] },
@@ -116,7 +115,6 @@ beforeEach(() => {
   useDialogStore.setState({ open: null })
   resetAttention()
   http = stubFetch()
-  http.route("/api/v1/agent/topics", [])
   ScriptedEventSource.reset()
   vi.stubGlobal("EventSource", ScriptedEventSource)
 })
@@ -294,13 +292,12 @@ describe("AssistantColumn", () => {
     )
   })
 
-  it("constrains the header to the centred column width only in chat-only", async () => {
+  it("does not centre the header in chat-only", async () => {
     routes({ sessions: TWO })
     renderUi(<AssistantColumn projectId={ALPHA} />)
     const header = await screen.findByTestId("assistant-header")
-    expect(header).not.toHaveClass("max-w-3xl")
     act(() => useLayoutStore.getState().setChatOnly(true))
-    expect(screen.getByTestId("assistant-header")).toHaveClass("mx-auto", "max-w-3xl")
+    expect(header).not.toHaveClass("mx-auto")
     act(() => useLayoutStore.getState().setChatOnly(false))
   })
 
@@ -418,6 +415,31 @@ describe("AssistantColumn", () => {
 
     await expectActive("Grid capacity")
     expect(apiRequests(http).some((r) => r.path === viewPath("deleted-elsewhere"))).toBe(false)
+  })
+
+  it("drops watching the run once the run has finished, though its monitor is still armed", async () => {
+    const waiting = view(session("s1", "Grid capacity", ALPHA), {
+      monitors: [
+        {
+          id: "mon-1",
+          kind: "run",
+          subject_id: "run-1",
+          name: "cfg.yaml",
+          state: "armed",
+          started_at: "2025-01-01T00:00:00Z",
+          run_status: "RUNNING",
+        },
+      ],
+    })
+    routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
+    http.route(viewPath("s1"), waiting, 200)
+    http.route("/api/v1/runs/run-1", { ...RUN, id: "run-1", status: "COMPLETED" }, 200)
+    renderUi(<AssistantColumn projectId={ALPHA} />)
+
+    await waitFor(() =>
+      expect(apiRequests(http).some((r) => r.path === "/api/v1/runs/run-1")).toBe(true),
+    )
+    await waitFor(() => expect(screen.getByTestId("assistant-status")).toHaveTextContent("ready"))
   })
 
   it("hides New conversation and row actions for a viewer, who can still open and pick from history", async () => {
@@ -875,7 +897,7 @@ describe("AssistantColumn header", () => {
     await expectActive(null)
   })
 
-  it("switches to writing the report while a stream runs save_report", async () => {
+  it("switches to writing the document while a stream runs save_document", async () => {
     const s1 = session("s1", "Grid capacity", ALPHA)
     routes({ sessions: [s1] })
     http.route(
@@ -893,13 +915,12 @@ describe("AssistantColumn header", () => {
         event: "part",
         message_id: "m2",
         index: 0,
-        part: toolCall("t1", "save_report"),
+        part: toolCall("t1", "save_document"),
       },
     ]
     renderUi(<AssistantColumn projectId={ALPHA} />)
 
-    await waitFor(() => expect(status()).toHaveTextContent("writing the report"))
-    expect(status()).toHaveAttribute("aria-live", "polite")
+    await waitFor(() => expect(status()).toHaveTextContent("writing the document"))
   })
 
   it("lists the sessions behind History and selecting one switches the thread", async () => {

@@ -17,6 +17,7 @@ from pypsa_app.backend.models import (
     AgentMonitor,
     AgentRun,
     AgentSession,
+    Document,
     Job,
     MessageStatus,
     MonitorKind,
@@ -24,7 +25,6 @@ from pypsa_app.backend.models import (
     Project,
     ProjectMember,
     ProjectRole,
-    Report,
     Run,
     RunJob,
     RunJobStatus,
@@ -69,7 +69,7 @@ async def test_delete_leaves_no_orphan_and_flags_the_live_turn(
     db.add(
         RunJob(run_id=run.id, snakemake_job_id=1, rule="r", status=RunJobStatus.QUEUED)
     )
-    report = Report(project_id=pid, name="rep", slug="rep")
+    report = Document(project_id=pid, kind="report", name="rep", slug="rep")
     db.add(report)
     db.flush()
     session = AgentSession(user_id=owner.id, project_id=pid)
@@ -114,7 +114,6 @@ async def test_delete_leaves_no_orphan_and_flags_the_live_turn(
         kind=VerdictKind.FAILED,
         origin=SourceOrigin.UPLOAD,
     )
-    clone_job = queue.enqueue(db, "clone", pid, group_key=f"project:{pid}")
     held_job = queue.enqueue(db, "turn", streaming.id, group_key=None)
     held_job.claimed_by = uuid.uuid4()
     held_job.lease_until = utcnow() + dt.timedelta(hours=1)
@@ -122,10 +121,9 @@ async def test_delete_leaves_no_orphan_and_flags_the_live_turn(
     db.add_all([study_run, verdict])
     db.commit()
     held_id, unheld_id = held_job.id, unheld_job.id
-    clone_job_id = clone_job.id
     child_ids = {
         Run: run.id,
-        Report: report.id,
+        Document: report.id,
         AgentSession: session.id,
         AgentMonitor: monitor.id,
         AgentRun: agent_run.id,
@@ -145,7 +143,7 @@ async def test_delete_leaves_no_orphan_and_flags_the_live_turn(
     assert _count(db, Project, Project.id, pid) == 0
     assert _count(db, ProjectMember, ProjectMember.project_id, pid) == 0
     assert _count(db, Run, Run.project_id, pid) == 0
-    assert _count(db, Report, Report.project_id, pid) == 0
+    assert _count(db, Document, Document.project_id, pid) == 0
     assert _count(db, AgentSession, AgentSession.project_id, pid) == 0
     assert _count(db, Study, Study.project_id, pid) == 0
     assert _count(db, NetworkSourceVerdict, NetworkSourceVerdict.project_id, pid) == 0
@@ -165,8 +163,7 @@ async def test_delete_leaves_no_orphan_and_flags_the_live_turn(
     assert held is not None
     assert held.cancel_requested is True
     assert held.done_at is None
-    for job_id in (unheld_id, clone_job_id):
-        job = db.get(Job, job_id)
-        assert job is not None
-        assert job.done_at is not None
+    unheld = db.get(Job, unheld_id)
+    assert unheld is not None
+    assert unheld.done_at is not None
     assert not root.exists()

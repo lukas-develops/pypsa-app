@@ -35,6 +35,8 @@ vi.mock("echarts", () => ({
   init: vi.fn(() => ({
     setOption,
     dispose: vi.fn(),
+    getWidth: () => 0,
+    getHeight: () => 0,
     resize: vi.fn(),
     on: vi.fn(),
     off: vi.fn(),
@@ -62,11 +64,13 @@ describe("InputsSection geo figure", () => {
           title: "Grid",
           gist: null,
           origin: "catalogue",
+          document: null,
           definition: payload.definition,
         },
       ],
       hidden: [],
       skipped: [],
+      missing: [],
     }))
     renderApp(<InputsSection entity={run({ run_folder: FOLDER })} />, { stub: http })
     await screen.findByRole("button", { name: "Fullscreen" })
@@ -89,6 +93,7 @@ describe("InputsSection", () => {
       figures: [],
       hidden: [],
       skipped: [],
+      missing: [],
     }))
     renderApp(<InputsSection entity={run({ run_folder: FOLDER })} />, { stub: http })
     await waitFor(() =>
@@ -133,6 +138,7 @@ describe("InputsSection", () => {
       figures: [],
       hidden: [],
       skipped: [],
+      missing: [],
     }))
     const { client } = renderApp(<Harness />, { stub: http })
     const seen = recordInvalidations(client)
@@ -160,6 +166,7 @@ describe("CompareSection", () => {
       figures: [],
       hidden: [],
       skipped: [],
+      missing: [],
     }))
     const { client } = renderApp(<CompareHarness />, { stub: http })
     await waitFor(() =>

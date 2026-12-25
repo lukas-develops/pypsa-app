@@ -8,13 +8,12 @@ from typing import TYPE_CHECKING
 
 from pypsa_app.backend.schemas.boards import BoardFigure, HiddenFigure
 from pypsa_app.backend.services.charts import render
-from pypsa_app.backend.services.charts.definition import parse_definition
 from pypsa_app.backend.services.charts.registry import title_of
 
 if TYPE_CHECKING:
-    from pypsa_app.backend.models.boards import BoardEntry
     from pypsa_app.backend.schemas.catalogue import CatalogueEntry
     from pypsa_app.backend.schemas.charts import ChartDefinition
+    from pypsa_app.backend.services.boards.stored import StoredRow
 
 
 def fingerprint(definition: ChartDefinition) -> str:
@@ -39,27 +38,35 @@ def hidden_by_default(entries: list[CatalogueEntry]) -> set[str]:
     return {e.slug for e in drawn if not e.first_look}
 
 
+def catalogue_figure(entry: CatalogueEntry) -> BoardFigure:
+    """Return the figure of a catalogue slot no row adjusts; `entry` draws."""
+    assert entry.definition is not None  # noqa: S101 - a skipped entry has no figure
+    return BoardFigure(
+        entry_id=entry.slug,
+        slug=entry.slug,
+        definition=entry.definition,
+        title=entry.title,
+        gist=entry.role,
+        origin="catalogue",
+        document=None,
+    )
+
+
 def merge(
-    entries: list[CatalogueEntry], rows: list[BoardEntry]
+    entries: list[CatalogueEntry], rows: list[StoredRow]
 ) -> tuple[list[BoardFigure], list[HiddenFigure]]:
     """Lay stored rows over the catalogue: the figures shown and the hidden slots.
 
     A slot without a row takes its default (`hidden_by_default`); a row
-    without a definition flips it. A row whose slug the catalogue no longer
-    draws is dropped but stays stored. The first figure with a given
-    fingerprint wins.
+    without a document flips it. A row whose slug the catalogue no longer
+    draws is dropped but stays stored. Of equal defaults the first wins. A
+    stored figure always shows, and an appended row without one is in `missing`.
     """
     by_slug = {row.slug: row for row in rows if row.slug is not None}
     quiet = hidden_by_default(entries)
     figures: list[BoardFigure] = []
     hidden: list[HiddenFigure] = []
     seen: set[str] = set()
-
-    def add(figure: BoardFigure) -> None:
-        key = fingerprint(figure.definition)
-        if key not in seen:
-            seen.add(key)
-            figures.append(figure)
 
     for entry in entries:
         if entry.definition is None:
@@ -69,25 +76,21 @@ def merge(
             if (row is None) == (entry.slug in quiet):
                 hidden.append(HiddenFigure(slug=entry.slug, title=entry.title))
                 continue
-            add(
-                BoardFigure(
-                    entry_id=entry.slug,
-                    slug=entry.slug,
-                    definition=entry.definition,
-                    title=entry.title,
-                    gist=entry.role,
-                    origin="catalogue",
-                )
-            )
+            key = fingerprint(entry.definition)
+            if key in seen:
+                continue
+            seen.add(key)
+            figures.append(catalogue_figure(entry))
         else:
-            add(
+            figures.append(
                 BoardFigure(
                     entry_id=entry.slug,
                     slug=entry.slug,
-                    definition=parse_definition(row.definition),
+                    definition=row.definition,
                     title=entry.title,
                     gist=row.caption or entry.role,
                     origin="adjusted",
+                    document=None,
                 )
             )
 
@@ -95,15 +98,22 @@ def merge(
     for row in appended:
         if row.definition is None:
             continue
-        definition = parse_definition(row.definition)
-        add(
+        definition = row.definition
+        figures.append(
             BoardFigure(
                 entry_id=str(row.id),
                 slug=None,
                 definition=definition,
-                title=row.title or title_of(definition),
+                title=row.name or title_of(definition),
                 gist=row.caption,
                 origin=row.origin.value,
+                document=None,
             )
         )
     return figures, hidden
+
+
+def missing(rows: list[StoredRow]) -> list[str]:
+    """Return the appended entries whose chart document is gone, in board order."""
+    appended = sorted((r for r in rows if r.slug is None), key=lambda r: r.position)
+    return [str(r.id) for r in appended if r.definition is None]

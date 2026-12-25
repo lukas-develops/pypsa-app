@@ -44,7 +44,6 @@ const view = (
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z",
   seq: "1-0",
-  study: false,
   cost: { amount: 0, currency: "EUR", unpriced: [] },
   monitors: [],
   messages,
@@ -225,7 +224,6 @@ describe("apply", () => {
       {
         event: "session",
         name: "Renamed",
-        study: true,
       },
       "2-0",
     )
@@ -234,7 +232,6 @@ describe("apply", () => {
       seq: "2-0",
       name: "Renamed",
       node_models: {},
-      study: true,
     })
     expect(next.messages).toBe(old.messages)
   })
@@ -314,7 +311,6 @@ describe("merge", () => {
       {
         event: "session",
         name: "N",
-        study: true,
       },
     ],
     ["project", { event: "project", project_id: "p1", name: "P" }],

@@ -57,7 +57,7 @@ def _expire(db: Session, job_id: uuid.UUID) -> None:
 
 
 def test_claim_takes_oldest_due_row_of_listed_kind(engine_db) -> None:
-    _enqueue(engine_db, "clone", age=500)
+    _enqueue(engine_db, "reconcile", age=500)
     newer = _enqueue(engine_db, age=10)
     oldest = _enqueue(engine_db, age=100)
     first = _claim(engine_db)
@@ -70,7 +70,7 @@ def test_claim_takes_oldest_due_row_of_listed_kind(engine_db) -> None:
     assert second is not None
     assert second.id == newer.id
     assert _claim(engine_db) is None
-    assert _claim(engine_db, kinds=("clone",)) is not None
+    assert _claim(engine_db, kinds=("reconcile",)) is not None
 
 
 def test_the_lease_table_covers_every_job_kind() -> None:
@@ -264,7 +264,7 @@ def test_one_open_row_per_kind_and_ref(engine_db) -> None:
     with pytest.raises(IntegrityError):
         engine_db.commit()
     engine_db.rollback()
-    queue.enqueue(engine_db, "clone", job.ref_id, group_key=None)
+    queue.enqueue(engine_db, "reconcile", job.ref_id, group_key=None)
     engine_db.commit()
     queue.mark_done(engine_db, "run", job.ref_id)
     queue.enqueue(engine_db, "run", job.ref_id, group_key=None)

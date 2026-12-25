@@ -1,8 +1,9 @@
 import { renderHook, waitFor } from "@testing-library/react"
 import { createElement, type ReactNode } from "react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { documentKeys } from "@/lib/api/queries"
+import { mapDoc } from "@/test/fixtures/documents"
 import { QueryClientProvider } from "@tanstack/react-query"
-import { mapKeys } from "@/lib/api/queries/maps"
 import { stubFetch, testQueryClient, toasts } from "@/test/query-harness"
 import { resolveTab, tabHref } from "@/workspace/codec"
 import { finishRename } from "@/workspace/rename"
@@ -39,10 +40,7 @@ describe("MAP_KIND", () => {
 
   it("has one Layers section carrying the camera and the clock", () => {
     expect(MAP_KIND.sections.map((s) => [s.id, s.label])).toEqual([["layers", "Layers"]])
-    expect(MAP_KIND.sections[0].fields.map((f) => [f.name, f.history])).toEqual([
-      ["cam", "replace"],
-      ["t", "replace"],
-    ])
+    expect(MAP_KIND.sections[0].fields.map((f) => f.name)).toEqual(["cam", "t"])
   })
 
   it("labels its explorer Maps at order 3", () => {
@@ -56,7 +54,7 @@ describe("MAP_KIND", () => {
 
   it("offers row and category actions to editors only", () => {
     const ctx = {
-      projectId: "p",
+      projectId: "p1",
       canEdit: true,
       open: () => {},
       startRename: () => {},
@@ -77,19 +75,12 @@ describe("MAP_KIND", () => {
 
   it("duplicates a map from its row action and caches the copy", async () => {
     const http = stubFetch()
-    const copy = {
-      id: "m2",
-      name: "Plan (copy)",
-      project_id: "p",
-      spec: { version: 1 as const, layers: [] },
-      created_at: "t",
-      updated_at: "t",
-    }
-    http.route("/api/v1/maps/m1/duplicate", copy)
+    const copy = mapDoc({ id: "m2", name: "Plan (copy)" })
+    http.route("/api/v1/projects/p1/documents/m1/duplicate", copy)
     const queryClient = testQueryClient()
     const seed = vi.spyOn(queryClient, "setQueryData")
     const ctx = {
-      projectId: "p",
+      projectId: "p1",
       canEdit: true,
       open: () => {},
       startRename: () => {},
@@ -99,17 +90,19 @@ describe("MAP_KIND", () => {
     const duplicate = MAP_KIND.explorer.actions(map, ctx).find((a) => a.label === "Duplicate")
     duplicate?.onSelect()
     await waitFor(() => expect(toasts()).toEqual([{ kind: "success", message: "Map duplicated" }]))
-    expect(seed).toHaveBeenCalledWith(mapKeys.detail("m2"), copy)
+    expect(seed).toHaveBeenCalledWith(documentKeys.detail("m2"), copy)
     expect(http.requests.map((r) => [r.method, r.path])).toEqual([
-      ["POST", "/api/v1/maps/m1/duplicate"],
+      ["POST", "/api/v1/projects/p1/documents/m1/duplicate"],
     ])
   })
 })
 
 const draft = (name: string) => ({
+  projectId: "p1",
   name,
   spec: { version: 1 as const, layers: [] },
-  token: "t",
+  nameDirty: true,
+  token: 1,
   dirty: true,
   saving: false,
 })
@@ -117,17 +110,8 @@ const draft = (name: string) => ({
 /** The map as the server names it. */
 function wrapper() {
   const http = stubFetch()
-  http.route("/api/v1/maps/", () => [
-    { id: "m1", name: "Server", project_id: "p1", updated_at: "t" },
-  ])
-  http.route("/api/v1/maps/m1", {
-    id: "m1",
-    name: "Server",
-    project_id: "p1",
-    spec: { version: 1, layers: [] },
-    created_at: "t",
-    updated_at: "t",
-  })
+  http.route("/api/v1/projects/p1/documents", () => [mapDoc({ name: "Server" })])
+  http.route("/api/v1/projects/p1/documents/m1", mapDoc({ name: "Server" }))
   const client = testQueryClient()
   return ({ children }: { children: ReactNode }) =>
     createElement(QueryClientProvider, { client }, children)

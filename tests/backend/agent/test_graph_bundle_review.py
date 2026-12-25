@@ -20,23 +20,31 @@ from pypsa_app.backend.agent.runner import turn_events
 from pypsa_app.backend.agent.spawn import spawn_tools
 from pypsa_app.backend.graph.bundle_review import BundleReviewReport
 from pypsa_app.backend.models import AgentMessage, AgentSession, Study, User
-from pypsa_app.backend.schemas.study import BundleReview
+from pypsa_app.backend.schemas.agent import (
+    BranchReportPart,
+    CallTarget,
+    GraphNode,
+)
+from pypsa_app.backend.schemas.study import BundleReview, ReviewFinding
 from pypsa_app.backend.schemas.turn import ProjectDirInfo
 from pypsa_app.backend.services.assistant.graph import chat_graph
 from pypsa_app.backend.services.assistant.graph_store import (
     DbSessionStore,
     MessageThreads,
 )
+from pypsa_app.backend.services.assistant.turn_sink import NewPart
 from pypsa_app.backend.services.study.review import bundle_hash
 from pypsa_app.backend.workdir.paths import study_review_configfile
 from runner.calls._runtime import CallSurface
 from tests.support.agent import (
     EXEC_CONFIG,
     bare_deps,
+    branch_reports,
     call_delta,
     deps_for,
     local_exec,
     make_turn,
+    of,
     returned,
     run_context,
     tool_calls,
@@ -112,7 +120,11 @@ def _reset() -> None:
 
 def _report() -> dict[str, Any]:
     if SCRIPT.outcome == "not_reviewable":
-        return {"outcome": "not_reviewable", "reason": "no bundle"}
+        return {
+            "outcome": "not_reviewable",
+            "reason": "no bundle",
+            "plain_summary": "There is nothing to review yet.",
+        }
     return REPORT
 
 
@@ -221,6 +233,32 @@ def world(engine_db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     return World(engine_db, tmp_path, monkeypatch)
 
 
+async def test_the_review_adds_its_report_part_after_the_reviewers_calls(
+    world: World,
+) -> None:
+    world.bundle()
+
+    events = await world.run()
+
+    node = GraphNode(id="bundle_review", title="Bundle review")
+    outer = next(c for c in tool_calls(events) if c.name == "bundle_review")
+    assert outer.target == CallTarget(edge="spawn", node=node)
+    parts = [e.part for e in of(events, NewPart)]
+    (part,) = branch_reports(events)
+    assert part == BranchReportPart(
+        type="branch-report",
+        call_id=outer.id,
+        node=node,
+        outcome="reported",
+        summary=SUMMARY,
+        dry_run_ok=True,
+        findings=[ReviewFinding(**REPORT["findings"][0])],
+    )
+    child = [p for p in tool_calls(events) if p.agent == "bundle_review"]
+    assert child
+    assert all(parts.index(c) < parts.index(part) for c in child)
+
+
 async def test_a_review_is_stored_and_reported_over_what_it_read(world: World) -> None:
     bundle = world.bundle()
 
@@ -287,10 +325,12 @@ async def test_a_not_reviewable_report_stores_nothing(world: World) -> None:
     world.bundle()
     SCRIPT.outcome = "not_reviewable"
 
-    await world.run()
+    events = await world.run()
 
     assert SCRIPT.returned["report"]["outcome"] == "not_reviewable"
     assert world.stored() == (None, None)
+    (part,) = branch_reports(events)
+    assert (part.outcome, part.summary) == ("declined", "no bundle")
 
 
 async def test_a_review_without_read_bundle_fails_and_stores_nothing(

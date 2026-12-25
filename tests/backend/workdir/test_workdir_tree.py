@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import ForbiddenError, NotFoundError, PayloadTooLargeError
 from pypsa_app.backend.models import Project
 from pypsa_app.backend.workdir import tree
@@ -215,7 +216,7 @@ def test_a_symlink_aliasing_the_hidden_tree_is_refused(project) -> None:
 
 
 def test_resolve_rejects_a_symlink_reading_the_workdirs_git_config(project) -> None:
-    """A symlink aliasing `.git/config`, which can hold a credentialed clone URL, is
+    """A symlink aliasing `.git/config`, which can hold a credentialed remote URL, is
     refused."""
     put_file(project, ".git/config", b"[remote]\nurl = https://user:pw@host/repo\n")
     (project_dir(project) / "leaf.json").symlink_to(
@@ -452,15 +453,18 @@ def test_write_accepts_a_networks_key_as_repo_content(project) -> None:
     assert entry == WorkdirEntry("n.nc", "networks/n.nc", "file", 1)
 
 
-def test_write_before_the_clone_refuses(tmp_path: Path) -> None:
-    settings_override(app={"data_dir": str(tmp_path)})
-    project = _detached()
+def test_write_before_the_fill_refuses(engine_db) -> None:
+    with new_session() as db:
+        project = Project(name="p")
+        db.add(project)
+        db.commit()
+        db.refresh(project)
 
-    with pytest.raises(WorkflowNotReadyError):
-        write_workdir_file(project, "config.yaml", [b"x"], max_bytes=100)
+        with pytest.raises(WorkflowNotReadyError):
+            write_workdir_file(project, "config.yaml", [b"x"], max_bytes=100)
 
-    # Nothing was created, so a later clone still finds an empty target.
-    assert not project_dir(project).exists()
+        # Nothing was created, so a later fill still finds an empty target.
+        assert not project_dir(project).exists()
 
 
 def test_write_refuses_escapes(project) -> None:

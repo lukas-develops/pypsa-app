@@ -5,7 +5,7 @@ from __future__ import annotations
 import ipaddress
 from pathlib import Path
 
-from pydantic import SecretStr, model_validator
+from pydantic import SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -22,14 +22,12 @@ def bind_allowed(host: str, behind_proxy: bool) -> bool:  # noqa: FBT001 - the p
 class ConsoleConfig(BaseSettings):
     """Settings for console - target instance, sim, budgets, receiver, CLI."""
 
-    model_config = SettingsConfigDict(env_prefix="CONSOLE_")
+    model_config = SettingsConfigDict(env_prefix="CONSOLE_", hide_input_in_errors=True)
 
     app_url: str = "http://localhost:8000"
     app_user: str | None = None
     app_email: str | None = None
     app_password: str | None = None
-    workflow_url: str = "https://github.com/PyPSA/pypsa-eur"
-    workflow_ref: str | None = None
     # Node id -> catalogue model id, pinned over the instance's per-node models.
     node_models: dict[str, str] = {}
     # A provider the sim falls back on when `sim_api_key` is unset: one
@@ -79,6 +77,18 @@ class ConsoleConfig(BaseSettings):
     # The pypsa-app checkout; default: the repo this project lives in.
     app_repo: Path | None = None
     app_boot_timeout: float = 180
+
+    # A field validator, since a model validator's error prints every setting.
+    @field_validator("receiver_token")
+    @classmethod
+    def _receiver_token_is_not_blank(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None and not value.get_secret_value().strip():
+            msg = (
+                "CONSOLE_RECEIVER_TOKEN is set but blank: give it a value "
+                "(removing it leaves the trace receiver open to everyone)"
+            )
+            raise ValueError(msg)
+        return value
 
     @model_validator(mode="after")
     def _auth_credentials_are_all_or_none(self) -> ConsoleConfig:

@@ -1,10 +1,9 @@
 export { AddToReportMenu } from "./AddToReportMenu"
+export { AdjustInChat } from "./AdjustInChat"
 export { default as AssistantColumn } from "./AssistantColumn"
 export {
-  requestChatMessage,
+  requestMessageFocus,
   requestNewChat,
   useActiveSessions,
   useProjectSessions,
 } from "./sessions"
-export { TopicTiles } from "./TopicTiles"
-export { useStartChat } from "./start-chat"

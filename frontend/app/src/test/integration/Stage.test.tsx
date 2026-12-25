@@ -1,7 +1,10 @@
 import { act, fireEvent, screen, within } from "@testing-library/react"
+import { mapDoc, reportDoc } from "@/test/fixtures/documents"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
+import { queryClient } from "@/lib/api/query-client"
+import { PROJECT, renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
+import { useDialogStore } from "@/lib/stores/dialogs"
 import { useShellStore } from "@/shell/store"
 import { activeSlice, useLayoutStore } from "@/workspace/layout/store"
 import { beginPicking } from "@/workspace/stage/picking"
@@ -98,20 +101,27 @@ const renderStage = () => renderApp(<Stage empty={null} />, { stub: http })
 beforeEach(() => {
   http = stubFetch()
   for (const id of ["r1", "r2", "r3", "r4", "r5", "r6"])
-    http.route(`/api/v1/reports/${id}`, () => ({
-      id,
-      name: `Report ${id}`,
-      project_id: "A",
-    }))
-  http.route("/api/v1/maps/m1", () => ({
-    id: "m1",
-    name: "Plan",
-    project_id: "A",
-    spec: { version: 1, layers: [] },
-  }))
+    http.route(`/api/v1/projects/A/documents/${id}`, () =>
+      reportDoc({ id, name: `Report ${id}`, project_id: "A" }),
+    )
+  http.route("/api/v1/projects/A", { ...PROJECT, id: "A" })
+  http.route("/api/v1/projects/A/documents/m1", () => mapDoc({ name: "Plan", project_id: "A" }))
+  queryClient.clear()
   metrics.value = null
   groups.props.length = 0
   useShellStore.setState(useShellStore.getInitialState())
+})
+
+describe("cards", () => {
+  it("names each group's card region by its place from the left", async () => {
+    stage(two(group("g1", [tab(report("r1"))]), group("g2", [tab(report("r2"))])))
+    renderStage()
+
+    const regions = await screen.findAllByRole("region", { name: /^Tab group/ })
+    expect(regions.map((r) => r.getAttribute("aria-label"))).toEqual(["Tab group 1", "Tab group 2"])
+    expect(await within(regions[0]).findByRole("tab", { name: /Report r1/ })).toBeInTheDocument()
+    expect(await within(regions[1]).findByRole("tab", { name: /Report r2/ })).toBeInTheDocument()
+  })
 })
 
 describe("pills", () => {
@@ -148,11 +158,15 @@ describe("pills", () => {
     const pill = await screen.findByRole("tab", { name: /Project/ })
     fireEvent.contextMenu(pill)
     await user.click(await screen.findByRole("menuitem", { name: "Pin" }))
-    expect(present().groups[0]).toMatchObject({ tabs: [{}, { pinned: true }, {}] })
+    expect(present().groups[0]).toMatchObject({
+      tabs: [{}, { pinned: true }, {}],
+    })
 
     fireEvent.contextMenu(screen.getAllByRole("tab")[1])
     await user.click(await screen.findByRole("menuitem", { name: "Unpin" }))
-    expect(present().groups[0]).toMatchObject({ tabs: [{}, { pinned: false }, {}] })
+    expect(present().groups[0]).toMatchObject({
+      tabs: [{}, { pinned: false }, {}],
+    })
 
     fireEvent.contextMenu(screen.getAllByRole("tab")[1])
     await user.click(await screen.findByRole("menuitem", { name: "Close others" }))
@@ -320,7 +334,9 @@ describe("more menu", () => {
     await user.click(await screen.findByRole("button", { name: "More" }))
     expect(await screen.findByRole("menuitem", { name: "Unpin" })).toBeInTheDocument()
     await user.click(await screen.findByRole("menuitem", { name: "Close others" }))
-    expect(present().groups[0]).toMatchObject({ tabs: [{ ref: report("r2") }] })
+    expect(present().groups[0]).toMatchObject({
+      tabs: [{ ref: report("r2") }],
+    })
   })
 })
 
@@ -523,10 +539,18 @@ describe("library entry drops", () => {
     expect(document.querySelector("[data-workspace-edge=right]")!.className).toMatch(
       /\btop-10\.5\b/,
     )
-    act(() => config.onDrop?.({ source, location: { current: { dropTargets: [] } } } as never))
+    act(() =>
+      config.onDrop?.({
+        source,
+        location: { current: { dropTargets: [] } },
+      } as never),
+    )
     act(() =>
       monitors.configs.forEach((c) =>
-        c.onDrop?.({ source, location: { current: { dropTargets: [] } } } as never),
+        c.onDrop?.({
+          source,
+          location: { current: { dropTargets: [] } },
+        } as never),
       ),
     )
     expect(document.querySelector("[data-workspace-edge]")).toBeNull()
@@ -562,7 +586,7 @@ describe("library entry drops", () => {
 
 describe("pane states", () => {
   it("a deleted report shows the missing state and Close tab closes the tab", async () => {
-    http.route("/api/v1/reports/r1", { detail: "Report not found" }, 404)
+    http.route("/api/v1/projects/A/documents/r1", { detail: "Report not found" }, 404)
     stage([group("g1", [tab(report("r1")), tab(report("r2"))])])
     renderStage()
     expect(await screen.findByText("This report no longer exists")).toBeInTheDocument()
@@ -571,7 +595,7 @@ describe("pane states", () => {
   })
 
   it("a server error shows the error state, Details expands and Retry recovers", async () => {
-    http.route("/api/v1/reports/r1", { detail: "Database exploded" }, 500)
+    http.route("/api/v1/projects/A/documents/r1", { detail: "Database exploded" }, 500)
     stage([group("g1", [tab(report("r1"))])])
     renderStage()
     expect(await screen.findByText("Could not load this report")).toBeInTheDocument()
@@ -581,7 +605,9 @@ describe("pane states", () => {
     const user = userEvent.setup()
     await user.click(screen.getByRole("button", { name: /Details/ }))
     expect(await screen.findByText("Database exploded")).toBeVisible()
-    http.route("/api/v1/reports/r1", () => ({ id: "r1", name: "Report r1", project_id: "A" }))
+    http.route("/api/v1/projects/A/documents/r1", () =>
+      reportDoc({ id: "r1", name: "Report r1", project_id: "A" }),
+    )
     await user.click(screen.getByRole("button", { name: "Retry" }))
     expect(await screen.findByText("report pane")).toBeInTheDocument()
   })
@@ -617,6 +643,115 @@ describe("pane states", () => {
     input.focus()
     await userEvent.setup().keyboard("{Delete}")
     expect(present().groups[0].tabs).toHaveLength(2)
+  })
+})
+
+describe("undo and redo", () => {
+  const button = (name: "Undo" | "Redo") => screen.getByRole("button", { name })
+  const inGroup = (n: number) => within(screen.getByRole("region", { name: `Tab group ${n}` }))
+  const addR2 = () =>
+    useLayoutStore.getState().applyLink({
+      groups: [group("g1", [tab(report("r1")), tab(report("r2"))], 1)],
+    })
+  const openRight = (id: string) =>
+    act(() => useLayoutStore.getState().newGroup(report(id), "right", null))
+  const tabNames = () => screen.queryAllByRole("tab").map((t) => t.textContent)
+  const noButtons = () => {
+    expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Redo" })).not.toBeInTheDocument()
+  }
+  it("is hidden on a fresh history", async () => {
+    stage([group("g1", [tab(report("r1"))])])
+    useLayoutStore.setState((s) => ({
+      projects: {
+        ...s.projects,
+        A: { ...s.projects.A, history: { ...s.projects.A.history, past: [], future: [] } },
+      },
+    }))
+    renderStage()
+    await screen.findByRole("tab", { name: /Report r1/ })
+    noButtons()
+  })
+
+  it("shows both after one layout change, redo dimmed", async () => {
+    stage([group("g1", [tab(report("r1"))])])
+    renderStage()
+    await screen.findByRole("tab", { name: /Report r1/ })
+    expect(button("Undo")).toBeEnabled()
+    expect(button("Redo")).toBeDisabled()
+  })
+
+  it("sits in the last group only and moves when a group opens to its right", async () => {
+    stage([group("g1", [tab(report("r1"))])])
+    renderStage()
+    await screen.findByRole("tab", { name: /Report r1/ })
+    expect(inGroup(1).getByRole("button", { name: "Undo" })).toBeInTheDocument()
+
+    openRight("r2")
+    expect(screen.getAllByRole("button", { name: "Undo" })).toHaveLength(1)
+    expect(screen.getAllByRole("button", { name: "Redo" })).toHaveLength(1)
+    expect(inGroup(2).getByRole("button", { name: "Undo" })).toBeInTheDocument()
+    expect(inGroup(2).getByRole("button", { name: "Redo" })).toBeInTheDocument()
+  })
+
+  it("restores the layout by undo then redo clicks", async () => {
+    stage([group("g1", [tab(report("r1"))])])
+    openRight("r2")
+    renderStage()
+    await screen.findByRole("tab", { name: /Report r2/ })
+    const before = present()
+
+    await userEvent.click(button("Undo"))
+    expect(cards()).toHaveLength(1)
+    await userEvent.click(button("Redo"))
+    expect(present()).toEqual(before)
+    expect(cards()).toHaveLength(2)
+  })
+
+  it("leaves both enabled after a partial undo", async () => {
+    stage([group("g1", [tab(report("r1"))])])
+    addR2()
+    renderStage()
+    await screen.findByRole("tab", { name: /Report r2/ })
+
+    await userEvent.click(button("Undo"))
+    expect(button("Undo")).toBeEnabled()
+    expect(button("Redo")).toBeEnabled()
+  })
+
+  it("has no buttons with no group open", async () => {
+    stage([group("g1", [tab(report("r1"))])])
+    renderStage()
+    await screen.findByRole("tab", { name: /Report r1/ })
+
+    await userEvent.click(button("Undo"))
+    expect(tabNames()).toEqual(["Home"])
+    noButtons()
+  })
+
+  it("is left to the title bar below md", async () => {
+    Object.defineProperty(window, "innerWidth", { value: 500, configurable: true, writable: true })
+    try {
+      stage([group("g1", [tab(report("r1"))])])
+      renderStage()
+      await screen.findByRole("tab", { name: /Report r1/ })
+      noButtons()
+    } finally {
+      Object.defineProperty(window, "innerWidth", { value: 1024, configurable: true })
+    }
+  })
+
+  it("asks before Undo closes a surface with unsaved edits", async () => {
+    stage([group("g1", [tab(report("r1"))])])
+    addR2()
+    act(() => useLayoutStore.getState().markDirty("A", report("r2")))
+    renderStage()
+    await screen.findByRole("tab", { name: /Report r2/ })
+
+    await userEvent.click(button("Undo"))
+    expect(useDialogStore.getState().open).toMatchObject({ kind: "discard-tab", mode: "replace" })
+    expect(present().groups[0].tabs).toHaveLength(2)
+    useDialogStore.setState({ open: null })
   })
 })
 

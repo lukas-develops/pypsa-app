@@ -26,6 +26,7 @@ import { RenameInput } from "@/components/rename-input"
 import { layoutCallbacks, reveal, setTurnUndoer, useChatOnly, useLayoutStore } from "@/workspace"
 import { undoTurn } from "./undo-turn"
 import { useIsMobile } from "@/lib/hooks/use-mobile"
+import { cn } from "@/lib/utils"
 import { useDocumentTitle } from "@/lib/document-title"
 import { ChatHistoryPopover, type ChatHistorySession } from "./ChatHistoryPopover"
 import { ChatPane } from "./ChatPane"
@@ -52,6 +53,7 @@ import { assistantGate } from "./gate"
 import { HiddenAgentStatus } from "./HiddenAgentStatus"
 import { requestNewChat, useActiveSessions, useProjectSessions } from "./sessions"
 import { assistantStatus, type AssistantStatus } from "./thread"
+import { useResolvedMonitors } from "./live-work"
 import { liveReply } from "./turn"
 
 /** What Esc must leave to its own dismissal. */
@@ -65,7 +67,7 @@ export default function AssistantColumn({
   startFooter,
 }: {
   projectId?: string
-  /** Shown under the blank state's topic chips. */
+  /** Shown under the blank state's composer. */
   startFooter?: ReactNode
 }) {
   return projectId ? (
@@ -81,7 +83,7 @@ function NewProjectColumn({ footer }: { footer?: ReactNode }) {
   // The starter lives here, so a retry after a failed session create reuses the project it made.
   const chat = useStartChat()
   return (
-    <div className="flex h-full min-h-0 flex-col text-ground-foreground">
+    <div className="flex h-full min-h-0 flex-col text-foreground">
       <NewChatComposer
         chat={chat}
         hero
@@ -146,7 +148,7 @@ function ProjectColumn({ projectId }: { projectId: string }) {
     return () => setTurnUndoer(null)
   }, [queryClient])
   return (
-    <div className="flex h-full min-h-0 flex-col text-ground-foreground">
+    <div className="flex h-full min-h-0 flex-col text-foreground">
       <QueryBoundary
         resetKey={`${projectId}:${choice}`}
         className="min-h-0 flex-1"
@@ -256,6 +258,8 @@ function ColumnBody({ projectId }: { projectId: string }) {
     ...(activeId ? layoutCallbacks(projectId, activeId) : {}),
   })
 
+  const monitors = useResolvedMonitors(view?.monitors)
+
   const cancel = useCancelAgentSession(activeId ?? "")
 
   // Esc leaves a focused dialog, menu or popover to its own dismissal; a non-modal one open elsewhere does not block it.
@@ -280,7 +284,7 @@ function ColumnBody({ projectId }: { projectId: string }) {
   })
   const status = assistantStatus({
     messages: view?.messages ?? [],
-    monitors: view?.monitors ?? [],
+    monitors,
     gated: gate.kind === "gate",
   })
   // With no open chat the title and the new-chat button have nothing to act on.
@@ -352,7 +356,12 @@ function ColumnBody({ projectId }: { projectId: string }) {
             </EmptyContent>
           )}
         </Empty>
-        <div className="shrink-0 px-2 pt-1.5 pb-2">
+        <div
+          className={cn(
+            "shrink-0 px-2 pt-1.5 pb-2 md:px-3.5",
+            chatOnly && "mx-auto w-full max-w-160",
+          )}
+        >
           <PromptInput
             className="w-full"
             disabled
@@ -378,7 +387,13 @@ function ColumnBody({ projectId }: { projectId: string }) {
       <AssistantHeader status={status} title={title} action={headerAction} />
       <QueryBoundary resetKey={activeId ?? projectId} className="min-h-0 flex-1">
         {activeId ? (
-          <ChatPane key={activeId} sessionId={activeId} projectId={projectId} view={view} />
+          <ChatPane
+            key={activeId}
+            sessionId={activeId}
+            projectId={projectId}
+            view={view}
+            monitors={monitors}
+          />
         ) : (
           <NewChatComposer
             // The shell survives a project switch, so keying reseeds the composer from the new project's draft.

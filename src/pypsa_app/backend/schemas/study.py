@@ -10,12 +10,11 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from contextgraph import Fields
-from knowledge import Rung, VerifyStage
+from knowledge import VerifyStage
 from pypsa_app.backend.models import RunJobCauseClass
 from pypsa_app.backend.schemas.json_value import JsonValue
 
 __all__ = [
-    "CONFIG_RUNGS",
     "Bundle",
     "ConfigChange",
     "Finding",
@@ -40,8 +39,6 @@ Level = Literal["pass", "warn", "fail", "skip"]
 Stage = Literal["scoping", "pre-bundle", "post-oracle"]
 # How a submitted run settles.
 StudyVerdict = Literal["pass", "fail", "transient", "infra-error"]
-# The boundary-ladder rungs a config change may cite.
-CONFIG_RUNGS: tuple[Rung, ...] = ("L0", "L1")
 
 _LEVELS: tuple[Level, ...] = get_args(Level)
 
@@ -109,11 +106,10 @@ class SpecsEntry(_Strict):
 
 
 class Justification(_Strict):
-    """The cookbook grounding: which card and rung justify a change."""
+    """The cookbook grounding: which card justifies a change."""
 
     book: str = Field(min_length=1)
     card: str = Field(min_length=1)
-    rung: Rung
 
 
 class VersionAnchor(_Strict):
@@ -238,10 +234,3 @@ class BundleReview(_Strict):
     dry_run_tail: str = ""
     plain_summary: str
     outcome: Literal["reviewed"] = "reviewed"
-
-
-class NotReviewable(_Strict):
-    """The bundle cannot be reviewed."""
-
-    outcome: Literal["not_reviewable"]
-    reason: str

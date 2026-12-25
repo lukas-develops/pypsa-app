@@ -32,7 +32,7 @@ import {
 import { boardKeys } from "./boards"
 import { networkKeys } from "./networks"
 import { projectFilterQ, projectKeys } from "./projects"
-import { reportKeys } from "./reports"
+import { documentKeys } from "./documents"
 import { runKeys } from "./runs"
 
 let http: FetchStub
@@ -48,7 +48,6 @@ const session: components["schemas"]["AgentSessionView"] = {
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z",
   seq: "0",
-  study: false,
   cost: { amount: 0, currency: "EUR", unpriced: [] },
 }
 
@@ -213,7 +212,7 @@ const full: ToolEffectContext = { sessionId: "s1", projectId: "p1" }
 const bare: ToolEffectContext = { sessionId: "s1" }
 
 describe("invalidateUndoneTurn", () => {
-  it("refetches the reports, runs, project contents and workdir an undo changed", () => {
+  it("refetches the reports, boards, runs, project contents and workdir an undo changed", () => {
     const qc = testQueryClient()
     const seen: unknown[][] = []
     const spy = qc.invalidateQueries.bind(qc)
@@ -223,12 +222,13 @@ describe("invalidateUndoneTurn", () => {
     }) as typeof qc.invalidateQueries
     invalidateUndoneTurn(qc, full)
     for (const key of [
-      reportKeys.lists(),
-      reportKeys.details(),
+      documentKeys.lists(),
+      documentKeys.details(),
       runKeys.lists(),
       projectKeys.contents("p1"),
       projectKeys.workdirRoot("p1"),
       ["boards", "p1", "inputs"],
+      boardKeys.all("p1"),
     ])
       expect(seen, JSON.stringify(key)).toContainEqual([...key])
   })
@@ -240,11 +240,10 @@ describe("effectKeys", () => {
       runs: [runKeys.lists(), adminKeys.runs()],
       session: [agentKeys.session("s1")],
       "project-contents": [projectKeys.contents("p1")],
-      workflow: [projectKeys.detail("p1")],
       workdir: [projectKeys.workdirRoot("p1"), ["boards", "p1", "inputs"]],
       networks: [networkKeys.list("p1")],
-      reports: [reportKeys.lists()],
-      boards: [boardKeys.all("p1")],
+      documents: [documentKeys.lists(), documentKeys.details(), ["chart-address", "latest"]],
+      boards: [boardKeys.all("p1"), ["chart-address", "latest"]],
       study: [agentKeys.study("s1")],
     } satisfies Record<Resource, QueryKeys>
     for (const [resource, want] of Object.entries(expected) as [Resource, QueryKeys][])
@@ -252,9 +251,7 @@ describe("effectKeys", () => {
   })
 
   it("drops the project-scoped resources without a project and falls back to the report root", () => {
-    expect(
-      effectKeys(["project-contents", "workflow", "workdir", "networks", "boards"], bare),
-    ).toEqual([])
+    expect(effectKeys(["project-contents", "workdir", "networks", "boards"], bare)).toEqual([])
     expect(effectKeys(["runs", "session"], bare)).toEqual([
       runKeys.lists(),
       adminKeys.runs(),
@@ -267,12 +264,14 @@ describe("effectKeys", () => {
   })
 
   it("unions the resources' keys, deduplicated by key identity", () => {
-    const union = effectKeys(["runs", "session", "runs", "reports", "reports"], full)
+    const union = effectKeys(["runs", "session", "runs", "documents", "documents"], full)
     expect(union).toEqual([
       runKeys.lists(),
       adminKeys.runs(),
       agentKeys.session("s1"),
-      reportKeys.lists(),
+      documentKeys.lists(),
+      documentKeys.details(),
+      ["chart-address", "latest"],
     ])
   })
 })

@@ -1,6 +1,8 @@
 """The loop's SSE events: the tool results and events."""
 
 import json
+import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -12,29 +14,34 @@ from pypsa_app.backend.errors import (
     NotFoundError,
     UnprocessableError,
 )
-from pypsa_app.backend.models import (
-    RunStatus,
-)
-from pypsa_app.backend.schemas.agent import ChartPart, ReportRefPart
+from pypsa_app.backend.models import AgentMessage, ProjectRole, RunStatus
+from pypsa_app.backend.schemas.agent import ChartPart, DocumentRefPart
 from pypsa_app.backend.schemas.charts import (
     ChartLint,
     ChartRenderResponse,
     StatisticsChart,
     TableData,
 )
+from pypsa_app.backend.schemas.documents import (
+    ReportBody,
+    ReportDocumentResponse,
+    VersionInfo,
+)
 from pypsa_app.backend.schemas.project import WorkflowStatusResponse
 from pypsa_app.backend.schemas.turn import (
     ProjectDirInfo,
 )
-from pypsa_app.backend.services.assistant import turn_actions
+from pypsa_app.backend.services.assistant import document_actions, turn_actions
 from pypsa_app.backend.services.assistant.results import (
     AgentBundleSubmitResponse,
+    AgentDocument,
 )
 from pypsa_app.backend.services.assistant.turn_sink import (
     MonitorsChanged,
     NewPart,
     ToolResult,
 )
+from pypsa_app.backend.services.documents.service import DocumentConflictError
 from tests.backend.agent.loop.helpers import (
     CHAT,
     MONITOR_ID,
@@ -51,12 +58,19 @@ from tests.support.agent_llm import patch_build_model
 from tests.support.agent_services import stub_service
 from tests.support.fakes.executor import RecordingExecutor
 
+
+def _touched(events: list) -> list:
+    return of(events, ToolResult)[0].touched
+
+
+RID = uuid.UUID("8a3a2e6e-0000-0000-0000-000000000000")
+
 pytestmark = pytest.mark.usefixtures("rows")
 
 
-def _ref_parts(events: list) -> list[ReportRefPart]:
-    """The report-ref parts the events add."""
-    return [e.part for e in of(events, NewPart) if isinstance(e.part, ReportRefPart)]
+def _ref_parts(events: list) -> list[DocumentRefPart]:
+    """The document-ref parts the events add."""
+    return [e.part for e in of(events, NewPart) if isinstance(e.part, DocumentRefPart)]
 
 
 async def _report_turn(
@@ -75,12 +89,64 @@ async def _report_turn(
     return await collect_events(_request())
 
 
-async def test_edit_report_422_emits_no_report_ref(
+def _saved() -> AgentDocument:
+    return AgentDocument(
+        document_id=RID,
+        kind="report",
+        name="Findings",
+        slug="findings",
+        address=f"report:{RID}@2",
+        version=2,
+        body={"markdown": "## A\nx"},
+    )
+
+
+async def test_save_document_touches_documents_and_emits_a_chip(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stub_service(
+        monkeypatch, document_actions, "save_document_action", returns=_saved()
+    )
+    events = await _report_turn(
+        monkeypatch,
+        [("save_document", {"version": 1, "body": {"markdown": "## A\nx"}})],
+    )
+    assert _touched(events) == ["boards", "documents", "project-contents"]
+    assert [(p.document_id, p.kind, p.name, p.version) for p in _ref_parts(events)] == [
+        (RID, "report", "Findings", 2)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("action", "returns", "call"),
+    [
+        pytest.param(
+            "edit_report_action",
+            (_saved(), False),
+            ("edit_report", {"old_string": "x", "new_string": "x"}),
+            id="edit",
+        ),
+        pytest.param(
+            "save_document_action",
+            _saved(),
+            ("save_document", {"version": 2, "body": {"markdown": "## A\nx"}}),
+            id="save",
+        ),
+    ],
+)
+async def test_a_write_that_saves_no_version_emits_no_document_ref(
+    monkeypatch: pytest.MonkeyPatch, action: str, returns: object, call: tuple
+) -> None:
+    stub_service(monkeypatch, document_actions, action, returns=returns)
+    assert not _ref_parts(await _report_turn(monkeypatch, [call]))
+
+
+async def test_edit_report_422_emits_no_document_ref(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     stub_service(
         monkeypatch,
-        turn_actions,
+        document_actions,
         "edit_report_action",
         raises=UnprocessableError("Snippet not found."),
     )
@@ -89,6 +155,46 @@ async def test_edit_report_422_emits_no_report_ref(
     )
     assert not _ref_parts(events)
     assert "not found" in of(events, ToolResult)[0].summary
+
+
+async def test_save_document_409_surfaces_current_and_emits_no_document_ref(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    current = ReportDocumentResponse(
+        id=RID,
+        project_id=RID,
+        kind="report",
+        name="R",
+        slug="r",
+        address=f"report:{RID}",
+        listed=True,
+        version=VersionInfo(
+            number=3,
+            author=None,
+            by_assistant=False,
+            chat=None,
+            created_at=datetime(2024, 1, 1, tzinfo=UTC),
+        ),
+        effective_role=ProjectRole.EDITOR,
+        created_at=datetime(2024, 1, 1, tzinfo=UTC),
+        updated_at=datetime(2024, 1, 1, tzinfo=UTC),
+        body=ReportBody(markdown="server copy"),
+    )
+    stub_service(
+        monkeypatch,
+        document_actions,
+        "save_document_action",
+        raises=DocumentConflictError(current),
+    )
+    events = await _report_turn(
+        monkeypatch,
+        [("save_document", {"version": 1, "body": {"markdown": "mine"}})],
+    )
+
+    assert not _ref_parts(events)
+    summary = of(events, ToolResult)[0].summary
+    assert "server copy" in summary
+    assert "The document changed since you opened it." in summary
 
 
 async def _run_config_turn(
@@ -198,7 +304,7 @@ async def test_dry_run_yields_a_tool_result(
         monkeypatch,
         calls,
         "workflow_status",
-        returns=WorkflowStatusResponse(status="absent"),
+        returns=WorkflowStatusResponse(status="absent", error="No source here."),
     )
 
     async def stream_model(messages, info: AgentInfo):
@@ -237,7 +343,7 @@ async def test_turn_events_uses_the_injected_executor(
 
 
 async def test_create_chart_emits_chart_event(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, engine_db
 ) -> None:
     project_dir = tmp_path / "projects" / str(PROJECT_ID)
     project_dir.mkdir(parents=True)
@@ -248,7 +354,6 @@ async def test_create_chart_emits_chart_event(
         "networks": ["n1"],
         "facet": None,
     }
-    directive = '::chart{source="statistics" form="bar" networks=\'["n1"]\'}'
     lint = ChartLint(
         x="carrier",
         series=None,
@@ -268,7 +373,6 @@ async def test_create_chart_emits_chart_event(
             spec=None,
             data=TableData.model_construct(columns=["carrier"], rows=[["wind"]]),
             networks=[],
-            directive=directive,
             title="Capacity mix",
             lint=lint,
         ),
@@ -294,6 +398,12 @@ async def test_create_chart_emits_chart_event(
         ),
     )
 
+    engine_db.add(
+        AgentMessage(
+            id=request.message_id, session_id=SESSION_ID, role="assistant", parts={}
+        )
+    )
+    engine_db.commit()
     patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
     events = await collect_events(request)
 
@@ -301,8 +411,7 @@ async def test_create_chart_emits_chart_event(
     assert route.called
     assert len(charts) == 1
     created = charts[0]
-    assert created.definition == StatisticsChart.model_validate(definition)
+    assert created.address.endswith("@1")
     assert created.project_id == PROJECT_ID
-    assert created.title == "Capacity mix"
-    assert created.chart_id
+    assert created.title == "Optimal capacity"
     assert "lint" not in created.model_dump()

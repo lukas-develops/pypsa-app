@@ -6,16 +6,15 @@ from string import Template
 import pytest
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
-from knowledge import KnowledgeError
 from pypsa_app.backend.agent import (
     backends_tools,
     charts_tools,
+    documents_tools,
     exec_tools,
     feedback_tools,
     knowledge_tools,
     networks_tools,
     policy_tools,
-    reports_tools,
     runs_tools,
     stage_tools,
     study_bundle_tools,
@@ -58,12 +57,9 @@ from tests.support.agent import (
 )
 from tests.support.agent_llm import patch_build_model
 from tests.support.knowledge import (
-    FIXTURE_TREE,
     fixture_knowledge,
     fixture_policy,
-    two_model_tree,
 )
-from tests.support.settings import settings_override
 
 MODEL_CONTEXT = (
     "Alpha reads its cutouts from the shared archive.\n\n"
@@ -146,7 +142,7 @@ async def _registered_tool_names(
 _FAMILY_FILES = {
     "exec": exec_tools,
     "runs": runs_tools,
-    "reports": reports_tools,
+    "documents": documents_tools,
     "charts": charts_tools,
     "networks": networks_tools,
     "knowledge": knowledge_tools,
@@ -288,7 +284,7 @@ async def test_a_real_turn_orders_the_parts_stable_first(
         WRITING_TEXT,
         TREE.family("exec"),
         TREE.family("runs"),
-        TREE.family("reports"),
+        TREE.family("documents"),
         CHARTS_TEXT,
         TREE.family("networks"),
         TREE.family("knowledge"),
@@ -350,7 +346,7 @@ async def test_an_exec_on_turn_carries_exec_and_the_content_pins(
     assert " ".join(TREE.family("exec").split()) in text
     assert TREE.family_off("exec") not in text
     assert 'pypsa.Network("' in text
-    assert "clone_workflow" in text
+    assert "clone_workflow" not in text
     assert "n.statistics" in text
     assert "cancel_run" in text
     assert "blocking run_id" in text
@@ -408,18 +404,18 @@ async def test_registered_tool_names_are_pinned(
         "write_file",
         # runs
         "cancel_run",
-        "clone_workflow",
         "get_run_status",
         "monitor",
         "run_config",
-        # reports
+        # documents
         "create_report",
         "edit_report",
-        "list_reports",
-        "read_report",
-        "save_report",
+        "list_documents",
+        "read_document",
+        "save_document",
         # charts
         "create_chart",
+        "adjust_chart",
         "chart_reference",
         "describe_file",
         "place_charts",
@@ -521,81 +517,16 @@ def test_a_filled_bound_project_renders_the_checkout_line() -> None:
     assert "clone" not in text.lower()
 
 
-def test_an_uncloned_project_on_one_model_gets_the_clone_now_rule(
-    tmp_path: Path,
-) -> None:
-    settings_override(
-        app={"knowledge_dir": str(FIXTURE_TREE), "default_model": "alpha"}
-    )
-    project = ProjectDirInfo(project_id=PROJECT_ID, workdir=str(tmp_path))
-
-    text = project_instructions(run_context(bare_deps(project=project)))
-
-    assert "call `clone_workflow` now" in text
-    assert "- alpha (Alpha" not in text
-
-
-def test_an_uncloned_project_on_several_models_lists_them_and_the_rebind_window(
-    tmp_path: Path,
-) -> None:
-    settings_override(
-        app={"knowledge_dir": str(two_model_tree(tmp_path)), "default_model": "alpha"}
-    )
+def test_a_project_without_a_source_gets_the_reason(tmp_path: Path) -> None:
     project = ProjectDirInfo(
-        project_id=PROJECT_ID, workdir=str(tmp_path), model_id="alpha"
+        project_id=PROJECT_ID, workdir=str(tmp_path), no_source="No source here."
     )
 
     text = project_instructions(run_context(bare_deps(project=project)))
 
-    assert "- alpha (Alpha, default)\n- beta (Beta)" in text
-    assert "bound to alpha" in text
-    assert '"ref"' in text
-    assert '"url"' in text
-    assert "after that the model is fixed" in text
-    assert "call `clone_workflow` now" not in text
-
-
-def test_an_unbound_uncloned_project_names_the_default_a_bare_clone_takes(
-    tmp_path: Path,
-) -> None:
-    settings_override(
-        app={"knowledge_dir": str(two_model_tree(tmp_path)), "default_model": "beta"}
-    )
-    project = ProjectDirInfo(project_id=PROJECT_ID, workdir=str(tmp_path))
-
-    text = project_instructions(run_context(bare_deps(project=project)))
-
-    assert "- alpha (Alpha)\n- beta (Beta, default)" in text
-    assert "takes the default `beta`" in text
-
-
-def test_an_uncloned_project_on_a_broken_registry_raises(tmp_path: Path) -> None:
-    root = two_model_tree(tmp_path)
-    settings_override(app={"knowledge_dir": str(root), "default_model": "alpha"})
-    manifest = root / "models" / "beta" / "model.yaml"
-    manifest.write_text(manifest.read_text().replace("id: beta", "id: gamma"))
-    project = ProjectDirInfo(project_id=PROJECT_ID, workdir=str(tmp_path))
-
-    with pytest.raises(KnowledgeError):
-        project_instructions(run_context(bare_deps(project=project)))
-
-
-def test_a_cloned_project_gets_no_choosing_rule(tmp_path: Path) -> None:
-    settings_override(
-        app={"knowledge_dir": str(two_model_tree(tmp_path)), "default_model": "alpha"}
-    )
-    project = ProjectDirInfo(
-        project_id=PROJECT_ID,
-        workdir=str(tmp_path),
-        workflow_url="https://example.org/org/alpha.git",
-        model_id="alpha",
-    )
-
-    text = project_instructions(run_context(bare_deps(project=project)))
-
-    assert TREE.render("choose-model-shared") not in text
-    assert "- beta (Beta)" not in text
-    assert "clone_workflow" not in text
+    assert "No source here." in text
+    assert TREE.render("unprofiled") not in text
+    assert "clone" not in text.lower()
 
 
 def test_project_sentence_renders_the_unprofiled_paragraph(
@@ -768,13 +699,13 @@ EXEC_FREE_TOOLS = {
     "get_run_status",
     "cancel_run",
     "monitor",
-    "clone_workflow",
-    "read_report",
-    "list_reports",
+    "read_document",
+    "list_documents",
     "create_report",
-    "save_report",
+    "save_document",
     "edit_report",
     "create_chart",
+    "adjust_chart",
     "chart_reference",
     "describe_file",
     "place_charts",
@@ -806,17 +737,6 @@ async def test_a_filled_turn_has_no_clone_tool(project: ProjectDirInfo) -> None:
     filled = project.model_copy(update={"source_state": "filled"})
 
     assert "clone_workflow" not in await tool_names(bare_deps(project=filled))
-
-
-async def test_an_unfilled_turn_clones_only_another_source(
-    project: ProjectDirInfo,
-) -> None:
-    deps = bare_deps(project=project.model_copy(update={"source_state": "unfilled"}))
-
-    assert "clone_workflow" in await tool_names(deps)
-    text = await instructions_text(deps)
-    assert "only when the user asks for a different source" in text
-    assert "A missing config/ tree means the workflow clone is not ready" not in text
 
 
 async def test_an_exec_on_turn_offers_the_diagnosis_tool() -> None:
@@ -862,12 +782,15 @@ async def test_instructions_mention_the_project(tmp_path: Path) -> None:
 
 
 async def test_instructions_without_exec_config(tmp_path: Path) -> None:
-    """Without an exec config the clone guidance stays and workflow lines go."""
-    project = ProjectDirInfo(project_id=PROJECT_ID, workdir=str(tmp_path))
+    """Without an exec config the no-source reason stays and workflow lines go."""
+    project = ProjectDirInfo(
+        project_id=PROJECT_ID, workdir=str(tmp_path), no_source="No source here."
+    )
     text = await instructions_text(bare_deps(project=project))
 
     assert str(tmp_path) in text
-    assert "clone_workflow" in text
+    assert "No source here." in text
+    assert "clone_workflow" not in text
     assert "git diff" not in text
 
 
@@ -896,3 +819,24 @@ async def test_the_stage_tools_show_with_a_view_even_on_an_empty_stage() -> None
 
 async def test_the_stage_tools_are_gone_without_a_view() -> None:
     assert not STAGE_TOOLS & await tool_names(bare_deps())
+
+
+@pytest.mark.parametrize("local_mode", [True, False])
+@pytest.mark.parametrize("state", [None, "unfilled", "filled"])
+@pytest.mark.parametrize(
+    "node_id", ["chat", "study_scope", "study_bundle", "study_results"]
+)
+async def test_no_node_offers_the_clone_tool(
+    node_id: str, state: str | None, *, local_mode: bool
+) -> None:
+    project = ProjectDirInfo(
+        project_id=PROJECT_ID, workdir="/nonexistent/x", source_state=state
+    )
+    deps = bare_deps(
+        project=project,
+        exec=local_exec(),
+        local_mode=local_mode,
+        node_id=node_id,
+    )
+
+    assert "clone_workflow" not in await tool_names(deps, node_id)

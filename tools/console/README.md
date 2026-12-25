@@ -33,8 +33,6 @@ All settings are environment variables with the `CONSOLE_` prefix, loaded by `co
 | `CONSOLE_APP_USER` | unset | Server-mode login only; set all three of user/email/password or none |
 | `CONSOLE_APP_EMAIL` | unset | |
 | `CONSOLE_APP_PASSWORD` | unset | |
-| `CONSOLE_WORKFLOW_URL` | `https://github.com/PyPSA/pypsa-eur` | Workflow repo the harness provisions per project |
-| `CONSOLE_WORKFLOW_REF` | unset | Optional ref/branch/tag of the workflow repo |
 | `CONSOLE_NODE_MODELS` | unset | JSON map of node id to catalogue model id (`{"chat": "model-id"}`), sent as the session's `model_overrides`; unset nodes use the instance's own model |
 | `CONSOLE_ASSISTANT_BASE_URL` | unset | Sim fallback: the OpenAI-compatible endpoint the sim uses while `CONSOLE_SIM_API_KEY` is unset |
 | `CONSOLE_ASSISTANT_API_KEY` | unset | Sim fallback: its key |
@@ -47,7 +45,7 @@ All settings are environment variables with the `CONSOLE_` prefix, loaded by `co
 | `CONSOLE_TURN_TIMEOUT` | `900` | Seconds to wait for one assistant turn |
 | `CONSOLE_RUN_TIMEOUT` | `14400` | Seconds to wait for a submitted run to finish |
 | `CONSOLE_SIM_TIMEOUT` | `240` | Seconds to wait for one sim-user reply |
-| `CONSOLE_WORKFLOW_TIMEOUT` | `600` | Seconds to wait for project workflow clone |
+| `CONSOLE_WORKFLOW_TIMEOUT` | `600` | Seconds to wait for an uploaded network to become ready |
 | `CONSOLE_POLL_INTERVAL` | `5` | Seconds between polls (workflow, run, resume) |
 | `CONSOLE_MAX_TURNS` | `16` | Cap on interview turns before the harness gives up |
 | `CONSOLE_MAX_ORACLE` | `2` | Cap on oracle/run cycles per interview |
@@ -55,11 +53,11 @@ All settings are environment variables with the `CONSOLE_` prefix, loaded by `co
 | `CONSOLE_DATA_DIR` | `~/.pypsa-app-console` | Where the console keeps its SQLite file |
 | `CONSOLE_HOST` | `127.0.0.1` | Host the receiver/console binds to |
 | `CONSOLE_PORT` | `4318` | Port the receiver/console binds to |
-| `CONSOLE_RECEIVER_TOKEN` | unset | Set, `POST /v1/traces` requires `Authorization: Bearer <token>`; unset, the receiver is open (the localhost default) |
+| `CONSOLE_RECEIVER_TOKEN` | unset | Set, `POST /v1/traces` requires `Authorization: Bearer <token>`; unset, the receiver is open (the localhost default). An empty or blank value makes the console refuse to start |
 | `CONSOLE_BEHIND_PROXY` | `false` | Must be `true` to bind a non-loopback `CONSOLE_HOST`, as a statement that a proxy guards the address; otherwise `python -m console` refuses to start |
 | `CONSOLE_FORWARDED_ALLOW_IPS` | `127.0.0.1` | Comma-separated proxy addresses uvicorn trusts `X-Forwarded-*` headers from |
 | `CONSOLE_SWEEP_INTERVAL_S` | `3600` | Seconds between sweeps (the first runs at startup) |
-| `CONSOLE_APP_REPO` | the repo root | The pypsa-app checkout the console reads network pins and landing tiles from |
+| `CONSOLE_APP_REPO` | the repo root | The pypsa-app checkout the console reads network pins and persona network files from |
 | `CONSOLE_APP_BOOT_TIMEOUT` | `180` | Seconds a network upload retries while the app's task backend is still starting |
 
 Auth (`app_user`/`app_email`/`app_password`) is all-or-nothing: a partial set raises at load.
@@ -144,7 +142,8 @@ feedback route instead. The console hostname (for example `console.pypsalabs.org
 
 **Receiver token.** Set `CONSOLE_RECEIVER_TOKEN` to a long random value and give the app the
 same value twice: through the standard OTLP header and through `PYPSA_APP_INFRA_FEEDBACK_SINK_TOKEN`
-(see the app-side settings below). Without a token the receiver accepts any POST.
+(see the app-side settings below). Without a token the receiver accepts any POST. An empty or blank
+value makes the console refuse to start.
 
 **App account.** Set `CONSOLE_APP_USER`, `CONSOLE_APP_EMAIL` and `CONSOLE_APP_PASSWORD` to an
 admin service account. The console reads each session's app view through it (its name, and whether
@@ -168,7 +167,10 @@ level sends is in `docs/assistant.md`.
 - An assistant model configured (server mode: env-level model config; local mode: instance default).
 - The assistant's knowledge base reachable (fetched in place on first tool use).
 - `pixi` available in the snakedispatch/local-run container, so a batch with `until results` can run.
-- Auth on (server mode) or off (local mode) - the harness works against either, unchanged.
+- Auth on (server mode) or off (local mode) - the harness works against either.
+- For `study` personas, a server-mode app with the default model's workflow template published. A
+  project created in local mode has no workflow source, so a study there ends as `infra` before
+  its first turn.
 
 The harness never touches the target's filesystem or database: HTTP only, cookie login in
 server mode, no auth header in local mode. Sessions and projects it creates are kept until the
@@ -235,20 +237,19 @@ The packaged persona pool is listed by `GET /api/personas`: `kind`, `key`, `topi
 
 One YAML file per kind under `console/evals/personas/`, read in kind order:
 
-| Kind | Who | Setup | Tile | Turn cap |
-|---|---|---|---|---|
-| `concept` | wants an energy-system idea explained | a fresh project | `playground` | 6 |
-| `app` | a new user asking how the app works | a fresh project | none | 6 |
-| `network` | brought a PyPSA network (`network:`, a path under the app repo), wants it read | the file uploaded before the first turn | `import-network` | 10 |
-| `study` | wants a study built and run (the original interview candidates) | the workflow cloned | the topic | `CONSOLE_MAX_TURNS` |
+| Kind | Who | Setup | Turn cap |
+|---|---|---|---|
+| `concept` | wants an energy-system idea explained | a fresh project | 6 |
+| `app` | a new user asking how the app works | a fresh project | 6 |
+| `network` | brought a PyPSA network (`network:`, a path under the app repo), wants it read | the file uploaded before the first turn | 10 |
+| `study` | wants a study built and run (the original interview candidates) | a fresh project | `CONSOLE_MAX_TURNS` |
 
 Every persona has a `situation`, an `opener`, `hidden_details` it reveals only when asked and
 a `goal` the sim and the fidelity judge work from; `must_not` lists tools the assistant should not call, as
 `tool:<name>[:<args substring>]` entries the metrics check (`tool:study_scope` flags a
-concept chat that moved into the study); any other entry is read by nothing. `seeded: true`
-makes the opener quote the landing tile's sentence (what a user who clicked the tile sends; a
-study template draws it per variant), `max_turns` sets the cap. A study persona keeps its `topic`,
-`country` and optional `followup`; the others need a `slug`. The sim's instructions come from
+concept chat that moved into the study); any other entry is read by nothing. `max_turns`
+sets the cap. A study persona keeps its `topic`, `country` and optional `followup`; the others
+need a `slug`. The sim's instructions come from
 one template per kind (`console/evals/sim.py`); every kind ends its interview with the single
 word DONE, a study also says CONFIRMED to the plan.
 
@@ -329,7 +330,7 @@ One `console.evals.outcome.Outcome` per interview, stored as one `outcomes` row:
 
 | Field | Meaning |
 |---|---|
-| `name`, `batch`, `kind`, `key`, `topic`, `country`, `tile` | Identity - `key` is the persona's slug (a study's topic when it has none), `tile` the landing tile the session opened from |
+| `name`, `batch`, `kind`, `key`, `topic`, `country` | Identity - `key` is the persona's slug (a study's topic when it has none) |
 | `assistant_models` | The session's resolved model per node (`node_models`), e.g. `{"chat": "model-id"}`; results show and group by the sorted `node=model` label |
 | `session_id`, `project_id`, `report_ids` | The session and project this interview ran in, and the reports its messages linked |
 | `status` | See "Status vocabulary" below |

@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest"
 import {
+  chartLineIndexes,
   entityRefPattern,
   findContainer,
   parseEntityRef,
   parseLeafLine,
   trailingRefPattern,
 } from "."
-import { withCaption } from "./leaf"
 
 const KINDS = ["run", "network", "report"]
 
@@ -29,29 +29,23 @@ describe("leaf line", () => {
   })
 })
 
-describe("withCaption", () => {
-  const DIRECTIVE = `::chart{source="statistics" form="bar" networks='["a.record"]'}`
+describe("chartLineIndexes", () => {
+  const indexes = (markdown: string) => chartLineIndexes(markdown.split("\n"))
 
-  it("throws for text that is not a leaf directive", () => {
-    expect(() => withCaption("plain text", "Gist")).toThrow(/not a leaf directive/)
+  it("yields the chart lines, bare or with attrs", () => {
+    expect(indexes('::chart{a="1"}\ntext ::chart{}\n::charts\n::chart \t')).toEqual([0, 3])
   })
 
-  it("sets the caption and keeps the other attrs", () => {
-    const out = parseLeafLine(withCaption(DIRECTIVE, "What is built"))
-    expect(out?.name).toBe("chart")
-    expect(out?.attrs).toEqual({
-      ...parseLeafLine(DIRECTIVE)?.attrs,
-      caption: "What is built",
-    })
+  it("skips code blocks, an unclosed one to the end", () => {
+    expect(indexes("````\n```\n::chart\n````\n::chart\n~~~\n::chart")).toEqual([4])
   })
 
-  it("replaces an existing caption", () => {
-    const once = withCaption(DIRECTIVE, "One")
-    expect(parseLeafLine(withCaption(once, "Two"))?.attrs.caption).toBe("Two")
+  it("reads CRLF lines", () => {
+    expect(indexes("```\r\n::chart\r\n```\r\n::chart\r")).toEqual([3])
   })
 
-  it("returns the directive unchanged for a null caption", () => {
-    expect(withCaption(DIRECTIVE, null)).toBe(DIRECTIVE)
+  it("takes backticks with a backtick after them as inline code", () => {
+    expect(indexes("``` a `b`\n::chart")).toEqual([1])
   })
 })
 

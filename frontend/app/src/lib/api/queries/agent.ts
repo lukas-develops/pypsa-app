@@ -32,10 +32,12 @@ import type { paths } from "../schema"
 import { apply, isAfter, merge } from "../session-view"
 import { openStream } from "../stream"
 import { adminKeys } from "./admin"
+import { chartKeys, rereadPinned } from "./charts"
 import { boardKeys } from "./boards"
 import { networkKeys } from "./networks"
 import { projectFilterQ, projectKeys } from "./projects"
-import { reportKeys } from "./reports"
+import { markAgentEdit } from "@/lib/report-edits"
+import { documentKeys } from "./documents"
 import { runKeys } from "./runs"
 import { gated, showApiError, type ReadOptions } from "./shared"
 
@@ -45,7 +47,6 @@ export const agentKeys = {
   // Off the list prefix: the session's stream keeps the view current, so a list
   // invalidation never refetches it.
   session: (id: string | undefined) => ["agent-session", id],
-  topics: () => ["agent-topics"],
   // The open study's read, refreshed by the `study` touch rather than the stream's snapshot.
   study: (id: string | undefined) => ["agent-session-study", id],
 }
@@ -62,15 +63,14 @@ const resourceStales = {
   runs: () => [runKeys.lists(), adminKeys.runs()],
   session: (ctx) => [agentKeys.session(ctx.sessionId)],
   "project-contents": (ctx) => (ctx.projectId ? [projectKeys.contents(ctx.projectId)] : []),
-  workflow: (ctx) => (ctx.projectId ? [projectKeys.detail(ctx.projectId)] : []),
   workdir: (ctx) =>
     ctx.projectId
       ? [projectKeys.workdirRoot(ctx.projectId), [...boardKeys.all(ctx.projectId), "inputs"]]
       : [],
   networks: (ctx) => (ctx.projectId ? [networkKeys.list(ctx.projectId)] : []),
-  reports: () => [reportKeys.lists()],
+  documents: () => [documentKeys.lists(), documentKeys.details(), chartKeys.latest()],
   study: (ctx) => [agentKeys.study(ctx.sessionId)],
-  boards: (ctx) => (ctx.projectId ? [boardKeys.all(ctx.projectId)] : []),
+  boards: (ctx) => (ctx.projectId ? [boardKeys.all(ctx.projectId), chartKeys.latest()] : []),
 } satisfies Record<Resource, (ctx: ToolEffectContext) => QueryKeys>
 
 /** The union of each touched resource's keys, deduplicated by key identity. */
@@ -88,19 +88,27 @@ export function effectKeys(touched: readonly Resource[], ctx: ToolEffectContext)
   return out
 }
 
-/** The session's open study with its bundle review. Gated off outside a study node. */
-export function useSessionStudy(sessionId: string | undefined, enabled: boolean) {
+/** The name of the tool a result answers, from the call's part in the view. */
+function calledTool(
+  view: AgentSessionView | undefined,
+  result: { message_id: string; id: string },
+): string | undefined {
+  const parts = view?.messages?.find((m) => m.id === result.message_id)?.parts.parts
+  return parts?.flatMap((p) => (p.type === "tool-call" && p.id === result.id ? [p.name] : []))[0]
+}
+
+/** The session's open study with its newest stored bundle review. */
+export function useSessionStudy(sessionId: string) {
   return useQuery({
     queryKey: agentKeys.study(sessionId),
     queryFn: async ({ signal }) =>
       unwrap(
         await api.GET("/api/v1/agent/sessions/{session_id}/study", {
-          params: { path: { session_id: sessionId! } },
+          params: { path: { session_id: sessionId } },
           signal,
         }),
       ),
-    enabled: enabled && !!sessionId,
-    // A missing read leaves the card absent rather than failing the chat pane.
+    // A missing read leaves the mark off rather than failing the chat pane.
     throwOnError: false,
   })
 }
@@ -122,15 +130,6 @@ const agentSessionsQuery = (filterQ?: string) =>
 export function useAgentSessions(filterQ?: string, opts?: ReadOptions) {
   const query = agentSessionsQuery(filterQ)
   return useQuery({ ...query, ...gated(query, opts) })
-}
-
-/** The study topics offered on the new-chat hero. Empty when the model has no topic cards. */
-export function useAgentTopics() {
-  return useQuery({
-    queryKey: agentKeys.topics(),
-    queryFn: async ({ signal }) => unwrap(await api.GET("/api/v1/agent/topics", { signal })),
-    staleTime: 60_000,
-  })
 }
 
 /** How long stream frames coalesce before one cache write, so a streaming reply does not re-render per delta. */
@@ -179,6 +178,16 @@ export function sessionViewQuery(sessionId: string | undefined) {
     structuralSharing: (old: unknown, fresh: unknown) =>
       merge(old as AgentSessionView | undefined, fresh as AgentSessionView),
   }
+}
+
+/** Whether the server's thread shows a message now, read past the cache, which may be older than it. */
+export async function sessionShowsMessage(sessionId: string, messageId: string): Promise<boolean> {
+  const view = unwrapSchema<AgentSessionView>(
+    await api.GET("/api/v1/agent/sessions/{session_id}", {
+      params: { path: { session_id: sessionId } },
+    }),
+  )
+  return !!view.messages?.some((m) => m.id === messageId)
 }
 
 /**
@@ -243,7 +252,7 @@ export function useSessionView(
     // Not cleared on reopen: a reconnect may redeliver a tool result this client already handled.
     const firedToolIds = new Set<string>()
     const firedChartRefs = new Set<string>()
-    const firedReportRefs = new Set<string>()
+    const firedDocumentRefs = new Set<string>()
 
     const deliver = (frames: StampedFrame[]) => {
       if (frames.length === 0) return
@@ -266,6 +275,12 @@ export function useSessionView(
               projectId: projectIdRef.current,
             }))
               void qc.invalidateQueries({ queryKey: key })
+            // A report or board write can list a chart the chat has drawn, drawing one lists none.
+            if (
+              (frame.touched.includes("documents") || frame.touched.includes("boards")) &&
+              calledTool(qc.getQueryData(queryKey), frame) !== "create_chart"
+            )
+              rereadPinned(qc, (chart) => !chart.listed)
             break
           case "part": {
             const { part } = frame
@@ -278,12 +293,13 @@ export function useSessionView(
               if (fresh && part.live) onTurnChangedRef.current?.(frame.message_id)
               break
             }
-            if (part.type === "report-ref") {
-              if (firedReportRefs.has(key)) break
-              firedReportRefs.add(key)
-              void qc.invalidateQueries({
-                queryKey: reportKeys.detail(part.report_id),
-              })
+            if (part.type === "document-ref") {
+              // Keyed by log id too, since two edits of one document in a turn share message and index.
+              const refKey = `${id}:${key}`
+              if (firedDocumentRefs.has(refKey)) break
+              firedDocumentRefs.add(refKey)
+              if (part.kind === "report") markAgentEdit(part.document_id, part.version)
+              void qc.invalidateQueries({ queryKey: documentKeys.detail(part.document_id) })
               break
             }
             if (part.type !== "chart-ref" || part.project_id !== projectIdRef.current) break
@@ -401,14 +417,10 @@ export function useSessionView(
 export async function createAgentSession(
   qc: QueryClient,
   projectId: string,
-  topic?: string | null,
 ): Promise<AgentSessionView> {
   const session = unwrapSchema<AgentSessionView>(
     await api.POST("/api/v1/agent/sessions/", {
-      body: {
-        project_id: projectId,
-        ...(topic ? { topic } : {}),
-      } as AgentSessionCreate, // `name` is required only by the generator; the server defaults it
+      body: { project_id: projectId } as AgentSessionCreate, // `name` is required only by the generator; the server defaults it
     }),
   )
   const summary: AgentSessionSummary = {
@@ -525,11 +537,16 @@ export async function undoAgentTurn(sessionId: string, messageId: string) {
   )
 }
 
-/** Refetch what an undone turn changed: reports, runs, project contents and the workdir. */
+/** Refetch what an undone turn changed: documents, boards, runs, project contents and the workdir. */
 export function invalidateUndoneTurn(qc: QueryClient, ctx: ToolEffectContext) {
-  for (const queryKey of effectKeys(["reports", "runs", "workdir", "project-contents"], ctx))
+  for (const queryKey of effectKeys(
+    ["documents", "boards", "runs", "workdir", "project-contents"],
+    ctx,
+  ))
     void qc.invalidateQueries({ queryKey })
-  void qc.invalidateQueries({ queryKey: reportKeys.details() })
+  void qc.invalidateQueries({ queryKey: documentKeys.details() })
+  // An undo can also unlist a chart.
+  rereadPinned(qc, () => true)
 }
 
 export function useSendAgentMessage(sessionId: string) {

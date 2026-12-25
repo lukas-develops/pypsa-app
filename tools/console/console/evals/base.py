@@ -83,9 +83,10 @@ class BaseInterview:
         self._session_id: UUID | None = None
         self._project_id: UUID | None = project_id
         # Every `chart` and `chart-ref` part over the interview, in order, and
-        # every report its messages link, first-seen order.
+        # every report its messages link with its project, first-seen order. A
+        # fork gives the copies new ids, so an id only resolves in its own project.
         self._charts: list[dict[str, Any]] = []
-        self._report_ids: list[str] = []
+        self._reports: list[tuple[UUID, str]] = []
         self.dialog: Dialog = []
         self.turns: list[TurnRecord] = []
 
@@ -100,15 +101,15 @@ class BaseInterview:
     # setup
 
     async def _ensure_project(self, *, workflow: bool) -> UUID:
-        """Return the project the session lives in.
+        """Return the project the session lives in: the one given, else a fresh one.
 
-        That is the one given (its workflow cloned out of band), else a fresh
-        one, with the workflow cloned when the kind runs anything.
+        A fresh project fills its source when the assistant first needs it, so
+        with `workflow` one that has none to fill raises before any turn.
         """
         if self._project_id is None:
             self._project_id = await self.client.create_project(f"eval-{self.name}")
             if workflow:
-                await self.client.ensure_workflow(self._project_id)
+                await self.client.require_workflow(self._project_id)
         return self._project_id
 
     async def _open_session(self, project_id: UUID) -> UUID:
@@ -175,7 +176,8 @@ class BaseInterview:
             self.dialog.append(("consultant", event))
         self.dialog.append(("consultant", consultant_text(turn)))
         self._charts.extend(turn.charts)
-        self._report_ids.extend(turn.report_ids)
+        if self._project_id is not None:
+            self._reports.extend((self._project_id, rid) for rid in turn.report_ids)
         self.turns.append(
             TurnRecord(
                 index=len(self.turns),
@@ -213,11 +215,10 @@ class BaseInterview:
             key=self.persona.key,
             topic=self.persona.topic,
             country=self.persona.country,
-            seeded=self.persona.seeded,
             assistant_models=self._session_models,
             session_id=self._session_id,
             project_id=self._project_id,
-            report_ids=list(dict.fromkeys(self._report_ids)),
+            report_ids=list(dict.fromkeys(rid for _, rid in self._reports)),
             charts=len(self._charts),
             **fields,
         )
@@ -259,13 +260,15 @@ class BaseInterview:
 
     async def _collect_reports(self) -> str | None:
         sections: list[str] = []
-        for report_id in dict.fromkeys(self._report_ids):
+        for project_id, report_id in dict.fromkeys(self._reports):
             try:
-                report = await self.client.report(report_id)
+                report = await self.client.report(project_id, report_id)
             except AppError as exc:
                 self.log(f"could not fetch report {report_id}: {exc}")
                 continue
-            sections.append(f"## {report['name']}\n\n{report.get('markdown') or ''}")
+            sections.append(
+                f"## {report['name']}\n\n{report['body'].get('markdown') or ''}"
+            )
         if not sections:
             return None
         return "\n\n".join(sections).rstrip() + "\n"
@@ -275,7 +278,9 @@ class BaseInterview:
         charts: list[ChartEvidence] = []
         for part in self._charts:
             if part.get("type") == "chart":
-                definition, title = part["definition"], part["title"]
+                if (drawn := await self._read_chart(part)) is None:
+                    continue
+                definition, title = drawn["definition"], part["title"]
             else:
                 address = part["address"]
                 # The section is the board's scope kind, the surface names its scope.
@@ -300,6 +305,13 @@ class BaseInterview:
                 definition, title = found["definition"], found["title"]
             charts.append(ChartEvidence(kind=definition["source"], title=title))
         return charts
+
+    async def _read_chart(self, part: dict[str, Any]) -> dict[str, Any] | None:
+        try:
+            return await self.client.chart(UUID(part["project_id"]), part["address"])
+        except AppError as exc:
+            self.log(f"could not fetch the chart {part['address']}: {exc}")
+            return None
 
     async def _read_board(
         self, project_id: str, scope_kind: str, scope_id: str

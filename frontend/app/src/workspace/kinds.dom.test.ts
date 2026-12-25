@@ -1,9 +1,10 @@
 import { QueryClient } from "@tanstack/react-query"
+import { reportDoc } from "@/test/fixtures/documents"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { NetworkEntry, RunListResponse, RunResponse } from "@/lib/api/types"
 import { useDialogStore } from "@/lib/stores/dialogs"
 import { EMPTY_CONTENTS, stubFetch } from "@/test/query-harness"
-import { pushFields, resolveLocation, resolveTab, tabHref, tabKey } from "./codec"
+import { resolveLocation, resolveTab, tabHref, tabKey } from "./codec"
 import { parseStoredProject } from "./layout/persistence"
 import { refKey } from "./layout/model"
 import { refOf } from "./layout/store"
@@ -328,27 +329,6 @@ describe("registry", () => {
     expect(KINDS.run.defaultSection(undefined)).toBeUndefined()
   })
 
-  it("pushes history on the map fields only", () => {
-    expect(pushFields(kindOf(SAMPLES.network.desc))).toEqual([
-      "carrier",
-      "size",
-      "buscolor",
-      "width",
-      "branchcolor",
-      "buscmap",
-      "branchcmap",
-      "flow",
-      "pie",
-      "split",
-      "scale",
-      "hidden",
-      "hiddencarriers",
-      "geometry",
-    ])
-    expect(pushFields(kindOf(SAMPLES.run.desc))).toEqual([])
-    expect(pushFields(kindOf(SAMPLES.report.desc))).toEqual([])
-  })
-
   it("serializes a network href with several fields in a fixed order", () => {
     const href = tabHref(
       { kind: "network", path: "results/base.nc", projectId: "p1" },
@@ -474,6 +454,7 @@ describe("explorer contract", () => {
       del.onSelect()
       expect(shown()).toEqual({
         kind: "delete-report",
+        projectId: "p1",
         id: "rep1",
         label: "Plan",
       })
@@ -481,7 +462,11 @@ describe("explorer contract", () => {
 
     it("opens the report it creates", async () => {
       const http = stubFetch()
-      http.route("/api/v1/reports/", { id: "new1", name: "New report", project_id: "p1" }, 201)
+      http.route(
+        "/api/v1/projects/p1/documents",
+        reportDoc({ id: "new1", name: "New report", project_id: "p1" }),
+        201,
+      )
       http.route("/api/v1/projects/p1/contents", EMPTY_CONTENTS)
       const open = vi.fn()
       const [create] = explorer.categoryActions(ctx(true, open))
@@ -495,7 +480,8 @@ describe("explorer contract", () => {
         }),
       )
       expect(http.requests.find((r) => r.method === "POST")?.body).toMatchObject({
-        project_id: "p1",
+        kind: "report",
+        name: "New report",
       })
     })
   })

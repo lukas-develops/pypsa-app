@@ -11,15 +11,16 @@ from sqlalchemy.orm import Session
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
     AgentSession,
+    Document,
     Project,
-    Report,
     Run,
 )
 from pypsa_app.backend.services.projects.project import apply_generated_project_name
 from pypsa_app.backend.workdir.paths import (
     project_dir,
 )
-from tests.backend.api.routes.projects.helpers import add_report, add_run, add_session
+from tests.backend.api.routes.projects.helpers import add_run, add_session
+from tests.support.documents import add_report
 from tests.support.networks import add_network
 from tests.support.users import (
     add_project,
@@ -57,12 +58,10 @@ def test_create_read_update_delete_a_project(app: FastAPI, db: Session) -> None:
     assert client.get(f"/projects/{project_id}").status_code == 404
 
 
-def test_create_leaves_an_app_dir_with_no_workflow_clone(
-    app: FastAPI, db: Session
-) -> None:
+def test_create_leaves_an_app_dir_with_no_workflow(app: FastAPI, db: Session) -> None:
     """A provisioned project's `.pypsa-app/` container exists the moment the row
-    does, with no clone needed, so the assistant's artifacts work before any
-    workflow is cloned.
+    does, with no workflow needed, so the assistant's artifacts work before any
+    workflow is filled.
     """
     client = TestClient(app)
 
@@ -214,11 +213,11 @@ def test_delete_takes_the_whole_project_with_it_and_nothing_else(
     assert res.status_code == 200
     with new_session() as fresh:
         assert fresh.get(Run, run_id) is None
-        assert fresh.get(Report, report_id) is None
+        assert fresh.get(Document, report_id) is None
         assert fresh.get(AgentSession, session_id) is None
         assert fresh.get(Project, project_id) is None
         assert fresh.get(Run, loose_run.id) is not None
-        assert fresh.get(Report, loose_report.id) is not None
+        assert fresh.get(Document, loose_report.id) is not None
         assert fresh.get(AgentSession, loose_session.id) is not None
         assert fresh.get(Project, other.id) is not None
     assert not network_record.exists()

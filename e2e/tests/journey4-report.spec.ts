@@ -9,8 +9,8 @@
  * through the browser is the rendered document itself: the paragraph as a
  * block, an edit landing in a save, the inline chart directive drawing
  * live, and the pill's actions appearing once the chart is selected. The directive
- * carries the whole chart definition (`source`, `networks`, `query`), so no chart is
- * stored: it is written literally into the report's markdown.
+ * carries the whole chart definition (`source`, `networks`, `query`), which saving
+ * the report turns into a chart the line cites.
  *
  * Authenticated by the `setup` project's storageState, which the `chromium`
  * project applies to both the browser and the `request` fixture, so the
@@ -19,7 +19,7 @@
 import { randomUUID } from "node:crypto"
 import { expect, test } from "@playwright/test"
 
-import { importFixtureNetwork } from "../helpers/api"
+import { createDocument, documentPath, importFixtureNetwork } from "../helpers/api"
 
 test("a report's paragraph and chart render, an edit saves, and the chart pill appears on selection", async ({
   page,
@@ -46,11 +46,7 @@ test("a report's paragraph and chart render, an edit saves, and the chart pill a
     `::chart{source="statistics" form="bar" networks='${JSON.stringify([network.path])}' ` +
     `query='${JSON.stringify({ metric: "installed_capacity" })}'}`
   const markdown = `${paragraphText}\n\n${directive}`
-  const report = await request.post("/api/v1/reports/", {
-    data: { name: reportName, project_id: projectId, markdown },
-  })
-  expect(report.status(), await report.text()).toBe(201)
-  const { id: reportId } = (await report.json()) as { id: string }
+  const reportId = await createDocument(request, projectId, "report", reportName, { markdown })
 
   await page.goto(`/projects/${projectId}/reports/${reportId}`)
   // Once it settles, the stage rewrites the single-entity link to the layout form.
@@ -65,7 +61,7 @@ test("a report's paragraph and chart render, an edit saves, and the chart pill a
   const saved = page.waitForResponse(
     (res) =>
       res.request().method() === "PUT" &&
-      res.url().includes(`/api/v1/reports/${reportId}`) &&
+      res.url().includes(documentPath(projectId, reportId)) &&
       res.ok(),
   )
   await paragraph.click()
@@ -75,7 +71,6 @@ test("a report's paragraph and chart render, an edit saves, and the chart pill a
   await expect(page.getByText("Saved")).toBeVisible()
   await expect(page.locator(".report-doc .ProseMirror p", { hasText: "Edited." })).toBeVisible()
 
-  // The inline directive draws the chart live from the network's record.
   const chartNode = page.locator('[data-type="chartDirective"]')
   await expect(chartNode.locator("canvas")).toBeVisible()
 

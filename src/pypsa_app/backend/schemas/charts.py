@@ -68,9 +68,9 @@ __all__ = [
     "GeoPie",
     "GeometryChart",
     "GeometryData",
+    "GraphChartNode",
     "GraphData",
     "GraphEdge",
-    "GraphNode",
     "GridChart",
     "GridData",
     "PieSlice",
@@ -878,7 +878,7 @@ class TreeData(BaseModel):
     root: TreeNode
 
 
-class GraphNode(BaseModel):
+class GraphChartNode(BaseModel):
     """A graph node at a layout position.
 
     `name` is the unique display name, `id` the raw carrier it is coloured by.
@@ -918,7 +918,7 @@ class GraphData(BaseModel):
     """
 
     kind: Literal["graph"] = "graph"
-    nodes: list[GraphNode]
+    nodes: list[GraphChartNode]
     edges: list[GraphEdge]
     sectors: list[GraphSector] = Field(default_factory=list)
 
@@ -1036,7 +1036,7 @@ class ChartLint(BaseModel):
 class ChartRenderResponse(BaseModel):
     """A rendered chart: the canonical definition, the payload flattened in.
 
-    It also carries the networks' names, the title, the directive and the lint.
+    It also carries the networks' names, the title and the lint.
     """
 
     definition: ChartDefinition
@@ -1050,5 +1050,4 @@ class ChartRenderResponse(BaseModel):
     networks: list[ChartNetwork]
     title: str
     credit: str | None = None
-    directive: str
     lint: ChartLint

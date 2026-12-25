@@ -19,16 +19,17 @@ from pypsa_app.backend.models import (
     MessageStatus,
     Project,
 )
+from pypsa_app.backend.schemas.address import Address
 from pypsa_app.backend.schemas.agent import (
     AgentMessageParts,
     ChangeCardPart,
     ChangedFileEntry,
     ChartPart,
     CompactionPart,
+    DocumentRefPart,
     LayoutPart,
     MessageFailure,
     MessagePart,
-    ReportRefPart,
     TextPart,
     ToolCallPart,
 )
@@ -41,7 +42,6 @@ from pypsa_app.backend.schemas.session_events import (
     WireFrame,
 )
 from pypsa_app.backend.services.assistant.announce import announce_messages
-from pypsa_app.backend.services.assistant.graph import in_study, step_in_study
 from pypsa_app.backend.services.assistant.monitors import monitors_frame
 from pypsa_app.backend.services.assistant.session_log import SessionLog, publish
 from pypsa_app.backend.services.assistant.session_view import (
@@ -165,7 +165,8 @@ type _LiveFrame = TextDeltaFrame | PartFrame | ToolResultFrame
 def place(parts: Sequence[MessagePart], part: MessagePart) -> int:
     """Return the index ``part`` takes, its identity twin's or else the end.
 
-    A turn's layout part carries the whole plan so far, so a message keeps one.
+    A turn's layout part carries the whole plan so far, so a message keeps one. It
+    keeps one chart part per document too, at its latest version.
     """
     for i, existing in enumerate(parts):
         if (
@@ -173,17 +174,17 @@ def place(parts: Sequence[MessagePart], part: MessagePart) -> int:
             or (
                 isinstance(part, ChartPart)
                 and isinstance(existing, ChartPart)
-                and existing.definition.model_dump(mode="json")
-                == part.definition.model_dump(mode="json")
+                and Address.parse(existing.address).surface
+                == Address.parse(part.address).surface
             )
             or (
                 isinstance(part, ChangeCardPart)
                 and isinstance(existing, ChangeCardPart)
             )
             or (
-                isinstance(part, ReportRefPart)
-                and isinstance(existing, ReportRefPart)
-                and existing.report_id == part.report_id
+                isinstance(part, DocumentRefPart)
+                and isinstance(existing, DocumentRefPart)
+                and existing.document_id == part.document_id
             )
         ):
             return i
@@ -688,9 +689,6 @@ class TurnSink:
                     db.commit()
                     return None
                 if status is MessageStatus.COMPLETE:
-                    landed.session = landed.session or in_study(
-                        db, row.session_id
-                    ) != step_in_study(db, row.session_id, row.step_id)
                     landed.queued = queue_handover(
                         db, row.session, row, line=self._handover_line
                     )
@@ -701,7 +699,7 @@ class TurnSink:
             session = row.session
             if landed.session:
                 db.refresh(session)
-                frames.append(session_frame(db, session))
+                frames.append(session_frame(session))
             if landed.project_name is not None:
                 frames.append(
                     ProjectFrame(

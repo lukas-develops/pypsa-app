@@ -1,4 +1,4 @@
-/** The hook behind every new-chat surface: project and session creation, retry and topic. */
+/** The hook behind every new-chat surface: project and session creation and retry. */
 import { act, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it } from "vitest"
 import {
@@ -58,11 +58,23 @@ const projectCreates = () =>
   http.requests.filter((r) => r.method === "POST" && r.path === "/api/v1/projects/")
 
 describe("useStartChat", () => {
+  it("creates the session in the given project", async () => {
+    const probe = mount("p1")
+    let landed: string | undefined
+    await act(async () => {
+      landed = await probe.current.start({ content: "hi" })
+    })
+    expect(landed).toBe("p1")
+    expect(creates().map((r) => r.body)).toEqual([{ project_id: "p1" }])
+    expect(useActiveSessions.getState().activeSessions.p1).toBe("s9")
+    expect(probe.current.sending).toBe(false)
+  })
+
   it("brings the assistant forward on mobile once the chat starts", async () => {
     const probe = mount("p1")
     expect(useLayoutStore.getState().frame.mobileView).toBe("editor")
     await act(async () => {
-      await probe.current.start({ content: "" }, "alpha")
+      await probe.current.start({ content: "hi" })
     })
     expect(useLayoutStore.getState().frame.mobileView).toBe("chat")
   })
@@ -71,7 +83,7 @@ describe("useStartChat", () => {
     const probe = mount()
     let landed: string | undefined
     await act(async () => {
-      landed = await probe.current.start({ content: "hi" }, null)
+      landed = await probe.current.start({ content: "hi" })
     })
     expect(landed).toBe("p9")
     expect(projectCreates().map((r) => r.body)).toEqual([{}])
@@ -86,7 +98,7 @@ describe("useStartChat", () => {
       gcTime: Infinity,
     })
     await act(async () => {
-      await probe.current.start({ content: "hi" }, null)
+      await probe.current.start({ content: "hi" })
     })
     expect(probe.client.getQueryData(["project", "p9", "contents"])).toEqual({
       reports: [],
@@ -105,7 +117,7 @@ describe("useStartChat", () => {
     probe.client.setQueryDefaults(["agent-sessions"], { gcTime: Infinity })
     probe.client.setQueryDefaults(["agent-session"], { gcTime: Infinity })
     await act(async () => {
-      await probe.current.start({ content: "hi" }, null)
+      await probe.current.start({ content: "hi" })
     })
     const list = probe.client.getQueryData<{ id: string }[]>(
       agentKeys.sessionList(projectFilterQ("p9")),
@@ -130,7 +142,7 @@ describe("useStartChat", () => {
     const probe = mount()
     probe.client.setQueryDefaults(["agent-session"], { gcTime: Infinity })
     await act(async () => {
-      await probe.current.start({ content: "hi" }, null)
+      await probe.current.start({ content: "hi" })
     })
     const cached = probe.client.getQueryData<AgentSessionView>(agentKeys.session("s9"))
     expect(cached?.id).toBe("s9")
@@ -141,7 +153,7 @@ describe("useStartChat", () => {
     const probe = mount("p1")
     probe.client.setQueryDefaults(["project", "p1"], { gcTime: Infinity })
     await act(async () => {
-      await probe.current.start({ content: "hi" }, null)
+      await probe.current.start({ content: "hi" })
     })
     expect(probe.client.getQueryData(["project", "p1", "contents"])).toBeUndefined()
   })
@@ -151,7 +163,7 @@ describe("useStartChat", () => {
     const probe = mount()
     let first: string | undefined = "unset"
     await act(async () => {
-      first = await probe.current.start({ content: "hi" }, null)
+      first = await probe.current.start({ content: "hi" })
     })
     expect(first).toBeUndefined()
     await waitFor(() => expect(probe.current.sending).toBe(false))
@@ -159,7 +171,7 @@ describe("useStartChat", () => {
     http.route(SESSIONS_PATH, view, 200)
     let second: string | undefined
     await act(async () => {
-      second = await probe.current.start({ content: "hi" }, null)
+      second = await probe.current.start({ content: "hi" })
     })
     expect(second).toBe("p9")
     expect(projectCreates()).toHaveLength(1)
@@ -177,7 +189,7 @@ describe("useStartChat", () => {
     )
     const probe = mount("p1")
     await act(async () => {
-      await probe.current.start({ content: "Hi" }, null)
+      await probe.current.start({ content: "Hi" })
     })
     expect(JSON.parse(watchedAtPost ?? "null")).toEqual({ s9: {} })
   })

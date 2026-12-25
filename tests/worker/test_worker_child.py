@@ -321,13 +321,13 @@ def test_a_publish_of_a_project_that_is_gone_exits_settled(db: Session) -> None:
     assert child.main(["publish", str(uuid.uuid4())]) == queue.Outcome.SETTLED
 
 
-def test_a_crashing_clone_entry_exits_one(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_crashing_entry_exits_one(monkeypatch: pytest.MonkeyPatch) -> None:
     def boom(_ref_id: uuid.UUID) -> int:
         raise RuntimeError
 
     monkeypatch.setattr(child, "child_entry", lambda _kind: boom)
 
-    assert child.main(["clone", str(uuid.uuid4())]) == 1
+    assert child.main(["reconcile", str(uuid.uuid4())]) == 1
 
 
 def _bundle_run(db: Session, status: RunStatus = RunStatus.FAILED) -> Run:

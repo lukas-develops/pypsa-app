@@ -64,7 +64,6 @@ const view = (
 ): AgentSessionView => ({
   ...s,
   seq: "0",
-  study: false,
   monitors: [],
   messages: [],
   cost: { amount: 0, currency: "EUR", unpriced: [] },
@@ -129,6 +128,7 @@ const routes = ({ agent = "ready", sessions = [] }: SetupOptions = {}) => {
     figures: [],
     hidden: [],
     skipped: [],
+    missing: [],
   })
   http.route(`${nets}/components/Carrier`, {
     columns: [],

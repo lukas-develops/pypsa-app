@@ -48,7 +48,6 @@ const part = (...adds: Add[]): LayoutPart => ({
   type: "layout",
   layout: paneOf(adds),
   adds,
-  lines: ["Changed the stage"],
 })
 
 const row = (
@@ -74,7 +73,6 @@ const view = (...messages: AgentMessageResponse[]): AgentSessionView => ({
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z",
   seq: "0",
-  study: false,
   cost: { amount: 0, currency: "EUR", unpriced: [] },
   monitors: [],
   messages,

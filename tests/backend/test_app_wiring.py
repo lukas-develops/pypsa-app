@@ -78,6 +78,16 @@ def test_main_has_no_module_level_app() -> None:
     assert f"{API_V1_PREFIX}/networks/" not in paths(app)
 
 
+@pytest.mark.parametrize("path", ["reports", "maps"])
+def test_the_per_kind_document_routes_are_gone(path: str) -> None:
+    """Reports and maps are served by the document routes only."""
+    response = TestClient(build(), base_url=LOCAL_BASE_URL).get(
+        f"{API_V1_PREFIX}/{path}"
+    )
+
+    assert response.status_code == 404
+
+
 def test_api_responses_are_not_cacheable(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -98,6 +108,16 @@ def test_api_responses_are_not_cacheable(
 REGISTER_PATH = f"{API_V1_PREFIX}/projects/register"
 BROWSE_PATH = f"{API_V1_PREFIX}/projects/browse"
 OPEN_FILE_PATH = f"{API_V1_PREFIX}/projects/open-file"
+
+
+def test_the_workflow_path_is_read_only() -> None:
+    """A project's workflow is filled from its template, so no route requests it."""
+    path = f"{API_V1_PREFIX}/projects/{{project_id}}/workflow"
+    item = build().openapi()["paths"][path]
+
+    assert set(item) == {"get"}
+
+
 STORE_PATH = f"{API_V1_PREFIX}/store/pointers/{{name}}"
 NETWORKS = f"{API_V1_PREFIX}/projects/{{project_id}}/networks"
 # What every deployment serves.
@@ -241,7 +261,6 @@ def test_local_lifespan_runs_the_worker_loop_and_stops_it(engine_db) -> None:
         assert app.state.worker.capped == settings_module.settings.worker_kind_set
         assert app.state.worker.kinds == {
             "run",
-            "clone",
             "settle",
             "reconcile",
             "turn",
@@ -380,13 +399,13 @@ def test_a_crashed_worker_loop_is_logged_and_unhealthy(
     assert "loop broke" in str(record.exc_info[1])
 
 
-def test_the_agent_api_carries_only_the_session_and_topic_routes() -> None:
+def test_the_agent_api_carries_only_the_session_routes() -> None:
     spec = json.loads((Path(__file__).parents[2] / "openapi.json").read_text())
 
     agent_paths = [p for p in spec["paths"] if p.startswith(f"{API_V1_PREFIX}/agent/")]
 
     assert agent_paths
-    allowed = (f"{API_V1_PREFIX}/agent/sessions", f"{API_V1_PREFIX}/agent/topics")
+    allowed = f"{API_V1_PREFIX}/agent/sessions"
     assert all(p.startswith(allowed) for p in agent_paths)
 
 

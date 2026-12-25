@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from pypsa_app.backend.api.routes.boards import router as boards_router
 from pypsa_app.backend.models import Project, ProjectRole, Run, RunStatus
+from pypsa_app.backend.services.documents import service as documents
 from tests.support.agent_monitors import add_run
 from tests.support.networks import add_example_project, stamp_run_record
 from tests.support.users import (
@@ -19,6 +20,7 @@ from tests.support.users import (
     add_user,
     admin_user,
     authenticate_as,
+    editor_access,
 )
 
 if TYPE_CHECKING:
@@ -119,6 +121,65 @@ def compare_scope(app: FastAPI, db: Session) -> Board:
 
 UNKNOWN_RUN = "3f7347ec-aad6-46d8-a3e4-0eb7d9069a9d"
 SCOPES = {"results": results_board, "compare": compare_scope}
+
+
+def add_body(db: Session, board: Board, *keys: str) -> dict[str, object]:
+    """Return an add body holding `keys` of a chart by definition and by address."""
+    figures = board.client.get(board.base, params=board.params).json()["figures"]
+    definition = figures[0]["definition"]
+    chart = documents.create(
+        db,
+        editor_access(board.project),
+        "chart",
+        "Chat chart",
+        {"definition": definition},
+        listed=False,
+    )
+    values = {
+        "definition": definition,
+        "title": "Typed",
+        "caption": "why",
+        "address": chart.address,
+    }
+    return {key: values[key] for key in keys}
+
+
+def test_the_add_action_places_a_chart_by_its_address(
+    app: FastAPI, db: Session
+) -> None:
+    board = results_board(app, db)
+    body = add_body(db, board, "address")
+
+    res = board.client.post(f"{board.base}/entries", params=board.params, json=body)
+
+    assert res.status_code == 200, res.text
+    placed = res.json()["figures"][-1]
+    assert placed["document"]["address"] == body["address"]
+    assert placed["origin"] == "added"
+
+
+@pytest.mark.parametrize(
+    "keys",
+    [
+        (),
+        ("title",),
+        ("definition",),
+        ("definition", "title", "address"),
+        ("address", "title"),
+        ("address", "caption"),
+    ],
+)
+def test_the_add_action_takes_a_titled_definition_or_an_address(
+    app: FastAPI, db: Session, keys: tuple[str, ...]
+) -> None:
+    board = results_board(app, db)
+    body = add_body(db, board, *keys)
+    before = board.client.get(board.base, params=board.params).json()
+
+    res = board.client.post(f"{board.base}/entries", params=board.params, json=body)
+
+    assert res.status_code == 422, res.text
+    assert board.client.get(board.base, params=board.params).json() == before
 
 
 @pytest.mark.parametrize("kind", ["results", "compare"])

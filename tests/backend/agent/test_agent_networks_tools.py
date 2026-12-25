@@ -7,6 +7,7 @@ import pytest
 from pypsa_app.backend.agent import networks_tools
 from pypsa_app.backend.agent.deps import TurnDeps
 from pypsa_app.backend.agent.tree import TREE
+from pypsa_app.backend.schemas.documents import DocumentListItem
 from pypsa_app.backend.schemas.network import NetworkEntry, ProjectNetworkListResponse
 from tests.support.agent import run_context
 from tests.support.agent_services import stub_service
@@ -119,6 +120,7 @@ def _board(*, hidden: bool = False):
             "title": "Asked",
             "gist": None,
             "origin": "asked",
+            "document": None,
         }
     ]
     if not hidden:
@@ -131,6 +133,7 @@ def _board(*, hidden: bool = False):
                 "title": "B",
                 "gist": None,
                 "origin": "catalogue",
+                "document": None,
             },
         )
     return Board.model_validate(
@@ -142,6 +145,7 @@ def _board(*, hidden: bool = False):
             "figures": figures,
             "hidden": [] if not hidden else [{"slug": "b", "title": "B"}],
             "skipped": [],
+            "missing": [],
         }
     )
 
@@ -215,6 +219,7 @@ async def test_describe_network_gives_entry_ids_and_appended_figures(
 
     by_slug = {e["slug"]: e for e in result["entries"]}
     assert by_slug["b"]["entry_id"] == "b"
+    assert by_slug["b"]["address"] == "network:results/base.record#results/b"
     assert "entry_id" not in by_slug["a"]
     assert by_slug["a"]["skipped"] == "UNSOLVED"
     assert by_slug["b"].get("skipped") is None
@@ -223,7 +228,29 @@ async def test_describe_network_gives_entry_ids_and_appended_figures(
     assert returned["query"]["metric"] == "optimal_capacity"
     assert returned["networks"] == ["results/base.record"]
     assert result["profile"]["electricity"] is None
-    assert result["board"] == [{"entry_id": "u-1", "title": "Asked", "origin": "asked"}]
+    assert "address" not in by_slug["a"]
+    assert result["board"] == [
+        {
+            "entry_id": "u-1",
+            "title": "Asked",
+            "origin": "asked",
+            "address": "network:results/base.record#results/u-1",
+        }
+    ]
+
+
+async def test_describe_network_gives_a_figure_with_a_chart_its_chart_address(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    board = _board()
+    address = "chart:7b0f3f2e-52a4-4a0b-9a2f-2f9d1c0e4a11"
+    chart = DocumentListItem.model_construct(address=address)
+    board.figures[0] = board.figures[0].model_copy(update={"document": chart})
+
+    result = await _described(deps, monkeypatch, board)
+
+    by_slug = {e["slug"]: e for e in result["entries"]}
+    assert by_slug["b"]["address"] == address
 
 
 async def test_describe_network_shows_an_adjusted_slot_its_adjusted_definition(
@@ -255,3 +282,4 @@ async def test_describe_network_marks_hidden_entries(
     by_slug = {e["slug"]: e for e in result["entries"]}
     assert by_slug["b"]["entry_id"] == "b"
     assert by_slug["b"]["hidden"] is True
+    assert "address" not in by_slug["b"]

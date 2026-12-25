@@ -23,8 +23,7 @@ node = Interactive(
     tools=(
         "exec",
         "runs",
-        "clone",
-        "reports",
+        "documents",
         "charts",
         "networks",
         "stage",

@@ -1,6 +1,7 @@
 """Exec tools run and edit inside the session's project directory."""
 
 import asyncio
+import re
 import shutil
 from collections.abc import Iterator
 from dataclasses import replace
@@ -23,8 +24,6 @@ from pypsa_app.backend.models import (
     RunStatus,
 )
 from pypsa_app.backend.schemas.turn import (
-    ArmedMonitor,
-    MonitorContext,
     ProjectDirInfo,
 )
 from pypsa_app.backend.services.assistant import files as agent_files
@@ -33,7 +32,7 @@ from pypsa_app.backend.services.metering.llm import UsageContext, usage_context
 from pypsa_app.backend.services.projects import publish as hub
 from pypsa_app.backend.services.runs.compute.local import build_local_exec
 from pypsa_app.backend.workdir import tree
-from pypsa_app.backend.workdir.paths import project_dir
+from pypsa_app.backend.workdir.paths import no_source_detail, project_dir
 from runner._errors import EnvInstallError, RuntimeUnavailableError, TransportError
 from runner.calls._call import ExecResult
 from tests.support.agent import (
@@ -43,7 +42,6 @@ from tests.support.agent import (
     run_context,
 )
 from tests.support.agent_services import (
-    STARTED,
     stub_live_run,
     stub_service,
     stub_workflow,
@@ -112,30 +110,37 @@ def rec(deps: TurnDeps) -> RecordingExecutor:
     return recorder
 
 
-def _clone_monitor(monitor_id: str, task: str, name: str) -> MonitorContext:
-    return MonitorContext(
-        armed=[
-            ArmedMonitor(
-                id=monitor_id,
-                kind="clone",
-                subject_id=task,
-                name=name,
-                started_at=STARTED,
-            )
-        ]
-    )
-
-
+@pytest.mark.parametrize(
+    ("status", "error", "message"),
+    [
+        pytest.param(
+            "absent",
+            "No source here.",
+            "No source here.",
+            id="before-the-workflow-exists",
+        ),
+        pytest.param(
+            "failed",
+            "bucket unreachable",
+            "workflow source fill failed: bucket unreachable",
+            id="fill-failed",
+        ),
+    ],
+)
 async def test_exec_tools_refuse_until_the_workflow_is_ready(
-    engine_db, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    engine_db,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    status: str,
+    error: str,
+    message: str,
 ) -> None:
-    stub_workflow(monkeypatch, status="cloning")
+    stub_workflow(monkeypatch, status=status, error=error)
     deps = _missing_project_deps(engine_db, tmp_path)
-    deps.monitors = _clone_monitor("mon-1", "task-1", "workflow clone")
 
-    with pytest.raises(ModelRetry, match="monitor mon-1 on the workflow clone is arm"):
+    with pytest.raises(ModelRetry, match=re.escape(message)):
         await exec_tools.run_shell(run_context(deps), "ls")
-    assert deps.halt == "the workflow clone"
+    assert deps.halt is None
 
 
 async def test_run_python_executes_in_the_project(deps: TurnDeps) -> None:
@@ -402,12 +407,12 @@ async def test_write_tools_return_the_workflow_not_ready_guidance(
     deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async def not_ready(_deps: TurnDeps) -> dict[str, str]:
-        return {"error": "clone in progress, wait"}
+        return {"error": "workflow not ready, wait"}
 
     monkeypatch.setattr(calls, "workflow_not_ready", not_ready)
     monkeypatch.setattr(tree, "has_workflow", lambda _project: False)
 
-    with pytest.raises(ModelRetry, match="clone in progress, wait"):
+    with pytest.raises(ModelRetry, match="workflow not ready, wait"):
         await exec_tools.write_file(run_context(deps), "a.txt", "x")
 
 
@@ -498,6 +503,19 @@ async def test_run_shell_under_local_executor_while_live_reports_the_refusal(
     assert "A run is live on this project" in result["error"]
 
 
+async def test_dry_run_without_a_source_gives_the_model_the_no_source_detail(
+    engine_db, deps: TurnDeps, project_row: Project, rec: RecordingExecutor
+) -> None:
+    project_row.workflow_sha = None
+    engine_db.commit()
+
+    result = await exec_tools.dry_run(run_context(deps))
+
+    assert result == {"error": no_source_detail(project_row)}
+    assert rec.calls == []
+    assert deps.halt is None
+
+
 async def test_dry_run_while_live_passes_a_read_only_workdir(
     deps: TurnDeps, rec: RecordingExecutor, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -551,16 +569,16 @@ async def test_a_call_the_exec_host_cannot_run_is_an_error_result(
 
 
 async def test_dry_run_reports_an_env_install_failure_and_runs_nothing(
-    bare: TurnDeps,
+    deps: TurnDeps, rec: RecordingExecutor
 ) -> None:
-    bare.exec = replace(
-        bare.exec, envs=FakeEnvs(EnvInstallError("pixi install failed: no space"))
+    deps.exec = replace(
+        deps.exec, envs=FakeEnvs(EnvInstallError("pixi install failed: no space"))
     )
 
-    result = await exec_tools.dry_run(run_context(bare), configfile="config.yaml")
+    result = await exec_tools.dry_run(run_context(deps), configfile="config.yaml")
 
     assert result == {"error": "pixi install failed: no space"}
-    assert bare.exec.executor.calls == []
+    assert rec.calls == []
 
 
 @pytest.mark.parametrize(

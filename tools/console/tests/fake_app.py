@@ -39,7 +39,10 @@ _ADMIN_SESSIONS = re.compile(r"^/api/v1/admin/sessions$")
 _ADMIN_SESSION = re.compile(r"^/api/v1/admin/sessions/(?P<sid>[0-9a-fA-F-]{36})$")
 _PROJECT = re.compile(r"^/api/v1/projects/(?P<pid>[0-9a-fA-F-]{36})$")
 _SESSION = re.compile(r"^/api/v1/agent/sessions/(?P<sid>[0-9a-fA-F-]{36})$")
-_REPORT = re.compile(r"^/api/v1/reports/(?P<rid>[0-9a-fA-F-]{36})$")
+_REPORT = re.compile(
+    r"^/api/v1/projects/(?P<pid>[0-9a-fA-F-]{36})/documents/(?P<rid>[0-9a-fA-F-]{36})$"
+)
+_CHART = re.compile(r"^/api/v1/projects/(?P<pid>[0-9a-fA-F-]{36})/charts/by-address$")
 _NETWORKS_UPLOAD = re.compile(
     r"^/api/v1/projects/(?P<pid>[0-9a-fA-F-]{36})/networks/upload$"
 )
@@ -65,7 +68,7 @@ class FakeTurn:
     run_ids: list[UUID] = field(default_factory=list)
     # The `chart` and `chart-ref` parts the turn placed, built with
     # `chart_part` and `chart_ref_part`, and the reports it wrote to
-    # (`report-ref` parts).
+    # (`document-ref` parts).
     charts: list[dict[str, Any]] = field(default_factory=list)
     report_ids: list[str] = field(default_factory=list)
     # Polls of the session view the reply stays `queued` (empty) for before it
@@ -84,21 +87,16 @@ class FakeTurn:
 
 
 def chart_part(
-    *, title: str = "chart", source: str = "dispatch", project_id: UUID | None = None
+    *,
+    title: str = "chart",
+    project_id: UUID | None = None,
 ) -> dict[str, Any]:
-    """A `ChartPart` as main stores it: the inline `ChartDefinition`, a dispatch
-    chart by default."""
+    """A `ChartPart`, drawn once `FakeApp.set_chart` names its pinned address."""
     return {
         "type": "chart",
         "project_id": str(project_id or UUID(int=0)),
-        "definition": {
-            "source": source,
-            "form": "storage",
-            "networks": ["network.nc"],
-            "query": {},
-        },
+        "address": f"chart:{uuid4()}@1",
         "title": title,
-        "directive": f'::chart{{source="{source}"}}',
     }
 
 
@@ -166,7 +164,12 @@ def _turn_parts(turn: FakeTurn, text: str) -> list[dict[str, Any]]:
     )
     parts.extend(turn.charts)
     parts.extend(
-        {"type": "report-ref", "report_id": report_id, "name": "Project report"}
+        {
+            "type": "document-ref",
+            "document_id": report_id,
+            "kind": "report",
+            "name": "Project report",
+        }
         for report_id in turn.report_ids
     )
     return parts
@@ -232,6 +235,8 @@ class FakeApp:
         self.last_request_params: dict[str, str] = {}
         self.projects: set[UUID] = set()
         self.project_records: dict[UUID, dict[str, Any]] = {}
+        # The workflow status and error every project reports.
+        self.workflow: tuple[str, str | None] = ("unfilled", None)
         self.agent_state = "ready"
         self.node_models: dict[str, str] = {"chat": "gpt-test"}
         self.agent_models: list[str] = ["gpt-test"]
@@ -245,9 +250,6 @@ class FakeApp:
         self.version_queue: list[str | int | httpx.Response | None] = []
         # When set, every session reports this node map whatever was asked.
         self.session_models: dict[str, str] | None = None
-        self.workflow_requested: set[UUID] = set()
-        self.workflow_polls_needed: dict[UUID, int] = {}
-        self._workflow_polls_seen: dict[UUID, int] = {}
         self.sessions: set[UUID] = set()
         self.session_records: dict[UUID, dict[str, Any]] = {}
         # Whether the account may list every user's sessions (else a 403).
@@ -288,6 +290,7 @@ class FakeApp:
         self.reports: dict[UUID, dict[str, Any]] = {}
         # Boards by (scope kind, scope id): their `BoardFigure` rows.
         self.boards: dict[tuple[str, str], list[dict[str, Any]]] = {}
+        self.charts: dict[str, dict[str, Any]] = {}
         self.uploads: list[tuple[UUID, str, int]] = []
         # Each project's `NetworkEntry` rows, by file stem.
         self.networks: dict[UUID, dict[str, dict[str, Any]]] = {}
@@ -331,10 +334,6 @@ class FakeApp:
         rows = self.messages.setdefault(session_id, [])
         rows.append(_message_row("event", turn, text=turn.event))
         rows.append(_message_row("assistant", turn))
-
-    def delay_workflow(self, project_id: UUID, polls: int) -> None:
-        """Make the workflow report ready only from the (polls+1)th GET on."""
-        self.workflow_polls_needed[project_id] = polls
 
     def hang_next_events(self, session_id: UUID) -> None:
         """Make the next `send()` in this session stay `streaming` forever."""
@@ -403,12 +402,9 @@ class FakeApp:
                 return self._create_project(request)
             if method == "GET":
                 return self._list_projects()
-        if match := _WORKFLOW.match(path):
-            project_id = UUID(match.group("pid"))
-            if method == "POST":
-                return self._create_workflow(project_id, request)
-            if method == "GET":
-                return self._get_workflow(project_id)
+        if method == "GET" and _WORKFLOW.match(path):
+            status, error = self.workflow
+            return httpx.Response(200, json={"status": status, "error": error})
         if method == "DELETE" and (match := _PROJECT.match(path)):
             return self._delete_project(UUID(match.group("pid")))
         if method == "DELETE" and (match := _ADMIN_SESSION.match(path)):
@@ -432,6 +428,8 @@ class FakeApp:
             return httpx.Response(200, json={"study": study})
         if method == "GET" and (match := _BOARD.match(path)):
             return self._board(match.group("kind"), request)
+        if method == "GET" and _CHART.match(path):
+            return self._chart(request)
         if match := _RUN.match(path):
             return self._run_status(UUID(match.group("rid")))
         if match := _RUN_CONFIG.match(path):
@@ -442,7 +440,7 @@ class FakeApp:
         if method == "GET" and (match := _SESSION.match(path)):
             return self._get_session(UUID(match.group("sid")))
         if match := _REPORT.match(path):
-            return self._get_report(UUID(match.group("rid")))
+            return self._get_report(match.group("pid"), UUID(match.group("rid")))
         if method == "POST" and (match := _NETWORKS_UPLOAD.match(path)):
             return self._upload_network(UUID(match.group("pid")), request)
         if method == "GET" and (match := _NETWORKS.match(path)):
@@ -531,38 +529,6 @@ class FakeApp:
             },
         )
 
-    def _create_workflow(
-        self, project_id: UUID, request: httpx.Request
-    ) -> httpx.Response:
-        if project_id in self.workflow_requested:
-            detail = {"detail": "project already has a workflow"}
-            return httpx.Response(409, json=detail)
-        self.workflow_requested.add(project_id)
-        return httpx.Response(
-            202,
-            json={
-                "task_id": "fake-task",
-                "status_url": "/api/v1/tasks/fake-task",
-                "message": "Task queued. Poll status_url for results.",
-            },
-        )
-
-    def _get_workflow(self, project_id: UUID) -> httpx.Response:
-        seen = self._workflow_polls_seen.get(project_id, 0)
-        needed = self.workflow_polls_needed.get(project_id, 0)
-        status = "ready" if seen >= needed else "absent"
-        self._workflow_polls_seen[project_id] = seen + 1
-        return httpx.Response(
-            200,
-            json={
-                "status": status,
-                "error": None,
-                "workflow_url": "https://example.invalid/workflow.git",
-                "workflow_sha": "deadbeef" if status == "ready" else None,
-                "branch": None,
-            },
-        )
-
     def _create_session(self, request: httpx.Request) -> httpx.Response:
         session_id = (
             self._queued_session_ids.pop(0) if self._queued_session_ids else uuid4()
@@ -578,7 +544,6 @@ class FakeApp:
             "name": body.get("name", _DEFAULT_SESSION_NAME),
             "node_models": self.session_models
             or {**self.node_models, **body.get("model_overrides", {})},
-            "study": False,
             "project_id": body.get("project_id"),
             "created_at": created_at,
             "updated_at": created_at,
@@ -633,7 +598,7 @@ class FakeApp:
             return httpx.Response(403, json={"detail": "Admin access required"})
         rows = [
             {
-                **{k: v for k, v in record.items() if k != "study"},
+                **record,
                 "user_id": str(uuid4()),
             }
             for record in self.session_records.values()
@@ -825,11 +790,22 @@ class FakeApp:
         self._age_held(session_id)
         return httpx.Response(200, json=view)
 
-    def _get_report(self, report_id: UUID) -> httpx.Response:
+    def _get_report(self, project_id: str, report_id: UUID) -> httpx.Response:
         record = self.reports.get(report_id)
-        if record is None:
-            return httpx.Response(404, json={"detail": "Report not found"})
+        # A record without a project is found in any.
+        if record is None or record.get("project_id", project_id) != project_id:
+            return httpx.Response(404, json={"detail": "Document not found"})
         return httpx.Response(200, json=record)
+
+    def set_chart(self, address: str, source: str) -> None:
+        """Make `address` draw a chart of `source`."""
+        self.charts[address] = {"source": source, "networks": [], "query": {}}
+
+    def _chart(self, request: httpx.Request) -> httpx.Response:
+        address = request.url.params.get("address", "")
+        if (definition := self.charts.get(address)) is None:
+            return httpx.Response(404, json={"detail": "Chart not found"})
+        return httpx.Response(200, json={"address": address, "definition": definition})
 
     def set_board(
         self, scope_kind: str, scope_id: str, figures: list[tuple[str, str, str]]

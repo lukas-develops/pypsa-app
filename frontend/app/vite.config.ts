@@ -10,6 +10,16 @@ const DOM_LOGIC_TESTS = "src/**/*.dom.test.ts"
 // The 5s default timed out on a loaded CI runner.
 const TEST_TIMEOUT = 20_000
 
+// Only tests without a document or module state such as a store, since these files share their modules.
+const LOGIC_TESTS = [
+  "src/features/charts/compilers/!(tooltip).test.ts",
+  "src/features/charts/present/**/*.test.ts",
+  "src/features/map/layers/**/*.test.ts",
+  "src/lib/!(clipboard|document-title|evidence|storage).test.ts",
+  "src/lib/{chart-style,directive,geo-core,registry}/**/*.test.ts",
+  "src/test/**/*.test.ts",
+]
+
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), tailwindcss()],
@@ -58,12 +68,24 @@ export default defineConfig({
       {
         extends: true,
         test: {
+          name: "logic",
+          environment: "node",
+          // Re-importing the modules per file costs far more than these tests.
+          isolate: false,
+          testTimeout: TEST_TIMEOUT,
+          include: LOGIC_TESTS,
+          exclude: [...configDefaults.exclude, DOM_LOGIC_TESTS],
+        },
+      },
+      {
+        extends: true,
+        test: {
           name: "node",
           // Plain logic. A document would cost every file more than a second.
           environment: "node",
           testTimeout: TEST_TIMEOUT,
           include: ["src/**/*.test.ts"],
-          exclude: [...configDefaults.exclude, DOM_LOGIC_TESTS],
+          exclude: [...configDefaults.exclude, DOM_LOGIC_TESTS, ...LOGIC_TESTS],
         },
       },
       {

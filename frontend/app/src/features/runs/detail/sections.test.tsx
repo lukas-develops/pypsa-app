@@ -71,6 +71,7 @@ describe("RunPage sections", () => {
       figures: [],
       hidden: [],
       skipped: [],
+      missing: [],
     })
     await loaded()
     for (const section of ["outputs", "compare"]) {

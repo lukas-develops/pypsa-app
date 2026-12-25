@@ -59,6 +59,7 @@ from tests.support.hubstore import hub_bucket
 from tests.support.knowledge import FIXTURE_TREE
 from tests.support.settings import settings_override
 from tests.support.study import (
+    CORE_SPECS,
     FIXTURE_URL,
     GOOD_SPECS,
     add_backend,
@@ -73,6 +74,9 @@ from tests.support.workdir import put_file
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
+
+
+SPECS_CITATION = {"book": "specs", "card": "extraction"}
 
 # What the pypsa-eur profile renders to for the fixture workdir's config.
 COMPOSED_TARGET = "resources/test/networks/composed_2050.nc"
@@ -268,13 +272,7 @@ async def test_the_study_run_row_carries_the_snapshot_verify_and_trigger(
     ("bundle", "code"),
     [
         (
-            bundle_doc(
-                justified_by={
-                    "book": "generation_conversion",
-                    "card": "nope",
-                    "rung": "L1",
-                }
-            ),
+            bundle_doc(justified_by={"book": "generation_conversion", "card": "nope"}),
             "citation-unresolvable",
         ),
         (None, "bundle-missing"),
@@ -562,26 +560,6 @@ async def test_session_submit_lands_on_the_cluster_or_local_backend(
     assert db.get(Run, body.run_id).backend_id == rows[lands_on].id
 
 
-@pytest.mark.parametrize("workflow_error", [None, "clone failed"])
-async def test_a_project_mid_clone_or_with_a_failed_clone_is_workflow_not_ready(
-    db: Session, tmp_path: Path, workflow_error: str | None
-) -> None:
-    """The enqueue records `workflow_url` before any checkout (mid-clone or failed),
-    so it can't gate."""
-    user = db.scalar(select(User).where(User.username == "system"))
-    project = Project(name="p", workflow_url=FIXTURE_URL, workflow_error=workflow_error)
-    db.add(project)
-    db.commit()
-    session = AgentSession(user_id=user.id, project_id=project.id)
-    db.add(session)
-    db.commit()
-
-    with pytest.raises(WorkflowNotReadyError):
-        await _submit(db, project, user, session)
-
-    assert db.scalars(select(Run)).all() == []
-
-
 # --- the review gate ------------------------------------------------------------
 
 
@@ -689,3 +667,23 @@ def test_the_study_gate_leaves_a_draft_without_a_bundle_unfilled(
 
     db.refresh(project)
     assert project.source_state == "unfilled"
+
+
+async def test_a_provisioned_project_without_a_checkout_is_workflow_not_ready(
+    db: Session, tmp_path: Path
+) -> None:
+    user = db.scalar(select(User).where(User.username == "system"))
+    project = Project(name="p", workflow_url=FIXTURE_URL)
+    db.add(project)
+    db.commit()
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(session)
+    db.commit()
+    study = settle_all(db, study_for(db, session), CORE_SPECS)
+    study.bundle = bundle_doc(model="workflow", justified_by=SPECS_CITATION)
+    db.commit()
+
+    with pytest.raises(WorkflowNotReadyError):
+        await _submit(db, project, user, session)
+
+    assert db.scalars(select(Run)).all() == []

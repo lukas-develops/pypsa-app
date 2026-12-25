@@ -24,7 +24,6 @@ def test_defaults_load_with_empty_env(monkeypatch: pytest.MonkeyPatch) -> None:
     config = ConsoleConfig()
     assert config.app_url == "http://localhost:8000"
     assert config.app_user is None
-    assert config.workflow_url == "https://github.com/PyPSA/pypsa-eur"
     assert config.sim_model == "claude-sonnet-4-5"
     assert config.max_turns == 22
     assert config.max_oracle == 2
@@ -35,6 +34,19 @@ def test_defaults_load_with_empty_env(monkeypatch: pytest.MonkeyPatch) -> None:
     assert config.port == 4318
     assert config.db_path == config.data_dir / "spans.sqlite"
     assert config.endpoint == "http://127.0.0.1:4318"
+
+
+def test_unset_receiver_token_loads_as_none(monkeypatch: pytest.MonkeyPatch) -> None:
+    _clear_eval_env(monkeypatch)
+    assert ConsoleConfig().receiver_token is None
+
+
+def test_receiver_token_loads_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:
+    _clear_eval_env(monkeypatch)
+    monkeypatch.setenv("CONSOLE_RECEIVER_TOKEN", "s3cret")
+    token = ConsoleConfig().receiver_token
+    assert token is not None
+    assert token.get_secret_value() == "s3cret"
 
 
 def test_app_user_without_password_raises(monkeypatch: pytest.MonkeyPatch) -> None:

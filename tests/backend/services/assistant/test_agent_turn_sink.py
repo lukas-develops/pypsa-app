@@ -32,11 +32,11 @@ from pypsa_app.backend.schemas.agent import (
     ChangedFileEntry,
     ChartPart,
     CompactionPart,
+    DocumentRefPart,
     LayoutAdd,
     LayoutPane,
     LayoutPart,
     MessageFailure,
-    ReportRefPart,
     StageSurface,
     TextPart,
     ToolCallPart,
@@ -96,6 +96,7 @@ if TYPE_CHECKING:
 
 WINDOW = 0.01
 CHART_ID = "11111111-1111-1111-1111-111111111111"
+OTHER_ID = "22222222-2222-2222-2222-222222222222"
 REPORT_ID = uuid.UUID("22222222-2222-2222-2222-222222222222")
 
 
@@ -105,24 +106,23 @@ def _call(call_id: str = "c1", **fields: Any) -> NewPart:
     )
 
 
-def _chart(title: str = "Capacity", networks: tuple[str, ...] = ("n1",)) -> ChartPart:
-    return ChartPart.model_validate(
-        {
-            "type": "chart",
-            "project_id": CHART_ID,
-            "definition": {
-                "source": "statistics",
-                "form": "bar",
-                "query": {"metric": "optimal_capacity"},
-                "networks": list(networks),
-            },
-            "title": title,
-        }
+def _chart(title: str = "Capacity", document: str = CHART_ID, v: int = 1) -> ChartPart:
+    return ChartPart(
+        type="chart",
+        project_id=CHART_ID,
+        address=f"chart:{document}@{v}",
+        title=title,
     )
 
 
-def _ref(name: str = "Report") -> ReportRefPart:
-    return ReportRefPart(type="report-ref", report_id=REPORT_ID, name=name)
+def _ref(name: str = "Report") -> DocumentRefPart:
+    return DocumentRefPart(
+        type="document-ref",
+        document_id=REPORT_ID,
+        kind="report",
+        name=name,
+        version=1,
+    )
 
 
 async def _metered_request(turn: _Turn) -> None:
@@ -242,7 +242,7 @@ def test_place_is_the_identity_rule() -> None:
 
     assert place(parts, _chart(title="Again")) == 0
     assert place(parts, _ref("Renamed")) == 1
-    assert place(parts, _chart(networks=("n2",))) == 3
+    assert place(parts, _chart(document=OTHER_ID)) == 3
     assert place(parts, TextPart(type="text", text="y")) == 3
     parts.append(_layout("one"))
     assert place(parts, _layout("one", "two")) == 3
@@ -330,23 +330,23 @@ async def test_a_part_after_text_starts_a_new_text_part(
     await sink.aclose()
 
 
-async def test_a_second_chart_with_the_same_definition_replaces_in_place(
+async def test_a_later_version_of_a_chart_replaces_it_in_place(
     turn: _Turn, sink: TurnSink, log: MemorySessionLog, engine_db: Session
 ) -> None:
     sink.put(NewPart(_chart()))
     sink.put(_call())
-    sink.put(NewPart(_chart(title="Again")))
+    sink.put(NewPart(_chart(title="Again", v=2)))
 
     await sink.finish("complete")
 
     parts = _stored(turn.row(engine_db))
     assert [p.type for p in parts] == ["chart", "tool-call"]
-    assert parts[0].title == "Again"
+    assert (parts[0].title, parts[0].address) == ("Again", f"chart:{CHART_ID}@2")
     indexes = [f.index for f in await _wire(log, turn) if isinstance(f, PartFrame)]
     assert indexes == [0, 1, 0]
 
 
-async def test_a_second_report_ref_with_the_same_id_replaces_in_place(
+async def test_a_second_document_ref_with_the_same_id_replaces_in_place(
     turn: _Turn, sink: TurnSink, log: MemorySessionLog, engine_db: Session
 ) -> None:
     sink.put(NewPart(_ref()))
@@ -359,10 +359,10 @@ async def test_a_second_report_ref_with_the_same_id_replaces_in_place(
     assert indexes == [0, 0]
 
 
-def _layout(*lines: str) -> LayoutPart:
-    tab = StageSurface(kind="map", id="europe")
-    pane = LayoutPane(type="pane", tabs=[tab], active=0)
-    return LayoutPart(type="layout", layout=pane, adds=[], lines=list(lines))
+def _layout(*maps: str) -> LayoutPart:
+    tabs = [StageSurface(kind="map", id=m) for m in maps]
+    pane = LayoutPane(type="pane", tabs=tabs, active=0)
+    return LayoutPart(type="layout", layout=pane, adds=[])
 
 
 async def test_a_tool_call_appends_and_its_result_patches_the_summary_by_id(
@@ -1051,7 +1051,7 @@ async def test_the_settled_card_merges_the_files_and_is_not_live(
     assert card.from_tree
     assert card.to_tree
     assert card.from_tree != card.to_tree
-    assert [(o.slot, o.count) for o in card.opened] == [("side", 1)]
+    assert [t.action for t in card.tabs] == ["opened"]
     assert [r.run_id for r in card.runs] == [run.id]
 
 
@@ -1082,7 +1082,7 @@ async def test_a_workdir_only_turn_gives_a_files_only_card(
     (card,) = [p for p in _stored(turn.row(engine_db)) if isinstance(p, ChangeCardPart)]
     assert [(f.path, f.status) for f in card.files] == [("a.py", "modified")]
     assert card.live is False
-    assert (card.runs, card.reports, card.opened, card.study_steps) == ([], [], [], [])
+    assert (card.runs, card.documents, card.tabs, card.study_steps) == ([], [], [], [])
 
 
 async def test_a_live_card_is_read_off_the_event_loop(

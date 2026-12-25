@@ -32,9 +32,12 @@ from pypsa_app.backend.errors import (
     recordstats_status,
 )
 from pypsa_app.backend.models import ProjectRole, RunStatus
-from pypsa_app.backend.schemas.report import ReportResponse
-from pypsa_app.backend.services.projects.workflow import WorkflowReadyError
-from pypsa_app.backend.services.reports.document import ReportConflictError
+from pypsa_app.backend.schemas.documents import (
+    ReportBody,
+    ReportDocumentResponse,
+    VersionInfo,
+)
+from pypsa_app.backend.services.documents.service import DocumentConflictError
 from pypsa_app.backend.services.runs.live import RunInProgressError
 from pypsa_app.backend.utils.errors import sanitize_error
 from pypsa_app.backend.workdir.paths import WorkflowNotReadyError
@@ -220,31 +223,41 @@ def test_every_survivor_has_a_string_detail() -> None:
         configfile=None,
         workflow="wf",
     )
-    current = ReportResponse(
-        id=uuid.uuid4(),
+    rid = uuid.uuid4()
+    current = ReportDocumentResponse(
+        kind="report",
+        id=rid,
         name="R",
         slug="r",
+        address=f"report:{rid}",
+        listed=True,
         project_id=uuid.uuid4(),
-        markdown="body",
+        version=VersionInfo(
+            number=3,
+            author=None,
+            by_assistant=False,
+            chat=None,
+            created_at=datetime(2024, 1, 1, tzinfo=UTC),
+        ),
         effective_role=ProjectRole.EDITOR,
         created_at=datetime(2024, 1, 1, tzinfo=UTC),
         updated_at=datetime(2024, 1, 1, tzinfo=UTC),
+        body=ReportBody(markdown="body"),
     )
     survivors = [
-        WorkflowNotReadyError(),
-        WorkflowReadyError(),
+        WorkflowNotReadyError("the workflow is not ready"),
         RunInProgressError(run),
-        ReportConflictError(current),
+        DocumentConflictError(current),
     ]
 
     for exc in survivors:
         assert isinstance(exc.body()["detail"], str)
         assert str(exc) == exc.detail
-    assert survivors[2].body()["code"] == "run_in_progress"
-    assert survivors[3].body() == {
-        "detail": "The report changed since you opened it.",
-        "code": "report_conflict",
-        "report": current.model_dump(mode="json"),
+    assert survivors[1].body()["code"] == "run_in_progress"
+    assert survivors[2].body() == {
+        "detail": "The document changed since you opened it.",
+        "code": "document_conflict",
+        "document": current.model_dump(mode="json"),
     }
 
 
@@ -252,10 +265,8 @@ def test_the_error_code_has_exactly_the_nine_members() -> None:
     assert {c.name for c in ErrorCode} == {
         "ACCOUNT_PENDING",
         "ACCOUNT_DISABLED",
-        "WORKFLOW_READY",
         "WORKFLOW_NOT_READY",
-        "REPORT_CONFLICT",
-        "MAP_CONFLICT",
+        "DOCUMENT_CONFLICT",
         "OIDC_FAILED",
         "PROVISIONING_DISABLED",
         "EMAIL_CONFLICT",
@@ -321,12 +332,10 @@ def test_the_error_class_tree_is_the_ten_kinds_plus_the_survivors() -> None:
         assert cls.__bases__[0] in KINDS, cls
         assert "code" in cls.__dict__ or "extras" in cls.__dict__, cls
     assert survivors == {
-        "WorkflowReadyError",
         "WorkflowNotReadyError",
         "RunInProgressError",
         "TurnRunningError",
-        "ReportConflictError",
-        "MapConflictError",
+        "DocumentConflictError",
         "AccountPendingError",
         "AccountDisabledError",
         "OIDCError",

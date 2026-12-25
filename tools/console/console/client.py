@@ -38,7 +38,6 @@ _ALREADY_SET_UP = 409
 _CONFLICT = 409
 _NOT_FOUND = 404
 _PROJECTS_PAGE_LIMIT = 500
-_TASK_TERMINAL = frozenset({"SUCCESS", "FAILURE"})
 
 logger = logging.getLogger(__name__)
 
@@ -143,7 +142,7 @@ class TurnResult(BaseModel):
     # The turn's `chart` (inline definition) and `chart-ref` (board figure)
     # parts, verbatim and in part order.
     charts: list[dict[str, Any]] = []
-    # The report(s) the turn wrote to (`report-ref` parts).
+    # The report(s) the turn wrote to (`document-ref` parts).
     report_ids: list[str] = []
     # The questions of the turn's `ask` parts, in part order.
     asks: list[AskQuestion] = []
@@ -215,18 +214,6 @@ def _run_ids_of(parts: list[dict[str, Any]]) -> list[UUID]:
     return [UUID(str(p["run_id"])) for p in parts if p.get("type") == "run-ref"]
 
 
-def jobs_of(body: Any) -> list[dict[str, Any]]:
-    """Return the job rows of a `GET /runs/{id}/jobs` body.
-
-    The body is `{"jobs": [...], "rules": [...], "rulegraph": ...}` today, a bare
-    list or `{"data": [...]}` tolerated.
-    """
-    rows = body.get("jobs", body.get("data")) if isinstance(body, dict) else body
-    if not isinstance(rows, list):
-        return []
-    return [dict(row) for row in rows if isinstance(row, dict)]
-
-
 def _fold(row: dict[str, Any]) -> TurnResult:
     """Fold an `AgentMessageResponse` row of the session view into a TurnResult."""
     parts: list[dict[str, Any]] = row.get("parts", {}).get("parts", [])
@@ -247,7 +234,11 @@ def _fold(row: dict[str, Any]) -> TurnResult:
         for p in tool_call_parts
     ]
     charts = [p for p in parts if p.get("type") in {"chart", "chart-ref"}]
-    report_ids = [str(p["report_id"]) for p in parts if p.get("type") == "report-ref"]
+    report_ids = [
+        str(p["document_id"])
+        for p in parts
+        if p.get("type") == "document-ref" and p.get("kind") == "report"
+    ]
     asks = [
         AskQuestion(
             id=str(q.get("id", "")),
@@ -468,37 +459,16 @@ class AppClient:
         _raise_for_status(response)
         return UUID(str(response.json()["id"]))
 
-    async def ensure_workflow(self, project_id: UUID) -> None:
-        """Materialize the project's workflow clone, an existing one being fine too."""
-        body: dict[str, str] = {"workflow": self._config.workflow_url}
-        if self._config.workflow_ref is not None:
-            body["ref"] = self._config.workflow_ref
-        create_response = await self._request(
-            "workflow_set", path_params={"project_id": str(project_id)}, body=body
+    async def require_workflow(self, project_id: UUID) -> None:
+        """Raise `AppError(422)` unless the project has a workflow source."""
+        response = await self._request(
+            "workflow_get", path_params={"project_id": str(project_id)}
         )
-        if create_response.status_code not in (202, 409):
-            _raise_for_status(create_response)
-
-        deadline = time.monotonic() + self._config.workflow_timeout
-        while True:
-            poll = await self._request(
-                "workflow_get", path_params={"project_id": str(project_id)}
-            )
-            _raise_for_status(poll)
-            payload = poll.json()
-            status = payload["status"]
-            if status == "ready":
-                return
-            if status == "failed":
-                msg = f"project {project_id} workflow clone failed: {payload['error']}"
-                raise AppError(422, msg)
-            if time.monotonic() >= deadline:
-                msg = (
-                    f"project {project_id} workflow still {status!r} after "
-                    f"{self._config.workflow_timeout}s"
-                )
-                raise AppError(408, msg)
-            await asyncio.sleep(self._config.poll_interval)
+        _raise_for_status(response)
+        payload = response.json()
+        if payload["status"] in {"absent", "failed"}:
+            msg = f"project {project_id} has no workflow to run: {payload['error']}"
+            raise AppError(422, msg)
 
     async def create_session(
         self,
@@ -511,8 +481,7 @@ class AppClient:
         """Create a session, returning the app's full `AgentSessionResponse` row.
 
         `name` is omitted from the request body when `None` - the app's
-        schema rejects an explicit null and defaults the name itself. No
-        landing tile travels: a tile only seeds the user's first sentence.
+        schema rejects an explicit null and defaults the name itself.
         """
         body: dict[str, Any] = {
             "model_overrides": model_overrides or {},
@@ -715,9 +684,23 @@ class AppClient:
         study: dict[str, Any] | None = response.json()["study"]
         return study
 
-    async def report(self, report_id: str) -> dict[str, Any]:
-        """Return a report row with its `markdown`."""
-        response = await self._request("report", path_params={"report_id": report_id})
+    async def report(self, project_id: UUID, report_id: str) -> dict[str, Any]:
+        """Return a report document; its text is `body["markdown"]`."""
+        response = await self._request(
+            "document",
+            path_params={"project_id": str(project_id), "document_id": report_id},
+        )
+        _raise_for_status(response)
+        body: dict[str, Any] = response.json()
+        return body
+
+    async def chart(self, project_id: UUID, address: str) -> dict[str, Any]:
+        """Return the chart at `address`, with its definition."""
+        response = await self._request(
+            "chart",
+            path_params={"project_id": str(project_id)},
+            params={"address": address},
+        )
         _raise_for_status(response)
         body: dict[str, Any] = response.json()
         return body

@@ -6,6 +6,7 @@ and knowledge fields.
 
 import sys
 import uuid
+from pathlib import Path
 
 import pypsa
 import pytest
@@ -26,18 +27,18 @@ from pypsa_app.backend.models import (
     utcnow,
 )
 from pypsa_app.backend.services import runtime_settings
-from pypsa_app.backend.services.assistant.graph import STUDY_ENTRY, start_document
 from pypsa_app.backend.services.assistant.monitors import arm_monitor
 from pypsa_app.backend.services.assistant.turn_input import (
     TurnInput,
     build_turn_input,
 )
-from pypsa_app.backend.services.study.topics import topic_tiles
+from pypsa_app.backend.services.study.topics import topic_ids
 from pypsa_app.backend.settings import API_V1_PREFIX
-from pypsa_app.backend.workdir.paths import project_dir
+from pypsa_app.backend.workdir.paths import no_source_detail, project_dir
 from pypsa_app.backend.workflows.selection import default_workflow_url
 from tests.support.agent import networks_payload, seed_turn
 from tests.support.agent_llm import seed_agent_models
+from tests.support.graph_docs import store_study_document
 from tests.support.knowledge import (
     FIXTURE_TREE,
     fixture_knowledge,
@@ -62,7 +63,7 @@ def _build(db: Session, message: AgentMessage) -> TurnInput:
 
 
 def _land_checkout(db: Session, project: Project) -> None:
-    """Give a provisioned project the checkout and sha a landed clone leaves."""
+    """Give a provisioned project the checkout and sha a filled project leaves."""
     git_dir = project_dir(project) / ".git"
     git_dir.mkdir(parents=True)
     (git_dir / "HEAD").write_text("ref: refs/heads/main\n")
@@ -161,6 +162,7 @@ def test_build_turn_input_project_maps_fields(db: Session) -> None:
         "model_id": "pypsa-eur",
         "source_state": None,
         "workflow_sha": "0" * 40,
+        "no_source": None,
         "workdir": str(project_dir(session.project)),
         "networks": [],
         "specs_block": None,
@@ -170,7 +172,7 @@ def test_build_turn_input_project_maps_fields(db: Session) -> None:
 def test_build_turn_input_project_has_no_workflow_before_the_checkout_lands(
     db: Session,
 ) -> None:
-    """A clone enqueued or failed leaves `workflow_url` set with no checkout."""
+    """A project with a url but no fill leaves `workflow_url` set with no checkout."""
     _ready_model(db)
     message = seed_turn(db, workflow_url="https://github.com/PyPSA/pypsa-eur")
 
@@ -180,10 +182,26 @@ def test_build_turn_input_project_has_no_workflow_before_the_checkout_lands(
     assert turn.project.model_id is None
 
 
-def test_build_turn_input_specs_block_follows_the_bound_model_mid_clone(
+def test_build_turn_input_gives_no_source_only_to_a_project_without_one(
+    db: Session, tmp_path: Path
+) -> None:
+    """A registered checkout has a source before its first commit and origin."""
+    _ready_model(db)
+    message = seed_turn(db)
+    project = db.get(AgentSession, message.session_id).project
+
+    assert _build(db, message).project.no_source == no_source_detail(project)
+
+    project.path = str(tmp_path)
+    db.commit()
+
+    assert _build(db, message).project.no_source is None
+
+
+def test_build_turn_input_specs_block_follows_the_bound_model_before_the_fill(
     db: Session,
 ) -> None:
-    """The profile resolves from the project model, set before the clone lands."""
+    """The profile resolves from the project model, set before the project is filled."""
     _ready_model(db)
     message = seed_turn(
         db, workflow_url="https://github.com/PyPSA/pypsa-eur", model_id="pypsa-eur"
@@ -221,11 +239,7 @@ def test_build_turn_input_lists_the_keys_on_a_study_step_before_the_row_opens(
     """A study's first turn runs before any write opens its row."""
     _ready_model(db)
     message = seed_turn(db, workflow_url="https://github.com/PyPSA/pypsa-eur")
-    message.session.graph_state = None
-    db.flush()
-    topic = topic_tiles()[0].id
-    start_document(db, message.session_id, STUDY_ENTRY, {"topic": topic})
-    db.commit()
+    store_study_document(db, message.session_id, min(topic_ids()))
 
     turn = _build(db, message)
 

@@ -7,10 +7,12 @@ import { readFileSync } from "node:fs"
 import path from "node:path"
 import { expect, test } from "@playwright/test"
 
+import { documentPath } from "../helpers/api"
+
 const FIXTURE = path.join(__dirname, "..", "fixtures", "network-solved.nc")
 const IMPORT_TIMEOUT_MS = 120_000
 
-test("a Results figure is added to a new report with its gist as caption", async ({
+test("a Results figure is added to a new report as the citation of its address", async ({
   page,
   request,
 }) => {
@@ -44,7 +46,7 @@ test("a Results figure is added to a new report with its gist as caption", async
   })
   expect(boardResponse.status(), await boardResponse.text()).toBe(200)
   const board = (await boardResponse.json()) as {
-    figures: { title: string; gist: string | null }[]
+    figures: { entry_id: string; title: string; gist: string | null }[]
   }
   const figure = board.figures.find((f) => f.gist)
   expect(figure, "the solved network's board has a figure with a gist").toBeDefined()
@@ -59,13 +61,25 @@ test("a Results figure is added to a new report with its gist as caption", async
 
   await expect(page.getByText(/^Added to /)).toBeVisible()
 
-  const list = await request.get(`/api/v1/reports/`)
-  const reports = (await list.json()) as { id: string; project_id: string }[]
-  const mine = reports.filter((r) => r.project_id === projectId)
+  const list = await request.get(`/api/v1/projects/${projectId}/documents`, {
+    params: { kind: "report" },
+  })
+  const mine = (await list.json()) as { id: string }[]
   expect(mine).toHaveLength(1)
-  const report = await request.get(`/api/v1/reports/${mine[0].id}`)
-  const { markdown } = (await report.json()) as { markdown: string }
-  expect(markdown).toContain("::chart{")
-  expect(markdown).toContain(figure!.gist!)
+  const report = await request.get(documentPath(projectId, mine[0].id))
+  const {
+    body: { markdown },
+  } = (await report.json()) as { body: { markdown: string } }
+  expect(markdown).toContain(`::chart{address="network:${recordPath}#results/${figure!.entry_id}"`)
+  expect(markdown).not.toContain("source=")
   expect(markdown).not.toContain("title=")
+  expect(markdown).not.toContain(figure!.gist!)
+
+  await page.goto(`/projects/${projectId}/reports/${mine[0].id}`)
+  const chart = page.locator(".report-doc [data-type='chartDirective']")
+  // Opened selected, the chart shows its gist as the caption input's placeholder.
+  const gist = figure!.gist!
+  await expect(chart.getByText(gist).or(chart.getByPlaceholder(gist))).toBeVisible({
+    timeout: 60_000,
+  })
 })

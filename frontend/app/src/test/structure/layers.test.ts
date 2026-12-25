@@ -144,6 +144,8 @@ const ALLOWED_THROW_OPT_OUT = [
   "features/networks/map/NetworkPreview.tsx",
   "features/charts/ChartView.tsx",
   "features/map/MapStage.tsx",
+  "features/documents/DocumentHistory.tsx", // history is a side section; its load failure reads inline
+  "features/map/history.tsx", // same: a failed history shows inline beside the map
   "features/boards/BoardView.tsx",
   "features/map/MapTab.tsx",
   "features/map/LayersView.tsx", // a map that fails to load shows its error in the layer list
@@ -152,10 +154,10 @@ const ALLOWED_THROW_OPT_OUT = [
   // The session bootstrap decides the app's mode, so it reads the error itself.
   "lib/stores/auth-provider.tsx",
   // Decorative observers: a failed read there must not take the page down.
-  "features/assistant/MonitorCard.tsx", // run status on a monitor card
-  "features/assistant/ChangeCard.tsx", // run status on a turn card, a gone run reads "unavailable"
+  "features/assistant/live-work.ts", // run status on a watch row and the running line
+  "features/assistant/TurnCard.tsx", // run status on a turn card, a gone run reads "unavailable"
   "shell/ProjectSwitcher.tsx", // the project name on the trigger
-  "shell/use-balance-cue.ts", // the top bar balance cue, hidden when the wallet read fails
+  "shell/use-balance-cue.ts", // the account menu's balance cue, hidden when the wallet read fails
   "workspace/references/cards.tsx", // source-run and network cards inside a reference
   "features/boards/watch.ts", // attention watcher, renders nothing
   "features/map/layers/use-layer-states.ts", // a layer that fails to load shows its state, not a page error

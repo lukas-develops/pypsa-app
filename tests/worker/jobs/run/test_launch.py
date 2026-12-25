@@ -64,7 +64,7 @@ from tests.worker.jobs.run.helpers import (
     RunWorld,
     _backend,
     _execute,
-    _make_clone_dir,
+    _make_checkout_dir,
     _project,
     _queued_run,
 )
@@ -289,7 +289,7 @@ async def _run_with_events(
     db: Session, events: list[str]
 ) -> tuple[Run, FakeComputeBackend]:
     project = _project(db)
-    _make_clone_dir(project)
+    _make_checkout_dir(project)
     run = _queued_run(db, project, _backend(db))
     fake = FakeComputeBackend(
         statuses=[
@@ -552,13 +552,10 @@ async def test_launch_db_write_failing_after_create_still_cancels_the_live_job(
     assert row.status_reason == REASON_SUBMIT_FAILED
 
 
-# --- transient tail errors mid-monitor -----------------------------------
-
-
 # --- preparation ---------------------------------------------------------
 
 
-async def test_missing_clone_fails_preparation_before_any_create_call(
+async def test_missing_checkout_fails_preparation_before_any_create_call(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     project = _project(db)

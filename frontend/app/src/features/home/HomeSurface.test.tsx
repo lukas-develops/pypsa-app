@@ -1,4 +1,5 @@
 import { act, screen, waitFor, within } from "@testing-library/react"
+import { reportDoc } from "@/test/fixtures/documents"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it } from "vitest"
 import { useDialogStore } from "@/lib/stores/dialogs"
@@ -47,8 +48,8 @@ beforeEach(() => {
   })
   stub.route("/api/v1/runs/live1/jobs", { jobs: [], rules: [] })
   stub.route("/api/v1/projects/A/contents", EMPTY_CONTENTS)
+  stub.route("/api/v1/projects/A/documents", [])
   stub.route("/api/v1/projects/A/networks", { data: [] })
-  stub.route("/api/v1/agent/topics", [])
 })
 
 const report = (id: string) => ({
@@ -91,7 +92,9 @@ describe("HomeSurface", () => {
       reports: [report("r1"), report("r2")],
     })
     for (const id of ["r1", "r2"])
-      stub.route(`/api/v1/reports/${id}`, () => ({ id, name: `Report ${id}`, project_id: "A" }))
+      stub.route(`/api/v1/projects/A/documents/${id}`, () =>
+        reportDoc({ id, name: `Report ${id}`, project_id: "A" }),
+      )
     const store = useLayoutStore.getState()
     store.open({ kind: "report", reportId: "r1", projectId: "A" })
     store.open({ kind: "report", reportId: "r2", projectId: "A" })
@@ -105,7 +108,9 @@ describe("HomeSurface", () => {
   it("drops a recent the project's library no longer lists", async () => {
     stub.route("/api/v1/projects/A/contents", { ...EMPTY_CONTENTS, reports: [report("r1")] })
     for (const id of ["r1", "r2"])
-      stub.route(`/api/v1/reports/${id}`, () => ({ id, name: `Report ${id}`, project_id: "A" }))
+      stub.route(`/api/v1/projects/A/documents/${id}`, () =>
+        reportDoc({ id, name: `Report ${id}`, project_id: "A" }),
+      )
     const store = useLayoutStore.getState()
     store.open({ kind: "report", reportId: "r1", projectId: "A" })
     store.open({ kind: "report", reportId: "r2", projectId: "A" })
@@ -126,6 +131,13 @@ describe("HomeSurface", () => {
       expect(client.getQueryState(["project", "A", "contents"])?.status).toBe("error"),
     )
     expect(await screen.findByRole("heading", { name: "Needs you" })).toBeInTheDocument()
+  })
+
+  it("ends with the starters and has no topic section", async () => {
+    render()
+    expect(await screen.findByRole("group", { name: "Starters" })).toBeInTheDocument()
+    expect(await screen.findByRole("heading", { name: "Needs you" })).toBeInTheDocument()
+    expect(screen.queryByRole("heading", { name: "Ask the assistant" })).not.toBeInTheDocument()
   })
 
   it("runs the starters", async () => {

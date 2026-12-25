@@ -90,24 +90,6 @@ __all__ = [
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
-def engine_params() -> list:
-    """The database legs, with a skipped postgres param when its backend is off."""
-    current = backends.current()
-    params = []
-    if current.pin != "postgres":
-        params.append(pytest.param("sqlite", id="sqlite"))
-    if current.postgres_url:
-        params.append(pytest.param("postgres", id="postgres"))
-    elif current.pin != "sqlite":
-        reason = current.skipped.get("postgres", "postgres backend is off")
-        params.append(
-            pytest.param(
-                "postgres", id="postgres", marks=pytest.mark.skip(reason=reason)
-            )
-        )
-    return params
-
-
 @pytest.fixture(scope="session")
 def postgres_worker_url() -> Iterator[str]:
     """URL of this xdist worker's own database on the session's Postgres server.
@@ -234,8 +216,8 @@ def db_engine(
 ) -> Iterator[Engine]:
     """Clean SQLAlchemy engine, installed as the process's, over sqlite + postgres.
 
-    Legs come from `engine_params()` via `pytest_generate_tests`. The postgres leg
-    runs in server mode, so a store bucket (Garage or moto) stands in for the one
+    Legs come from `backends.engine_params()` via `pytest_generate_tests`. The postgres
+    leg runs in server mode, so a store bucket (Garage or moto) stands in for the one
     it requires.
     """
     if request.param != "postgres":

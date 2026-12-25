@@ -104,7 +104,7 @@ def pytest_collection_finish() -> None:
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
     """Give `db_engine` its legs after `pytest_configure` has started the backends."""
     if "db_engine" in metafunc.fixturenames:
-        from tests.support.worlds import engine_params
+        from tests.support.backends import engine_params
 
         metafunc.parametrize("db_engine", engine_params(), indirect=True)
 

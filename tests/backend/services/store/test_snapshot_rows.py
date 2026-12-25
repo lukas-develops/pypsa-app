@@ -199,10 +199,17 @@ OUTSIDE = "outside the project or excluded"
                 (".git/config", "excluded"),
                 (".pixi/x", "excluded"),
                 (".snakemake/conda/e", "excluded"),
+                ("sub/.git/config", "excluded"),
+                (".GIT/hooks/post-checkout", "excluded"),
             ]
         ],
         pytest.param(
             {".git/x": "dir"}, "excluded snapshot path '.git/x'", id="dir-in-git"
+        ),
+        pytest.param(
+            {"sub/.git": "dir"},
+            "excluded snapshot path 'sub/.git'",
+            id="dir-nested-git",
         ),
         pytest.param(
             {"a": "1", ".pypsa-app": "-> a"},
@@ -221,6 +228,7 @@ OUTSIDE = "outside the project or excluded"
                 ("../../x", OUTSIDE),
                 (".git", OUTSIDE),
                 (".snakemake/conda", OUTSIDE),
+                ("sub/.git/config", OUTSIDE),
                 (".", OUTSIDE),
             ]
         ],

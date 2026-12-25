@@ -24,6 +24,7 @@ from pypsa_app.backend.models import (
     User,
 )
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
+from tests.support.fakes.compute import install_in_process_backend
 from tests.support.git import git
 from tests.support.jobs import drain_jobs
 from tests.support.users import (
@@ -83,6 +84,7 @@ def test_registered_project_runs_its_directory_in_place(
     fails every run, so it ends FAILED after preparation, which is exactly the
     point where in-place state is written."""
     add_local_backend(app, db)
+    install_in_process_backend()
     bindir = tmp_path / "bin"
     bindir.mkdir()
     shim = bindir / "pixi"

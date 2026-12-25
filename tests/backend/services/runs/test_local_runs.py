@@ -41,6 +41,7 @@ from runner.sitetier import (
     tier_root,
 )
 from tests.support.events import TS, job_finished, job_info, job_started
+from tests.support.fakes.compute import install_in_process_backend
 from tests.support.git import git, seed_workflow
 from tests.support.jobs import drain_jobs
 from tests.support.pixi import write_fake_pixi
@@ -145,6 +146,7 @@ def test_local_run_completes_end_to_end_through_the_api(
     """A real detached subprocess (only ``pixi`` faked) completes through the
     route: the app-side console log holds its lines, its events land as
     ``run_jobs`` rows, and its env carries the proxies but no settings secret."""
+    install_in_process_backend()
     monkeypatch.setenv("PYPSA_APP_AGENT_LLM_API_KEY", "leak-me")
     monkeypatch.setenv("HTTPS_PROXY", "http://proxy.example:3128")
     argv_log = tmp_path / "argv.log"
@@ -257,6 +259,7 @@ def test_cancel_kills_the_process_group_and_settles_the_run(
     """The run job executes on a thread against a genuine subprocess while the cancel
     route settles the row and stops the process group.
     """
+    install_in_process_backend()
     write_fake_pixi(pixi_bin, sleep=300)
     project = _project(db)
     seed_workflow(project.id, origin_repo)
@@ -290,6 +293,7 @@ def test_registered_project_runs_in_place_and_leaves_workflow_sha_untouched(
 ) -> None:
     """HEAD moves with the user's own commits, but the registration pin
     (``workflow_sha``) never does."""
+    install_in_process_backend()
     write_fake_pixi(pixi_bin)
     project = _project(db, path=str(origin_repo), workflow_sha="pinned")
     _, row = _submit_and_settle(app, db, project)

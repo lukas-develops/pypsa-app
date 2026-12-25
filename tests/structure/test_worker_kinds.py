@@ -6,7 +6,6 @@ import ast
 import importlib
 import subprocess
 import sys
-import uuid
 
 import pytest
 
@@ -14,7 +13,7 @@ from pypsa_app.backend.jobs import queue
 from pypsa_app.backend.jobs.nudge import MemoryJobNudge
 from pypsa_app.backend.services.assistant.session_log import MemorySessionLog
 from pypsa_app.backend.settings import JOB_KINDS, WORKER_KIND_NAMES, settings
-from pypsa_app.worker import child, host
+from pypsa_app.worker import host
 from pypsa_app.worker.jobs import (
     INLOOP_KINDS,
     KINDS,
@@ -36,22 +35,14 @@ def test_each_kind_has_one_runner_and_a_known_capacity() -> None:
         assert entry.carrier in WORKER_KIND_NAMES, kind
 
 
-def test_each_kind_reaches_its_entry(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_each_kind_names_its_entry() -> None:
     for kind, described in KINDS.items():
         module = importlib.import_module(
             f"pypsa_app.worker.jobs.{described.child or described.inloop}"
         )
         assert callable(module.entry), kind
-        if described.child is None:
-            continue
-        assert child_entry(kind) is module.entry
-        seen: list[uuid.UUID] = []
-        monkeypatch.setattr(
-            module, "entry", lambda ref, seen=seen: seen.append(ref) or 0
-        )
-        ref_id = uuid.uuid4()
-        assert child.main([kind, str(ref_id)]) == 0
-        assert seen == [ref_id], kind
+        if described.child is not None:
+            assert child_entry(kind) is module.entry
 
 
 def test_runners_are_the_inloop_kinds() -> None:

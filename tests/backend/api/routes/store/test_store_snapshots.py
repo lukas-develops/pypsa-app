@@ -942,6 +942,14 @@ def _oversized(field: str) -> Callable[[Env], Response]:
             "snapshot path '../x'",
             id="proposal-bad-held-path",
         ),
+        *[
+            pytest.param(
+                lambda e, p=p: e.propose(0, [_entry(p, b"a")]),
+                f"excluded snapshot path {p!r}",
+                id=f"proposal-path-{p}",
+            )
+            for p in ["sub/.git/config", ".GIT/hooks/post-checkout"]
+        ],
         pytest.param(
             _merged_over_the_cap, "at most 2 files", id="proposal-merged-over-the-cap"
         ),

@@ -1,3 +1,4 @@
+import { createRequire } from "node:module"
 import path from "node:path"
 import { configDefaults, defineConfig } from "vitest/config"
 import react from "@vitejs/plugin-react"
@@ -34,6 +35,9 @@ export default defineConfig({
   },
   test: {
     restoreMocks: true,
+    // Node needs a second to load the 250 ES modules of date-fns, and every test file
+    // loads them again. The same code as CommonJS takes a tenth of that.
+    alias: { "date-fns": createRequire(import.meta.url).resolve("date-fns") },
     projects: [
       {
         extends: true,

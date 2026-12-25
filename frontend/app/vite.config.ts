@@ -5,6 +5,10 @@ import react from "@vitejs/plugin-react"
 import tailwindcss from "@tailwindcss/vite"
 
 const GALLERY_TESTS = "tools/chart-gallery/**/*.test.ts"
+// Tests of plain modules that still need a document or its storage.
+const DOM_LOGIC_TESTS = "src/**/*.dom.test.ts"
+// The 5s default timed out on a loaded CI runner.
+const TEST_TIMEOUT = 20_000
 
 // https://vite.dev/config/
 export default defineConfig({
@@ -45,11 +49,21 @@ export default defineConfig({
           name: "dom",
           // Components and localStorage stores need a document.
           environment: "jsdom",
-          // The 5s default timed out on a loaded CI runner.
-          testTimeout: 20_000,
+          testTimeout: TEST_TIMEOUT,
           setupFiles: ["./src/test/setup.ts"],
-          include: ["src/**/*.test.{ts,tsx}"],
+          include: ["src/**/*.test.tsx", DOM_LOGIC_TESTS],
           exclude: [...configDefaults.exclude, GALLERY_TESTS],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: "node",
+          // Plain logic. A document would cost every file more than a second.
+          environment: "node",
+          testTimeout: TEST_TIMEOUT,
+          include: ["src/**/*.test.ts"],
+          exclude: [...configDefaults.exclude, DOM_LOGIC_TESTS],
         },
       },
       {

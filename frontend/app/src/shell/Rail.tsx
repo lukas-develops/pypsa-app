@@ -1,17 +1,23 @@
-/** The desktop rail, a slim card of icons on the left edge. */
+/** The desktop rail, a slim card of icons on the left edge that widens to hold the open view. */
+import { useRef } from "react"
 import { FolderKanban, Search, Settings } from "lucide-react"
 import { Link, useLocation } from "react-router"
 import { IconButton } from "@/components/icon-button"
 import { Button } from "@/components/ui/button"
+import { Separator } from "@/components/ui/separator"
 import { ShellCard } from "@/components/ui/shell-card"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useShortcutLabel } from "@/lib/shortcuts/store"
-import { openSettings } from "@/lib/stores/dialogs"
+import { isSettingsPath, settingsPath } from "@/lib/settings-sections"
 import { AccountMenu } from "./AccountMenu"
 import { useAppVersion } from "./app-version"
 import { ProjectSwitcher } from "./ProjectSwitcher"
 import { usePageScope } from "./scope"
-import { useShellStore } from "./store"
+import { useShellStore, type ViewId } from "./store"
+import { ViewHost } from "./ViewHost"
+import { VIEWS } from "./views"
+
+const VIEW_PANEL_ID = "rail-view"
 
 export function Rail() {
   const scope = usePageScope()
@@ -21,10 +27,19 @@ export function Rail() {
   const setPaletteOpen = useShellStore((s) => s.setPaletteOpen)
   const paletteKey = useShortcutLabel("palette.open")
   const current = (to: string) => (pathname === to ? "page" : undefined)
+  const onSettings = isSettingsPath(pathname)
+  const projectId = scope.kind === "project" ? scope.projectId : undefined
+  const open = useShellStore((s) => (projectId ? s.views[projectId] : undefined))
+  const view = VIEWS.find((v) => v.id === open)
+  const viewButtons = useRef<Partial<Record<ViewId, HTMLElement | null>>>({})
+  const { openView, closeView } = useShellStore.getState()
 
   return (
-    <ShellCard className="w-13 shrink-0 print:hidden">
-      <nav aria-label="Rail" className="flex min-h-0 flex-1 flex-col items-center gap-1 py-2">
+    <ShellCard className="shrink-0 flex-row print:hidden">
+      <nav
+        aria-label="Rail"
+        className="flex min-h-0 w-13 shrink-0 flex-col items-center gap-1 py-2"
+      >
         <Tooltip>
           <TooltipTrigger
             render={
@@ -76,18 +91,57 @@ export function Rail() {
         >
           <Search />
         </IconButton>
+        {projectId && (
+          <>
+            <Separator className="my-1 data-[orientation=horizontal]:w-5" />
+            {VIEWS.map(({ id, name, Icon }) => (
+              <IconButton
+                key={id}
+                ref={(node: HTMLElement | null) => {
+                  viewButtons.current[id] = node
+                }}
+                label={name}
+                side="right"
+                variant="rail"
+                size="default"
+                aria-expanded={view?.id === id}
+                aria-controls={view?.id === id ? VIEW_PANEL_ID : undefined}
+                onClick={() => (view?.id === id ? closeView(projectId) : openView(projectId, id))}
+              >
+                <Icon />
+              </IconButton>
+            ))}
+          </>
+        )}
         <div className="flex-1" />
         <IconButton
           label="Settings"
           side="right"
           variant="rail"
           size="default"
-          onClick={() => openSettings()}
+          aria-current={onSettings ? "page" : undefined}
+          render={<Link to={settingsPath()} replace={onSettings} />}
         >
           <Settings />
         </IconButton>
         <AccountMenu placement="rail" />
       </nav>
+      {projectId && view && (
+        <>
+          <Separator orientation="vertical" />
+          <div id={VIEW_PANEL_ID} className="flex min-h-0 w-66 flex-col">
+            <ViewHost
+              projectId={projectId}
+              view={view}
+              onClose={() => {
+                closeView(projectId)
+                viewButtons.current[view.id]?.focus()
+              }}
+              onPick={() => {}}
+            />
+          </div>
+        </>
+      )}
     </ShellCard>
   )
 }

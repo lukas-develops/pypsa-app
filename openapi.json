@@ -995,6 +995,10 @@
       "title": "Project Id",
       "type": "string"
      },
+     "running": {
+      "title": "Running",
+      "type": "boolean"
+     },
      "updated_at": {
       "format": "date-time",
       "title": "Updated At",
@@ -1012,6 +1016,7 @@
      "project_id",
      "node_models",
      "updated_at",
+     "running",
      "user_id",
      "created_at"
     ],
@@ -1158,6 +1163,10 @@
       "title": "Project Id",
       "type": "string"
      },
+     "running": {
+      "title": "Running",
+      "type": "boolean"
+     },
      "updated_at": {
       "format": "date-time",
       "title": "Updated At",
@@ -1169,7 +1178,8 @@
      "name",
      "project_id",
      "node_models",
-     "updated_at"
+     "updated_at",
+     "running"
     ],
     "title": "AgentSessionSummary",
     "type": "object"
@@ -12756,6 +12766,17 @@
    },
    "SnapshotResponse": {
     "properties": {
+     "base_bundle_hash": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Base Bundle Hash"
+     },
      "base_version": {
       "title": "Base Version",
       "type": "integer"
@@ -12873,6 +12894,7 @@
      "project_id",
      "version",
      "bundle_hash",
+     "base_bundle_hash",
      "refs_digest",
      "origin_url",
      "pinned_ref",
@@ -14977,7 +14999,7 @@
        {
         "enum": [
          "admin_page",
-         "settings_dialog"
+         "settings_page"
         ],
         "type": "string"
        },
@@ -15012,7 +15034,7 @@
        {
         "enum": [
          "admin_page",
-         "settings_dialog"
+         "settings_page"
         ],
         "type": "string"
        },

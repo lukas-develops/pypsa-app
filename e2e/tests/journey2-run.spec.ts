@@ -65,8 +65,6 @@ async function launchRun(
     route.fulfill({ status: 202, json: {} }),
   )
 
-  // Straight to /projects/new: on an empty stack /projects redirects there, and its header
-  // New project button draws before that check answers. App.test.tsx covers the button.
   await page.goto("/projects/new")
   await page.getByPlaceholder("Describe a question or a scenario…").fill("Start a new study")
   await page.getByRole("button", { name: "Send", exact: true }).click()
@@ -85,7 +83,7 @@ async function launchRun(
 
 /**
  * The active strip tab's status glyph (RunStatusDot). Scoped to the tab strip
- * because the Project tab lists the same run with its own glyph.
+ * because the Explorer lists the same run with its own glyph.
  */
 function runStatusGlyph(page: Page): Locator {
   return page

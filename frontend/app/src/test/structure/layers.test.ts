@@ -109,6 +109,8 @@ interface DebtLine {
 const DEBT: DebtLine[] = [
   // The group's plus asks the shell's command palette to open scoped to that group.
   { from: "workspace/stage/Group", to: "shell/store", unit: "group-scoped palette" },
+  // Mod+\ on a lone tab opens the shell's Explorer view.
+  { from: "workspace/actions", to: "shell/store", unit: "Explorer on Mod+\\" },
 ]
 
 const STORES_ALLOWED = ["auth", "auth-provider", "dialogs"]
@@ -139,6 +141,7 @@ const ALLOWED_THROW_OPT_OUT = [
   "features/reports/kind.ts",
   "features/runs/RunStatusGlyph.tsx",
   "features/runs/RunChip.tsx",
+  "features/runs/RunJobsLine.tsx", // decoration on a row: no line until its jobs are read
   "workspace/references/kinds.tsx",
   // Overlays and partial-failure surfaces that render their own inline state beside the working part.
   "features/networks/map/NetworkPreview.tsx",
@@ -150,7 +153,6 @@ const ALLOWED_THROW_OPT_OUT = [
   "features/map/MapTab.tsx",
   "features/map/LayersView.tsx", // a map that fails to load shows its error in the layer list
   "features/reports/at-items.ts",
-  "features/projects/ProjectsPage.tsx", // the empty-list redirect check; the list below shows the error
   // The session bootstrap decides the app's mode, so it reads the error itself.
   "lib/stores/auth-provider.tsx",
   // Decorative observers: a failed read there must not take the page down.

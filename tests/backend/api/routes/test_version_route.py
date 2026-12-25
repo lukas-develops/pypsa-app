@@ -60,7 +60,7 @@ _CAPABILITIES = (
 
 
 @pytest.mark.parametrize("settings_overrides", [{"mode": "local"}])
-def test_local_mode_configures_in_the_dialog(app: FastAPI, db: Session) -> None:
+def test_local_mode_configures_on_the_settings_page(app: FastAPI, db: Session) -> None:
     _as_user(app, db, UserRole.ADMIN)
 
     body = TestClient(app).get("/version/").json()
@@ -68,8 +68,8 @@ def test_local_mode_configures_in_the_dialog(app: FastAPI, db: Session) -> None:
     assert [body[key] for key in _CAPABILITIES] == [
         True,
         True,
-        "settings_dialog",
-        "settings_dialog",
+        "settings_page",
+        "settings_page",
     ]
 
 

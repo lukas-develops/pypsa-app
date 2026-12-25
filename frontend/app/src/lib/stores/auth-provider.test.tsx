@@ -204,7 +204,7 @@ describe("AuthProvider version payload", () => {
         agent: "ready",
         local_files: true,
         feedback_enabled: true,
-        model_management: "settings_dialog",
+        model_management: "settings_page",
         pixi_available: false,
         sharing: { instance_visible: true, member_lookup: false },
         auth: {
@@ -229,7 +229,7 @@ describe("AuthProvider version payload", () => {
       oidcProviderName: "Okta",
       localFiles: true,
       feedbackEnabled: true,
-      modelManagement: "settings_dialog",
+      modelManagement: "settings_page",
       canConfigureModels: true,
       pixiAvailable: false,
       sharing: { instanceVisible: true, memberLookup: false },

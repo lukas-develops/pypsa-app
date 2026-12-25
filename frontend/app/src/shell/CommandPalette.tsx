@@ -14,7 +14,7 @@ import {
 import { QueryBoundary } from "@/components/QueryBoundary"
 import { Kbd } from "@/components/ui/kbd"
 import { useIsMobile } from "@/lib/hooks/use-mobile"
-import { LIBRARY_KINDS } from "@/features/library"
+import { LIBRARY_KINDS, useProjectListing } from "@/features/library"
 import { useActiveSessions } from "@/features/assistant"
 import { useAuth } from "@/lib/stores/auth"
 import { useShellStore } from "./store"
@@ -24,6 +24,7 @@ import { isMac } from "@/lib/keys"
 import { useShortcut } from "@/lib/shortcuts/dispatch"
 import { ShortcutKbd } from "@/lib/shortcuts/ShortcutKbd"
 import { useShortcutLabel } from "@/lib/shortcuts/store"
+import { isSettingsPath } from "@/lib/settings-sections"
 import { canEdit } from "@/lib/roles"
 import {
   beginPicking,
@@ -60,14 +61,15 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
   const { data: projects } = useProjects()
   const activeProjectId = useProjectId()
   const inWorkspace = activeProjectId !== undefined
-  const hasComposer = routeHasComposer(useLocation().pathname)
+  const { pathname } = useLocation()
+  const onSettings = isSettingsPath(pathname)
+  const hasComposer = routeHasComposer(pathname)
   const isMobile = useIsMobile()
   const activeProjectRole = projects?.data?.find((p) => p.id === activeProjectId)?.effective_role
   // Same params as the library, so this shares its cache entry rather than adding one.
   const { data: contents } = useProjectContents(activeProjectId || undefined)
-  // A fixed loop over a static table, so the hooks run in the same order every render.
-  // The kinds share the library's queries, and a kind that is off lists nothing.
-  const lists = LIBRARY_KINDS.map((kind) => kind.explorer!.useList(activeProjectId || undefined))
+  // The library's own listing, in `LIBRARY_KINDS` order; a kind that is off lists nothing.
+  const lists = useProjectListing(activeProjectId || undefined)
   // Editor predicates read live layout-store state, so it is a memo input.
   const layoutState = useLayoutStore()
   const groupId = useShellStore((s) => s.paletteTarget) ?? undefined
@@ -82,6 +84,7 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
       runsEnabled,
       canAdminister,
       inWorkspace,
+      onSettings,
       hasComposer,
       isMobile,
       localFiles,
@@ -95,6 +98,7 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
       runsEnabled,
       canAdminister,
       inWorkspace,
+      onSettings,
       hasComposer,
       isMobile,
       localFiles,

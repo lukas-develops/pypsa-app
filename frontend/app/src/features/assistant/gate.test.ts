@@ -25,7 +25,7 @@ describe("assistantGate", () => {
 
   it.each([
     [
-      "settings_dialog",
+      "settings_page",
       {
         title: "No model connected",
         description: "Connect a model to start chatting.",

@@ -1,5 +1,4 @@
 import {
-  Activity,
   ArrowLeftToLine,
   ArrowRightToLine,
   Columns2,
@@ -10,7 +9,6 @@ import {
   FolderPlus,
   House,
   PanelRight,
-  LayoutGrid,
   MessageSquare,
   Monitor,
   Moon,
@@ -33,7 +31,10 @@ import { createProjectReport } from "@/lib/api/queries"
 import { openHome } from "@/features/home"
 import { requestNewChat } from "@/features/assistant"
 import { focusComposer } from "./composer"
-import { openSettings, showDialog } from "@/lib/stores/dialogs"
+import { useShellStore } from "./store"
+import { VIEWS } from "./views"
+import { showDialog } from "@/lib/stores/dialogs"
+import { settingsPath } from "@/lib/settings-sections"
 import {
   activeSlice,
   descOf,
@@ -71,6 +72,8 @@ export interface CommandCtx {
   canAdminister?: boolean
   /** Whether the workspace route is on screen — gates the Editor and View commands. */
   inWorkspace?: boolean
+  /** A Settings page is on screen, so opening Settings replaces the history entry. */
+  onSettings?: boolean
   /** The route mounts the assistant column, so there is a composer to focus. */
   hasComposer?: boolean
   /** Project files can be browsed from disk, gates commands that need a real filesystem. */
@@ -84,7 +87,7 @@ export interface CommandCtx {
   /** Open commands go into a new group beside the target instead of into it (Mod+Enter, Alt+click). */
   beside?: boolean
   /** Route navigation, supplied by the palette (commands have no hook scope). */
-  navigate: (to: string) => void
+  navigate: (to: string, options?: { replace?: boolean }) => void
   /** Make a chat session the project's active one, supplied by the palette. */
   selectSession: (projectId: string, sessionId: string) => void
   /** The app's client, supplied by the palette. */
@@ -208,28 +211,6 @@ export const commands: Command[] = [
     },
   },
   {
-    id: "nav.library",
-    label: "Open Project",
-    group: "Navigation",
-    icon: LayoutGrid,
-    enabled: (c) => inWorkspace(c),
-    run: (c) => {
-      const projectId = activeProject()
-      if (projectId) openFromPalette({ kind: "library", projectId }, c)
-    },
-  },
-  {
-    id: "nav.activity",
-    label: "Open Runs",
-    group: "Navigation",
-    icon: Activity,
-    enabled: (c) => inWorkspace(c),
-    run: (c) => {
-      const projectId = activeProject()
-      if (projectId) openFromPalette({ kind: "activity", projectId }, c)
-    },
-  },
-  {
     id: "nav.projects",
     label: "Projects",
     group: "Navigation",
@@ -241,7 +222,7 @@ export const commands: Command[] = [
     label: "Settings",
     group: "Navigation",
     icon: Settings,
-    run: () => openSettings(),
+    run: (c) => c.navigate(settingsPath(), { replace: c.onSettings }),
   },
   {
     id: "nav.admin",
@@ -252,6 +233,19 @@ export const commands: Command[] = [
     run: (c) => c.navigate("/admin/users"),
   },
 
+  ...VIEWS.map(({ id, name, Icon }): Command => ({
+    id: `view.${id}`,
+    label: `Open ${name}`,
+    group: "View",
+    icon: Icon,
+    enabled: (c) => inWorkspace(c),
+    run: (c) => {
+      const projectId = activeProject()
+      const shell = useShellStore.getState()
+      if (c.isMobile) shell.setSheetView(id)
+      else if (projectId) shell.openView(projectId, id)
+    },
+  })),
   {
     id: "chat.toggle",
     label: "Toggle chat",

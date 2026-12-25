@@ -1,8 +1,8 @@
 /** The desktop rail at the app shell, its entries and the top bar it replaces. */
 import { act, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { Route, Routes, useLocation } from "react-router"
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { Route, Routes, useLocation, useNavigationType } from "react-router"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { useLayoutStore } from "@/workspace"
 import { useDialogStore } from "@/lib/stores/dialogs"
 import { isMac } from "@/lib/keys"
@@ -39,10 +39,12 @@ const resize = (to: number) =>
   })
 
 function Page() {
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
   return (
     <>
       <div data-testid="path">{pathname}</div>
+      <div data-testid="search">{search}</div>
+      <div data-testid="navigation">{useNavigationType()}</div>
       <textarea aria-label="Draft" />
     </>
   )
@@ -54,8 +56,9 @@ function renderShell(route: string) {
     data: [PROJECT],
     meta: { ...LIST_META, count: 1, total: 1 },
   })
+  stub.route("/api/v1/agent/sessions/", [])
   routeProject(stub, PROJECT)
-  return renderApp(
+  const app = renderApp(
     <Routes>
       <Route element={<AppShell />}>
         <Route path="*" element={<Page />} />
@@ -63,6 +66,7 @@ function renderShell(route: string) {
     </Routes>,
     { route, stub },
   )
+  return { ...app, stub }
 }
 
 const PROJECT_ROUTE = `/projects/${PROJECT.id}`
@@ -78,10 +82,23 @@ const pressPaletteKey = () =>
 
 describe("Rail", () => {
   it.each([
-    [PROJECT_ROUTE, ["Start", "Switch project", "Search and commands", "Settings", "Account"]],
+    [
+      PROJECT_ROUTE,
+      [
+        "Start",
+        "Switch project",
+        "Search and commands",
+        "Chats",
+        "Explorer",
+        "Settings",
+        "Account",
+      ],
+    ],
     ["/projects", ["Start", "Projects", "Search and commands", "Settings", "Account"]],
     ["/projects/new", ["Start", "Projects", "Search and commands", "Settings", "Account"]],
     ["/admin/users", ["Start", "Projects", "Search and commands", "Settings", "Account"]],
+    ["/settings", ["Start", "Projects", "Search and commands", "Settings", "Account"]],
+    ["/settings/usage", ["Start", "Projects", "Search and commands", "Settings", "Account"]],
   ])("lists its entries in order at %s, with no top bar", async (route, names) => {
     renderShell(route)
     await account()
@@ -159,15 +176,33 @@ describe("Rail", () => {
     await waitFor(() => expect(tooltip()).toHaveTextContent("Search and commands"))
   })
 
-  it("opens the settings dialog and the account menu", async () => {
+  it("links Settings to the page and opens the account menu", async () => {
     renderShell("/projects")
     const trigger = await account()
-    await userEvent.click(inRail().getByRole("button", { name: "Settings" }))
-    expect(useDialogStore.getState().open).toMatchObject({ kind: "settings" })
-    act(() => useDialogStore.setState({ open: null }))
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+    const settings = inRail().getByRole("link", { name: "Settings" })
+    expect(settings).not.toHaveAttribute("aria-current")
+    await userEvent.click(settings)
+    expect(path()).toBe("/settings")
     await userEvent.click(trigger)
     expect(await screen.findByRole("menu")).toBeInTheDocument()
+  })
+
+  it.each([
+    ["/projects", "PUSH"],
+    ["/settings/usage", "REPLACE"],
+  ])("opens Settings from %s with a history %s", async (route, type) => {
+    renderShell(route)
+    await userEvent.click(inRail().getByRole("link", { name: "Settings" }))
+    expect(path()).toBe("/settings")
+    expect(screen.getByTestId("navigation")).toHaveTextContent(type)
+  })
+
+  it.each(["/settings", "/settings/usage"])("marks only Settings current at %s", async (route) => {
+    renderShell(route)
+    await account()
+    const marked = [...rail().querySelectorAll('[aria-current="page"]')]
+    expect(marked).toHaveLength(1)
+    expect(marked[0]).toHaveAccessibleName("Settings")
   })
 
   it.each([1024, 500])("opens exactly one palette on the shortcut at %ipx", async (px) => {
@@ -194,5 +229,63 @@ describe("Rail", () => {
     resize(1024)
     expect(rail()).toBeInTheDocument()
     expect(screen.getByRole("textbox", { name: "Draft" })).toHaveValue("half a thought")
+  })
+
+  const view = (name: string) => screen.queryByRole("region", { name })
+  const icon = (name: string) => inRail().getByRole("button", { name })
+
+  it("opens a view, switches by the other icon and closes by the same icon", async () => {
+    renderShell(`${PROJECT_ROUTE}?tab=x`)
+    expect(view("Chats")).toBeNull()
+    expect(icon("Chats")).toHaveAttribute("aria-expanded", "false")
+    await userEvent.click(icon("Chats"))
+    expect(await screen.findByRole("region", { name: "Chats" })).toBeInTheDocument()
+    expect(icon("Chats")).toHaveAttribute("aria-expanded", "true")
+    const controlled = document.getElementById(icon("Chats").getAttribute("aria-controls")!)
+    expect(controlled).toContainElement(view("Chats"))
+    expect([path(), screen.getByTestId("search").textContent]).toEqual([PROJECT_ROUTE, "?tab=x"])
+
+    await userEvent.click(icon("Explorer"))
+    expect(await screen.findByRole("region", { name: "Explorer" })).toBeInTheDocument()
+    expect(view("Chats")).toBeNull()
+    expect(icon("Chats")).toHaveAttribute("aria-expanded", "false")
+
+    await userEvent.click(icon("Explorer"))
+    expect(view("Explorer")).toBeNull()
+  })
+
+  it("closes from the panel and hands focus back to the icon", async () => {
+    renderShell(PROJECT_ROUTE)
+    await userEvent.click(icon("Chats"))
+    await screen.findByRole("region", { name: "Chats" })
+    await userEvent.click(screen.getByRole("button", { name: "Close" }))
+    expect(view("Chats")).toBeNull()
+    expect(icon("Chats")).toHaveFocus()
+  })
+
+  it("keeps a failed read inside the panel", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const stub = renderShell(PROJECT_ROUTE).stub
+    stub.route("/api/v1/agent/sessions/", { detail: "Sessions are unavailable" }, 500)
+    await userEvent.click(icon("Chats"))
+    const panel = await screen.findByRole("region", { name: "Chats" })
+    expect(await within(panel).findByText("Sessions are unavailable")).toBeInTheDocument()
+    expect(rail()).toBeInTheDocument()
+    expect(within(panel).getByRole("button", { name: "Close" })).toBeInTheDocument()
+  })
+
+  it("restores the view remembered for the project on screen", async () => {
+    useShellStore.setState({ views: { other: "explorer", [PROJECT.id]: "chats" } })
+    renderShell(PROJECT_ROUTE)
+    expect(await screen.findByRole("region", { name: "Chats" })).toBeInTheDocument()
+    expect(icon("Chats")).toHaveAttribute("aria-expanded", "true")
+    expect(view("Explorer")).toBeNull()
+  })
+
+  it.each(["/projects", "/projects/new", "/admin/users"])("has no view buttons at %s", (route) => {
+    useShellStore.setState({ views: { [PROJECT.id]: "chats" } })
+    renderShell(route)
+    expect(inRail().queryByRole("button", { name: /^(Chats|Explorer)$/ })).toBeNull()
+    expect(view("Chats")).toBeNull()
   })
 })

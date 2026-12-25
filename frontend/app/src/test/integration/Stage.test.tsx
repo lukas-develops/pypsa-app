@@ -150,12 +150,12 @@ describe("pills", () => {
   })
 
   it("the context menu pins, closes and closes others", async () => {
-    // The Project tab in the middle: it takes the same menu as any other.
-    const project = { kind: "library", id: "" }
-    stage([group("g1", [tab(report("r1")), tab(project), tab(report("r3"))])])
+    // A Home tab in the middle: it takes the same menu as any other.
+    const home = { kind: "home", id: "" }
+    stage([group("g1", [tab(report("r1")), tab(home), tab(report("r3"))])])
     renderStage()
     const user = userEvent.setup()
-    const pill = await screen.findByRole("tab", { name: /Project/ })
+    const pill = await screen.findByRole("tab", { name: /Home/ })
     fireEvent.contextMenu(pill)
     await user.click(await screen.findByRole("menuitem", { name: "Pin" }))
     expect(present().groups[0]).toMatchObject({
@@ -170,7 +170,7 @@ describe("pills", () => {
 
     fireEvent.contextMenu(screen.getAllByRole("tab")[1])
     await user.click(await screen.findByRole("menuitem", { name: "Close others" }))
-    expect(present().groups[0].tabs.map((t) => t.ref)).toEqual([project])
+    expect(present().groups[0].tabs.map((t) => t.ref)).toEqual([home])
   })
 })
 
@@ -423,26 +423,6 @@ describe("resize", () => {
     await screen.findAllByRole("tab")
     expect([...cards()].map((e) => e.getAttribute("data-group-id"))).toEqual(["g1", "g2"])
     expect(screen.getAllByRole("separator")).toHaveLength(1)
-  })
-
-  it("feeds the row width to the store", async () => {
-    const observed: ((e: unknown[]) => void)[] = []
-    vi.stubGlobal(
-      "ResizeObserver",
-      class {
-        constructor(cb: (e: unknown[]) => void) {
-          observed.push(cb)
-        }
-        observe() {}
-        disconnect() {}
-      },
-    )
-    stage([group("g1", [tab(report("r1"))])])
-    renderStage()
-    await screen.findAllByRole("tab")
-    act(() => observed.forEach((cb) => cb([{ contentRect: { width: 1234.4 } }])))
-    expect(useLayoutStore.getState().frame.stageWidth).toBe(1234)
-    vi.unstubAllGlobals()
   })
 })
 

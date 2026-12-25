@@ -29,7 +29,7 @@ import {
   type AssistantTimeline,
 } from "../helpers/assistant"
 import { createNetworkMap, growGlyphs, openNetworkMap } from "../helpers/map"
-import { expectChatOnly, openPalette, rail } from "../helpers/shell"
+import { expectChatOnly, openPalette, openView, rail } from "../helpers/shell"
 
 const OUTPUT_DIR = path.join(__dirname, "..", "..", "frontend", "screenshots")
 
@@ -442,16 +442,16 @@ test("capture design reference screenshots", async ({ page, request }) => {
   await expect(page.getByText("Duration", { exact: true }).first()).toBeVisible()
   await captureAll(page, "run")
 
-  // The Runs panel opens as a tab of the group and is closed again after the shot.
-  await openPalette(page)
-  await page.getByPlaceholder("Search commands").fill("Open Runs")
-  await page.keyboard.press("Enter")
-  await expect(page.locator('[data-pill^="activity:"]')).toBeVisible()
-  await expect(page.getByRole("group", { name: "Filter by status" })).toBeVisible()
-  await captureAll(page, "run-list")
-  await page.locator('[data-pill^="activity:"]').click({ button: "right" })
-  await page.getByRole("menuitem", { name: "Close", exact: true }).click()
-  await expect(page.locator('[data-pill^="activity:"]')).toHaveCount(0)
+  // Each rail view beside the stage, closed again after its shot.
+  for (const [name, stem] of [
+    ["Explorer", "view-explorer"],
+    ["Chats", "view-chats"],
+  ] as const) {
+    const view = await openView(page, name)
+    await captureAll(page, stem)
+    await view.getByRole("button", { name: "Close", exact: true }).click()
+    await expect(view).toHaveCount(0)
+  }
   await page.locator(`[data-pill^="report:"]`).click()
 
   // The report's inspector column, light and dark at 1280. Closed again so later captures stay as they were.
@@ -529,29 +529,25 @@ test("capture design reference screenshots", async ({ page, request }) => {
   await page.keyboard.press("Escape")
 
   await stubMeUsage(page)
-  const settingsDialog = page.getByRole("dialog", { name: "Settings" })
-  const openSettings = async (label?: string) => {
-    await page.keyboard.press("Escape")
-    await accountButton.click()
-    await page.getByRole("menuitem", { name: "Settings" }).click()
-    await settingsDialog.waitFor()
-    if (label) await settingsDialog.getByRole("tab", { name: label, exact: true }).click()
+  const workUrl = page.url()
+  const sectionNav = page.getByRole("tablist", { name: "Settings sections" })
+  const openSettings = async (section: string) => {
+    await page.goto(`/settings/${section}`)
+    await sectionNav.waitFor()
   }
-  await openSettings()
-  const sectionLabels = (
-    await settingsDialog
-      .getByRole("tablist", { name: "Settings sections" })
-      .getByRole("tab")
-      .allInnerTexts()
-  ).map((label) => label.trim())
-  expect(sectionLabels.length).toBeGreaterThan(0)
-  await page.keyboard.press("Escape")
-  for (const label of sectionLabels) {
-    // Named after the board ids, where "Assistant model" is `model`.
-    const section = label === "Assistant model" ? "model" : label.toLowerCase()
-    await captureAll(page, `settings-${section}`, () => openSettings(label))
-    await page.keyboard.press("Escape")
+  await page.goto("/settings")
+  await sectionNav.waitFor()
+  const sections = (await sectionNav.getByRole("tab").allInnerTexts()).map((label) =>
+    label.trim().toLowerCase().replaceAll(" ", "-"),
+  )
+  expect(sections.length).toBeGreaterThan(0)
+  for (const section of sections) {
+    // Named after the board ids, where `assistant-model` is `model`.
+    const name = section === "assistant-model" ? "model" : section
+    await captureAll(page, `settings-${name}`, () => openSettings(section))
   }
+  await page.goto(workUrl)
+  await expect(page.locator("[data-group-id]").first()).toBeVisible()
 
   await captureAll(page, "shortcuts-dialog", async () => {
     await page.keyboard.press("Escape")

@@ -2659,6 +2659,8 @@ export interface components {
              * Format: uuid
              */
             project_id: string;
+            /** Running */
+            running: boolean;
             /**
              * Updated At
              * Format: date-time
@@ -2739,6 +2741,8 @@ export interface components {
              * Format: uuid
              */
             project_id: string;
+            /** Running */
+            running: boolean;
             /**
              * Updated At
              * Format: date-time
@@ -7260,6 +7264,8 @@ export interface components {
         };
         /** SnapshotResponse */
         SnapshotResponse: {
+            /** Base Bundle Hash */
+            base_bundle_hash: string | null;
             /** Base Version */
             base_version: number;
             /** Bundle Hash */
@@ -8101,7 +8107,7 @@ export interface components {
             /** Feedback Enabled */
             feedback_enabled: boolean;
             /** Instance Settings */
-            instance_settings: ("admin_page" | "settings_dialog") | null;
+            instance_settings: ("admin_page" | "settings_page") | null;
             /** Local Files */
             local_files: boolean;
             /** Map Style Url */
@@ -8114,7 +8120,7 @@ export interface components {
              */
             mode: "local" | "server";
             /** Model Management */
-            model_management: ("admin_page" | "settings_dialog") | null;
+            model_management: ("admin_page" | "settings_page") | null;
             /** Node Models */
             node_models: {
                 [key: string]: string;

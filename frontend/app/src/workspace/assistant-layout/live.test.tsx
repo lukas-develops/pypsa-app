@@ -211,6 +211,13 @@ describe("a turn's live layout steps", () => {
     expect(shown()).toEqual(["network:a,network:c"])
   })
 
+  it("applies the steps of a turn first seen settled", async () => {
+    await mounted(view([row("m1", [], "complete")]))
+    await send({ event: "message", message: row("m2", [upTo("b")], "complete") })
+    expect(shown()).toEqual(["network:a,network:b"])
+    expect(turnLedger(SESSION, "m2")?.applied).toBe(1)
+  })
+
   it("applies nothing when a version switch makes a settled attempt active", async () => {
     await mounted(view([row("m1", [], "complete")]))
     await send({

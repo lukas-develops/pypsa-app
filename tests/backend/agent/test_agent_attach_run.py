@@ -56,6 +56,7 @@ async def test_attach_run_brings_the_solved_file_and_the_input_files(
         "input_files": ["resources/alpha-base/base.csv"],
         "missing_inputs": ["data/*.geojson"],
         "already_there": [],
+        "config_file": "config/reference/alpha-base.yaml",
     }
     assert (_project_path(deps) / ALPHA_SOLVED).read_bytes() == b"abc"
 

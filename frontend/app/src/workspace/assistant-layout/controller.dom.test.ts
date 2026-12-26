@@ -89,6 +89,7 @@ function seedStage(groups: Layout["groups"], dirty: Record<string, true> = {}) {
         viewState: {},
         dirty,
         recent: [],
+        beforeFold: null,
       },
     },
   })

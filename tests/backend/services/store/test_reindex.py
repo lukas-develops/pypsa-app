@@ -45,8 +45,15 @@ H = "a" * 64
 H2 = "b" * 64
 
 
-def _file(path: str = "a", size: object = 3) -> dict:
-    return {"path": path, "hash": H, "size": size, "mtime_ns": 5, "mode": 0o644}
+def _file(path: str = "a", size: object = 3, *, tracked: bool = False) -> dict:
+    return {
+        "path": path,
+        "hash": H,
+        "size": size,
+        "mtime_ns": 5,
+        "mode": 0o644,
+        "tracked": tracked,
+    }
 
 
 def _dir(path: str) -> dict:
@@ -99,6 +106,8 @@ def _snapshot(
         bundle_hash=H2,
         origin_url="https://example.org/r.git",
         cause=SnapshotCause.RUN,
+        git_sha="1" * 40,
+        tracked_links={"l": path},
         message_id=uuid.uuid4(),
         created_at=created,
     )
@@ -114,6 +123,7 @@ def _snapshot(
             size=3,
             mtime_ns=5,
             mode=0o644,
+            tracked=True,
         )
     )
     db.add_all(
@@ -142,6 +152,8 @@ def _snapshot(
         "refs_digest": None,
         "origin_url": "https://example.org/r.git",
         "pinned_ref": None,
+        "git_sha": "1" * 40,
+        "tracked_links": {"l": path},
         "base_version": version - 1,
         "run_id": None,
         "message_id": str(snap.message_id),
@@ -151,7 +163,7 @@ def _snapshot(
     index.write_snapshot_index(
         bkt,
         header,
-        [{"path": path, "hash": H, "size": 3, "mtime_ns": 5, "mode": 0o644}],
+        [_file(path, tracked=True)],
         [
             {
                 "path": "empty",
@@ -208,6 +220,7 @@ def _state(db: Session):
             p.size,
             p.mtime_ns,
             p.mode,
+            p.tracked,
             # A snapshot row belongs to one (project, version): swapped files differ.
             owners.get(p.snapshot_id, (None, None)),
             # Snapshot rows take their snapshot's time, the index has no per-file one.
@@ -225,6 +238,8 @@ def _state(db: Session):
             s.base_version,
             s.cause.value,
             str(s.message_id),
+            s.git_sha,
+            s.tracked_links,
             s.created_at,
         )
         for s in db.scalars(select(StoreSnapshot))
@@ -296,6 +311,8 @@ def test_an_index_object_without_a_row_is_adopted(world) -> None:
         "refs_digest": None,
         "origin_url": None,
         "pinned_ref": None,
+        "git_sha": None,
+        "tracked_links": {},
         "base_version": 2,
         "run_id": str(uuid.uuid4()),
         "message_id": None,
@@ -303,7 +320,7 @@ def test_an_index_object_without_a_row_is_adopted(world) -> None:
         "created_at": utcnow().isoformat(),
     }
     index.write_snapshot_index(
-        bkt, header, [{"path": "c.txt", "hash": H, "size": 3}], []
+        bkt, header, [{"path": "c.txt", "hash": H, "size": 3, "tracked": False}], []
     )
 
     report = reindex(db, bkt)
@@ -334,6 +351,8 @@ def test_orphans_and_unparseable_objects_are_reported(world) -> None:
             "refs_digest": None,
             "origin_url": None,
             "pinned_ref": None,
+            "git_sha": None,
+            "tracked_links": {},
             "base_version": 0,
             "run_id": None,
             "message_id": None,
@@ -376,6 +395,8 @@ def _parse(files: list[dict], entries: list[dict] = (), **header: object) -> Non
     doc = {
         "project_id": str(uuid.uuid4()),
         "version": 1,
+        "git_sha": None,
+        "tracked_links": {},
         "base_version": 0,
         "cause": "run",
         "created_at": utcnow().isoformat(),
@@ -437,6 +458,8 @@ def _write_snapshot(
         "refs_digest": None,
         "origin_url": "https://example.org/r.git",
         "pinned_ref": None,
+        "git_sha": None,
+        "tracked_links": {},
         "base_version": 0,
         "run_id": None,
         "message_id": str(uuid.uuid4()),
@@ -620,3 +643,48 @@ def test_the_command_says_when_the_collector_is_running(world) -> None:
 
     assert result.exit_code != 0
     assert "garbage collector" in result.output
+
+
+def test_reindex_restores_the_git_fields(db, bkt) -> None:
+    project = _project(db)
+    bkt.put_bytes(f"objects/{H}", b"abc")
+    links = {"data/latest": "../a"}
+    header = {
+        "project_id": str(project.id),
+        "version": 1,
+        "bundle_hash": None,
+        "refs_digest": None,
+        "origin_url": None,
+        "pinned_ref": None,
+        "git_sha": "1" * 40,
+        "tracked_links": links,
+        "base_version": 0,
+        "run_id": None,
+        "message_id": None,
+        "cause": "upload",
+        "created_at": utcnow().isoformat(),
+    }
+    index.write_snapshot_index(
+        bkt, header, [_file("a", 3, tracked=True), _file("b", 3)], []
+    )
+
+    reindex(db, bkt)
+
+    snap = db.scalar(select(StoreSnapshot))
+    assert (snap.git_sha, snap.tracked_links) == ("1" * 40, links)
+    rows = db.scalars(select(StorePointer).order_by(StorePointer.key))
+    assert [(r.key, r.tracked) for r in rows] == [("a", True), ("b", False)]
+
+
+@pytest.mark.parametrize("tracked", [None, "yes"])
+def test_a_snapshot_row_without_a_tracked_flag_is_unparseable(db, bkt, tracked) -> None:
+    row = _file("a", 3)
+    if tracked is None:
+        del row["tracked"]
+    else:
+        row["tracked"] = tracked
+    key = _write_snapshot(db, bkt, [row], [])
+
+    report = reindex(db, bkt)
+
+    assert report.unparseable == [key]

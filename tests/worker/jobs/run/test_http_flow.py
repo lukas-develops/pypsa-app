@@ -109,7 +109,6 @@ def test_registered_project_runs_its_directory_in_place(
     row = _settled_run(uuid.UUID(res.json()["id"]))
     assert row.status is RunStatus.FAILED
     assert row.git_sha == head
-    assert row.git_dirty is True
     assert "edited" in (repo / "Snakefile").read_text()
     db.expire_all()
     assert db.get(Project, project.id).workflow_sha == "pinned"

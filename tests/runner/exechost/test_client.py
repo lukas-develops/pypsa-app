@@ -23,7 +23,6 @@ from runner._errors import (
     WorkdirBusyError,
 )
 from runner._models import JobCreate, UsageSample
-from runner._transport import CommandResult
 from runner.calls._call import Call, ExecResult
 from runner.calls._runtime import ProcessRuntime
 from runner.exechost._app import create_app
@@ -44,11 +43,6 @@ if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, AsyncIterator
 
     from runner._protocols import JobSurface
-
-
-def _git_ready(transport: FakeTransport) -> None:
-    transport.responses["rev-parse HEAD"] = CommandResult(0, "deadbeef\n", "")
-    transport.responses["status --porcelain"] = CommandResult(0, "", "")
 
 
 @asynccontextmanager
@@ -95,7 +89,6 @@ _OK = ExecResult(stdout="", stderr="", exit_code=0, truncated=False, timed_out=F
 async def test_job_methods_round_trip(tmp_path: Path) -> None:
     wd = workdir(tmp_path)
     transport = FakeTransport(live_on_spawn=True)
-    _git_ready(transport)
     transport.health_report = make_vm_health()
     console = str(control.control_file(wd, "job-1", control.CONSOLE_LOG))
     async with _client(tmp_path, transport) as client:
@@ -128,7 +121,6 @@ async def test_unknown_job_reraises_job_not_found(tmp_path: Path) -> None:
 async def test_running_sibling_reraises_workdir_busy(tmp_path: Path) -> None:
     wd = workdir(tmp_path)
     transport = FakeTransport(live_on_spawn=True)
-    _git_ready(transport)
     sibling = str(control.control_file(wd, "job-0", control.RUN_SCRIPT))
     transport.files[sibling] = b"#!/bin/bash\n"
     transport.files[sibling.rsplit("/", 1)[0] + f"/{control.PID_FILE}"] = b"1"
@@ -144,7 +136,6 @@ async def test_runner_busy_reraises(tmp_path: Path) -> None:
             raise RunnerBusyError("full")
 
     transport = Busy()
-    _git_ready(transport)
     async with _client(tmp_path, transport) as client:
         with pytest.raises(RunnerBusyError):
             await client.create("job-1", JobCreate(workdir_path=workdir(tmp_path)))

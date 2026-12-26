@@ -663,7 +663,10 @@ describe("AssistantColumn", () => {
       created_at: "2025-01-01T00:00:00Z",
     })
     client.setQueryData(agentKeys.sessionList(projectFilterQ(ALPHA)), [s9])
-    seedSessionView(client, view(s9), { messageId: "m9", content: "Plan my grid" })
+    seedSessionView(client, view(s9), {
+      messageId: "m9",
+      content: "Plan my grid",
+    })
     useActiveSessions.setState({ activeSessions: { [ALPHA]: "s9" } })
     renderApp(<AssistantColumn projectId={ALPHA} />, { client, stub: http })
     expect(screen.getByText("Plan my grid")).toBeInTheDocument()
@@ -845,7 +848,9 @@ describe("AssistantColumn header", () => {
     renderUi(<AssistantColumn projectId={ALPHA} />)
     const header = await screen.findByTestId("assistant-header")
 
-    const trigger = await within(header).findByRole("button", { name: "Grid capacity" })
+    const trigger = await within(header).findByRole("button", {
+      name: "Grid capacity",
+    })
     await userEvent.click(trigger)
     await userEvent.click(await screen.findByRole("menuitem", { name: "Rename" }))
     const input = await screen.findByRole("textbox", { name: "Session name" })
@@ -954,7 +959,12 @@ describe("hidden chat status pill", () => {
       200,
     )
     ScriptedEventSource.script = [
-      { event: "part", message_id: "m2", index: 0, part: toolCall("t1", "run_python") },
+      {
+        event: "part",
+        message_id: "m2",
+        index: 0,
+        part: toolCall("t1", "run_python"),
+      },
     ]
   }
   const hide = (chatHidden: boolean) =>
@@ -969,7 +979,9 @@ describe("hidden chat status pill", () => {
     const pill = await screen.findByText("Agent is running code")
     expect(pill.closest('[role="status"]')!.parentElement).toBe(document.body)
     await userEvent.click(
-      within(pill.closest("[role=status]") as HTMLElement).getByRole("button", { name: "Stop" }),
+      within(pill.closest("[role=status]") as HTMLElement).getByRole("button", {
+        name: "Stop",
+      }),
     )
     await waitFor(() =>
       expect(
@@ -981,6 +993,24 @@ describe("hidden chat status pill", () => {
 
     act(() => hide(false))
     await waitFor(() => expect(screen.queryByText("Agent is running code")).toBeNull())
+  })
+
+  it("shows while the window closes the chat, and not while it floats", async () => {
+    streaming()
+    const width = window.innerWidth
+    window.innerWidth = 800
+    try {
+      useLayoutStore.getState().setActiveProject(ALPHA)
+      useLayoutStore.getState().open({ kind: "network", path: "n1", projectId: ALPHA })
+      renderUi(<AssistantColumn projectId={ALPHA} />)
+      await screen.findByText("Agent is running code")
+      act(() => useLayoutStore.getState().setFloating({ chat: true }))
+      expect(screen.queryByText("Agent is running code")).toBeNull()
+    } finally {
+      window.innerWidth = width
+      // No frame here to clear it for the next test.
+      useLayoutStore.getState().setFloating({ chat: false })
+    }
   })
 
   it("offers no Stop while the agent only watches a run", async () => {
@@ -1080,7 +1110,12 @@ describe("agent shortcuts", () => {
       200,
     )
     ScriptedEventSource.script = [
-      { event: "part", message_id: "m2", index: 0, part: toolCall("t1", "run_python") },
+      {
+        event: "part",
+        message_id: "m2",
+        index: 0,
+        part: toolCall("t1", "run_python"),
+      },
     ]
     http.route("/api/v1/agent/sessions/s1/cancel", { cancelled: true })
     renderUi(

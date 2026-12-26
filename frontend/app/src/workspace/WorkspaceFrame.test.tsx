@@ -67,8 +67,9 @@ vi.mock("@/lib/hooks/use-mobile", async () => {
 const setMobile = (v: boolean) => act(() => mobileFlag.set(v))
 
 let onLayoutChange: ((l: Record<string, number>) => void) | undefined
-
-let onLayoutChanged: ((l: Record<string, number>) => void) | undefined
+let onLayoutChanged:
+  | ((l: Record<string, number>, meta?: { isUserInteraction: boolean }) => void)
+  | undefined
 let collapsed = false
 const panelApi = {
   collapse: vi.fn(() => {
@@ -95,12 +96,12 @@ vi.mock("@/components/ui/resizable", async () => {
       defaultLayout?: unknown
       className?: string
       onLayoutChange?: (l: Record<string, number>) => void
-      onLayoutChanged?: (l: Record<string, number>) => void
+      onLayoutChanged?: (l: Record<string, number>, meta: { isUserInteraction: boolean }) => void
       groupRef?: { current: unknown }
       children?: React.ReactNode
     }) => {
       onLayoutChange = onChange
-      onLayoutChanged = onChanged
+      onLayoutChanged = onChanged && ((l, meta = { isUserInteraction: true }) => onChanged(l, meta))
       if (groupRef) groupRef.current = groupApi
       return (
         <div
@@ -331,6 +332,72 @@ describe("WorkspaceFrame on desktop", () => {
     act(() => onLayoutChanged?.({ "editor-area": 100 }))
     act(() => onLayoutChanged?.({ assistant: 100 }))
     expect(useLayoutStore.getState().frame.sizes["workspace-split"]).toEqual(split)
+  })
+
+  it("writes neither the sizes nor the preference for a change the user did not make", async () => {
+    const split = { assistant: 28, "editor-area": 72 }
+    setFrame({ sizes: { "workspace-split": split } })
+    renderFrame()
+    await screen.findByTestId("chat-pane")
+    const library = { isUserInteraction: false }
+
+    act(() => onLayoutChanged?.({ assistant: 0, "editor-area": 100 }, library))
+    act(() => onLayoutChanged?.({ assistant: 37, "editor-area": 63 }, library))
+    expect(useLayoutStore.getState().frame.chatHidden).toBe(false)
+    expect(useLayoutStore.getState().frame.sizes["workspace-split"]).toEqual(split)
+
+    setFrame({ chatHidden: true })
+    act(() => onLayoutChanged?.({ assistant: 30, "editor-area": 70 }))
+    expect(useLayoutStore.getState().frame.chatHidden).toBe(false)
+    expect(useLayoutStore.getState().frame.sizes["workspace-split"]).toEqual({
+      assistant: 30,
+      "editor-area": 70,
+    })
+  })
+
+  describe("a drag on a narrow window", () => {
+    const width = window.innerWidth
+    afterEach(() => {
+      window.innerWidth = width
+    })
+    const stored = () =>
+      useLayoutStore.getState().frame.sizes["workspace-split"] as {
+        assistant: number
+      }
+
+    it("lowers the share that would close the chat being dragged", async () => {
+      window.innerWidth = 900
+      openTab()
+      renderFrame()
+      await screen.findByTestId("chat-pane")
+
+      act(() => onLayoutChanged?.({ assistant: 45, "editor-area": 55 }))
+
+      // 816px beside the rail and gaps, of which the content takes 480.
+      expect(stored().assistant).toBeCloseTo((336 / 816) * 100, 3)
+      expect(groupApi.setLayout).toHaveBeenLastCalledWith(stored())
+      expect(useLayoutStore.getState().frame.chatHidden).toBe(false)
+      expect(screen.queryByRole("button", { name: "Show chat" })).toBeNull()
+    })
+
+    it("floats a hidden chat dragged open where it does not fit, keeping the old share", async () => {
+      window.innerWidth = 800
+      const split = { assistant: 28, "editor-area": 72 }
+      setFrame({ chatHidden: true, sizes: { "workspace-split": split } })
+      openTab()
+      renderFrame()
+      await screen.findByTestId("chat-pane")
+      panelApi.collapse.mockClear()
+      collapsed = false
+
+      act(() => onLayoutChanged?.({ assistant: 40, "editor-area": 60 }))
+
+      expect(useLayoutStore.getState().frame.chatHidden).toBe(false)
+      expect(useLayoutStore.getState().floating.chat).toBe(true)
+      expect(stored()).toEqual(split)
+      expect(panelApi.collapse).toHaveBeenCalled()
+      expect(screen.getByRole("button", { name: "Hide chat" })).toBeInTheDocument()
+    })
   })
 
   it("a layout change to assistant 0 sets chatHidden and keeps the saved split", async () => {
@@ -567,8 +634,11 @@ describe("the inspector column", () => {
   const pressI = (target: Element | Window = window) =>
     fireEvent.keyDown(target, { key: "i", ...mod })
 
+  const width = window.innerWidth
   let original: unknown
   beforeEach(() => {
+    // Room for the column beside each of two groups.
+    window.innerWidth = 2560
     const kind = rendererOf("network")!
     original = kind.inspector
     kind.inspector = [
@@ -588,6 +658,7 @@ describe("the inspector column", () => {
   })
   afterEach(() => {
     rendererOf("network")!.inspector = original as never
+    window.innerWidth = width
   })
 
   const renderOpen = async (...paths: string[]) => {
@@ -691,7 +762,10 @@ describe("the inspector column", () => {
         id: "a",
         label: "Alpha section",
         component: function DetailSection({ desc }) {
-          const { path, projectId } = desc as unknown as { path: string; projectId: string }
+          const { path, projectId } = desc as unknown as {
+            path: string
+            projectId: string
+          }
           const { data } = useNetworkDetail(projectId, path)
           return <div>A for {data?.path}</div>
         },
@@ -747,7 +821,11 @@ describe("the chat and group shortcuts on the workspace shell", () => {
   const mod = isMac ? { metaKey: true } : { ctrlKey: true }
   const hidden = () => useLayoutStore.getState().frame.chatHidden
   const groups = () => activeSlice(useLayoutStore.getState())!.history.present.groups.length
-  const net = (path: string) => ({ kind: "network" as const, path, projectId: "A" })
+  const net = (path: string) => ({
+    kind: "network" as const,
+    path,
+    projectId: "A",
+  })
 
   const renderOpen = async () => {
     routeProject(fetchStub, ALPHA, { networks: [NETWORK_ENTRY] })
@@ -758,7 +836,12 @@ describe("the chat and group shortcuts on the workspace shell", () => {
 
   it("Mod+J toggles the chat once per press, also from a text field", async () => {
     await renderOpen()
-    const ev = new KeyboardEvent("keydown", { key: "j", ...mod, cancelable: true, bubbles: true })
+    const ev = new KeyboardEvent("keydown", {
+      key: "j",
+      ...mod,
+      cancelable: true,
+      bubbles: true,
+    })
     act(() => void window.dispatchEvent(ev))
     expect(hidden()).toBe(true)
     expect(ev.defaultPrevented).toBe(true)

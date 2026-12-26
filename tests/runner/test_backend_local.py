@@ -18,7 +18,6 @@ import pytest
 from runner import _control as control
 from runner._backend import ShellBackend
 from runner._config import RunnerConfig
-from runner._errors import LaunchError
 from runner._models import JobCreate, JobStatusResponse, SiteStore
 from runner._runstate import REASON_NEVER_STARTED
 from runner._transports.process import ProcessTransport
@@ -29,7 +28,6 @@ from runner.calls._locks import WorkdirLocks
 from runner.pixi import PixiLayout
 from runner.plugin import LOGGER_PACKAGE, STORAGE_PACKAGE, plugin_files
 from tests.support.git import git
-from tests.support.nested_repo import commit_gitlink, plant_filter
 from tests.support.pixi import write_fake_pixi
 from tests.support.runner import wait_for_exit, wait_for_state
 from tests.support.waiting import async_wait_for
@@ -79,7 +77,8 @@ class TestCreate:
         backend = _backend(pixi)
 
         status, created = await backend.create(
-            JOB_ID, JobCreate(workdir_path=str(workdir))
+            JOB_ID,
+            JobCreate(workdir_path=str(workdir), git_sha="deadbeef"),
         )
 
         assert created is True
@@ -93,12 +92,9 @@ class TestCreate:
             for relpath, text in plugin_files(package).items():
                 assert (cdir / subdir / relpath).read_text() == text
 
-        expected_sha = git("rev-parse", "HEAD", cwd=workdir)
         git_data = json.loads((cdir / control.GIT_FILE).read_text())
-        assert git_data["sha"] == expected_sha
-        assert git_data["dirty"] is False
-        assert status.git_sha == expected_sha
-        assert status.git_dirty is False
+        assert git_data == {"sha": "deadbeef"}
+        assert status.git_sha == "deadbeef"
 
     @pytest.mark.parametrize(
         ("defaults", "caller", "flag", "present", "absent"),
@@ -155,65 +151,6 @@ class TestCreate:
         assert all(fragment in script for fragment in present)
         assert absent is None or absent not in script
 
-    async def test_launch_probes_ignore_a_planted_fsmonitor(
-        self, workdir: Path, pixi_dir: Path, tmp_path: Path
-    ) -> None:
-        pixi = write_fake_pixi(pixi_dir)
-        backend = _backend(pixi)
-        marker = tmp_path / "fsmonitor-fired"
-        git("config", "core.fsmonitor", f"touch {marker}; false", cwd=workdir)
-        (workdir / "untracked.txt").write_text("x")
-
-        status, _ = await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
-
-        assert not marker.exists()
-        assert status.git_sha == git("rev-parse", "HEAD", cwd=workdir).strip()
-        assert status.git_dirty is True
-
-    @pytest.mark.parametrize("dirty", [False, True], ids=["clean", "dirty"])
-    async def test_probe_does_not_enter_a_nested_repository(
-        self, workdir: Path, pixi_dir: Path, tmp_path: Path, *, dirty: bool
-    ) -> None:
-        commit_gitlink(workdir)
-        marker = tmp_path / "filter-fired"
-        plant_filter(workdir, marker)
-        if dirty:
-            (workdir / "Snakefile").write_text("rule other:\n    shell: 'true'\n")
-        backend = _backend(write_fake_pixi(pixi_dir))
-
-        status, _ = await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
-
-        assert not marker.exists()
-        assert status.git_sha == git("rev-parse", "HEAD", cwd=workdir)
-        assert status.git_dirty is dirty
-
-    async def test_plain_status_runs_the_planted_filter(
-        self, workdir: Path, tmp_path: Path
-    ) -> None:
-        # Control, without this the marker assertion above proves nothing.
-        commit_gitlink(workdir)
-        marker = tmp_path / "filter-fired"
-        plant_filter(workdir, marker)
-
-        git("status", "--porcelain", cwd=workdir)
-
-        assert marker.exists()
-
-    async def test_bare_repository_beside_an_empty_git_dir_is_refused(
-        self, tmp_path: Path, pixi_dir: Path
-    ) -> None:
-        wd = tmp_path / "bare"
-        origin = tmp_path / "origin"
-        _init_git_repo(origin)
-        git("clone", "--bare", str(origin), str(wd), cwd=tmp_path)
-        git("config", "core.bare", "false", cwd=wd)
-        git("config", "core.worktree", str(wd), cwd=wd)
-        (wd / ".git").mkdir()
-        backend = _backend(write_fake_pixi(pixi_dir))
-
-        with pytest.raises(LaunchError):
-            await backend.create(JOB_ID, JobCreate(workdir_path=str(wd)))
-
     async def test_never_writes_to_git_exclude(
         self, workdir: Path, pixi_dir: Path
     ) -> None:
@@ -226,16 +163,20 @@ class TestCreate:
         text = exclude.read_text() if exclude.exists() else ""
         assert control.APP_DIR not in text
 
-    async def test_non_git_workdir_raises_launch_error(
+    async def test_a_workdir_without_a_checkout_launches(
         self, tmp_path: Path, pixi_dir: Path
     ) -> None:
-        non_git = tmp_path / "not-a-repo"
-        non_git.mkdir()
-        pixi = write_fake_pixi(pixi_dir)
-        backend = _backend(pixi)
+        plain = tmp_path / "not-a-repo"
+        plain.mkdir()
+        backend = _backend(write_fake_pixi(pixi_dir))
 
-        with pytest.raises(LaunchError):
-            await backend.create(JOB_ID, JobCreate(workdir_path=str(non_git)))
+        status, created = await backend.create(
+            JOB_ID, JobCreate(workdir_path=str(plain))
+        )
+
+        assert created is True
+        assert status.git_sha is None
+        assert (_control_dir(plain) / control.RUN_SCRIPT).exists()
 
 
 class TestNeverStarted:

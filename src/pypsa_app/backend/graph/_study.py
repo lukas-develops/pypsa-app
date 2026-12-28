@@ -49,6 +49,16 @@ def specs_ready(_view: StepView, facts: Facts) -> bool:
     return bool(facts["specs_ready"])
 
 
+def change_ready(_view: StepView, facts: Facts) -> bool:
+    """Whether the specs pass and the study runs without bundle and reviewer."""
+    return specs_ready(_view, facts) and not facts["study_controls"]
+
+
+def bundle_ready(_view: StepView, facts: Facts) -> bool:
+    """Whether the specs pass and the study keeps its bundle and reviewer."""
+    return specs_ready(_view, facts) and bool(facts["study_controls"])
+
+
 def run_settled(_view: StepView, facts: Facts) -> bool:
     """Whether a submitted run of the open study has a verdict."""
     return bool(facts["run_settled"])

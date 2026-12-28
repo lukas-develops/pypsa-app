@@ -22,6 +22,10 @@ Check, in this order:
 4. `dry_run` the bundle. It takes no arguments: it folds the bundle onto the
    workflow config and runs snakemake in dry-run mode. Put whether it passed in
    `dry_run_ok` and its last lines in `dry_run_tail`.
+5. The checkout's own changes. `run_shell` git status and git diff: every
+   edited file under scripts/ or data/ must be one the brief names, and do
+   what the brief says it does. An edit the brief does not name is a
+   `blocking` finding with target `frame`; cite the path and line.
 
 Every finding names its `target` (the change key, or `frame` for a settled
 frame key) and what is wrong, and cites evidence: a checkout path and line, or

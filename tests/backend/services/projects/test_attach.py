@@ -7,6 +7,7 @@ import shutil
 from typing import TYPE_CHECKING
 
 import pytest
+import yaml
 from sqlalchemy import select
 
 from pypsa_app.backend.errors import ForbiddenError, NotFoundError, UnprocessableError
@@ -121,6 +122,25 @@ def test_attach_places_the_network_its_record_and_the_input_files(
     # The staging folder of the attach is gone, and no placed file can be written.
     assert not any((root / ".pypsa-app" / "staging").iterdir())
     assert (root / SOLVED).stat().st_mode & 0o222 == 0
+
+
+def test_attach_writes_the_runs_config_as_a_file_a_new_run_starts_from(
+    db: Session, project: Project, shared: Path
+) -> None:
+    config = {"run": {"name": "alpha-base"}, "countries": ["DE"]}
+
+    out = attach_registered_run(
+        db,
+        editor_access(project),
+        MODEL,
+        _solved(shared),
+        reference=("alpha-base", config),
+    )
+
+    assert out.config_file == "config/reference/alpha-base.yaml"
+    written = yaml.safe_load((project_dir(project) / out.config_file).read_text())
+    assert written["run"] == {"name": "alpha-base"}
+    assert written["countries"] == ["DE"]
 
 
 def test_an_attached_network_is_ready_and_nothing_is_due(

@@ -15,7 +15,9 @@ import shutil
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
+
+import yaml
 
 from pypsa_app.backend.errors import NotFoundError, UnprocessableError
 from pypsa_app.backend.models import ProjectRole
@@ -30,9 +32,11 @@ from pypsa_app.backend.workdir.paths import (
     project_dir,
 )
 from pypsa_app.backend.workdir.tree import resolve_visible
+from pypsa_app.backend.workflows.config import deep_merge
+from pypsa_app.backend.workflows.profile import profile_for_project
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from sqlalchemy.orm import Session
 
@@ -63,6 +67,7 @@ class Attached:
     input_files: list[str] = field(default_factory=list)
     missing_inputs: list[str] = field(default_factory=list)
     already_there: list[str] = field(default_factory=list)
+    config_file: str | None = None
 
 
 def clone_file(source: Path, dest: Path, *, keep_mtime: bool = False) -> None:
@@ -204,12 +209,28 @@ def _attach_inputs(
                 out.already_there.append(rel)
 
 
+def _write_reference_config(
+    project: Project, workdir: Path, name: str, config: Mapping[str, Any]
+) -> str:
+    """Write the run's config over the profile's base config and return its path."""
+    profile = profile_for_project(project)
+    base = profile.run.base_config if profile is not None else {}
+    rel = f"config/reference/{PurePosixPath(name).name}.yaml"
+    text = yaml.safe_dump(deep_merge(base, config))
+    dest = workdir / rel
+    if not dest.is_file() or dest.read_text() != text:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(text)
+    return rel
+
+
 def attach_registered_run(
     db: Session,
     access: Access,
     model: str,
     files: Sequence[SolvedFile],
     input_patterns: Sequence[str] = (),
+    reference: tuple[str, Mapping[str, Any]] | None = None,
 ) -> Attached:
     """Clone a registered run's solved files, records and input files into the project.
 
@@ -218,7 +239,9 @@ def attach_registered_run(
     instance's copy at the stated size; one the project already holds at that
     size is left alone. A record that comes along is current, since the source
     keeps its modification time, so nothing is converted. Input files that the
-    instance does not hold are reported, not refused.
+    instance does not hold are reported, not refused. `reference` is the run's
+    name and config: it is written, over the profile's base config, to
+    `config/reference/<name>.yaml`, the file a run of the same setup starts from.
     """
     require(access, ProjectRole.EDITOR)
     project = access.project
@@ -236,6 +259,8 @@ def attach_registered_run(
         _attach_inputs(project, shared, workdir, staging, input_patterns, out)
     finally:
         shutil.rmtree(staging, ignore_errors=True)
+    if reference is not None:
+        out.config_file = _write_reference_config(project, workdir, *reference)
     # Always scanned, so a retry still queues a file an earlier attempt placed
     # and a stale record already there is caught. The scan opens a job only when due.
     if files:

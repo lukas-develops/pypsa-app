@@ -18,7 +18,7 @@ condition holds, so the list a session sees depends on the mode and the project.
 | `knowledge` | list topics, read a topic card or how the model answers it, find the model's solved runs, read a quantity, data quality, a method or a carrier, list carriers, list the registry's models | the knowledge base is present |
 | `policy` | policy coverage and policy queries | the knowledge base is present |
 | `backends` | register a cluster from an ssh alias | local mode |
-| `study_specs` | settle or drop a spec, check the study | the node is `study_scope`, `study_bundle` or `study_results` |
+| `study_specs` | settle or drop a spec, check the study | the node is `study_scope`, `study_change`, `study_bundle` or `study_results` |
 | `study_bundle` | write and submit a bundle | the node is `study_bundle` or `study_results` |
 | `study_close` | close the study | the node is `study_results` |
 | `diagnosis` | `diagnosis` | execution is active |
@@ -34,6 +34,21 @@ with the evidence; both end in another review, and a blocking finding blocks sub
 review clears it. It shows you the bundle with the review's summary, and submits only on your yes.
 A bundle changed after its review needs a new one. A deployment without
 execution has no reviewer, so its bundles are submitted unreviewed.
+
+A change that is not config (a card's ladder entry with `how: edit`, or one no entry
+covers) is made as an edit of the project's checkout at the bundle stage, by the card's
+recipe or by the general method in `graph/study_bundle.md`. The bundle does not declare such
+an edit yet: the assistant names the edited files when it presents the bundle, and the
+reviewer reads `git diff` of the checkout. The edit stays in the checkout for later runs.
+
+The bundle, its gate and the reviewer are a setting, `agent.study_controls`, off by default.
+Off, scoping hands over to `study_change` instead of `study_bundle`: the assistant attaches
+the reference run (which also writes its config to `config/reference/<run>.yaml`), writes
+the study's config as one file under `config/study/`, makes any edit in the checkout,
+dry-runs the workflow, presents each change and asks once, Go or Not yet. On Go it starts
+the run with `run_config` and reports from the same stage when the run settles. Such a run
+is not a study run: it has no verdict, and the results stage and closing the study are not
+reached. The stage's text is `graph/study_change.md`.
 
 The assistant asks its questions as cards, in any project chat: one batch of up to five,
 each a choice, a number or free text, with a default where the card or the profile gives
@@ -131,6 +146,13 @@ The knowledge base holds topic cards, carriers, methods, per-country data qualit
 policy registry. The cards form a registry: model-free general cards plus one directory per model
 with its manifest and model cards. It ships inside the wheel and the image. The api reads the
 manifests (model listing, project creation, settings validation) and the worker reads the cards.
+
+A question about the user's own case is answered from the model's registered solved runs where
+they can answer it, and as a slow exchange: the assistant first agrees with the user on what is
+sought, then takes one step per reply (which runs, the inputs only the user knows, the
+computation with the cards' own code, the verdict and its figures, what the numbers do not show).
+A user who asks for everything at once, with typical values, gets it in one reply. A new model
+run through a study is offered only when the solved runs cannot answer the question.
 
 Each project is bound to the instance's `PYPSA_APP_APP_DEFAULT_MODEL` at creation. The Projects page has no model select. The knowledge tools are offered whenever the base is present. In a project bound to a model, the card index lists every
 general card and marks the ones the model has no section for (`[no <model> section]`), and

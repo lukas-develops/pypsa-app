@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-FROM ghcr.io/astral-sh/uv:0.13.7@sha256:96f40d3904aad8d0bd010539001d36c8e2188b981e1334471a90c4a1d93bb490 AS uv
+FROM ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f AS uv
 
 # The app and the guest image copy pixi from here, so both share one version.
 FROM ghcr.io/prefix-dev/pixi:0.84.2@sha256:8201f134655a8261f382ee565ddf1498e5f215887bb14e812e1f47c09f4f7196 AS pixi
@@ -21,7 +21,7 @@ COPY src/pypsa_app/backend/schemas/echarts_allowlist.json /app/src/pypsa_app/bac
 RUN npx vite build
 
 # Stage 2: Builder stage
-FROM python:3.13-slim@sha256:09a17cad02668ae61ece136b4fd36ac3849e14f670ebedb637ea3e15580525bc AS builder
+FROM python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a AS builder
 
 WORKDIR /app
 
@@ -58,7 +58,7 @@ RUN export SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP \
 # Each manifest's pinned commit is fetched shallow and detached under
 # /app/workflows/<model_id>.
 # Not built on `builder`, so a source edit does not refetch the trees.
-FROM python:3.13-slim@sha256:09a17cad02668ae61ece136b4fd36ac3849e14f670ebedb637ea3e15580525bc AS pins
+FROM python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a AS pins
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
@@ -70,7 +70,7 @@ COPY src/knowledge/base/models/ src/knowledge/base/models/
 RUN python3 scripts/fetch_pins.py
 
 # Stage 4: Runtime stage (pypsa-app backend)
-FROM python:3.13-slim@sha256:09a17cad02668ae61ece136b4fd36ac3849e14f670ebedb637ea3e15580525bc AS backend
+FROM python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a AS backend
 
 WORKDIR /app
 

@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Build from the repo root, the SPA imports the app's UI primitives from frontend/app/src.
 
-FROM ghcr.io/astral-sh/uv:0.13.7@sha256:96f40d3904aad8d0bd010539001d36c8e2188b981e1334471a90c4a1d93bb490 AS uv
+FROM ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f AS uv
 
 # Stage 1: console SPA.
 FROM node:26-slim@sha256:ec7758ee051e457b468b32bde57b0879010b325bb9862718e9615225ce4aaae1 AS frontend
@@ -16,7 +16,7 @@ COPY tools/console/frontend/ ./
 RUN npx vite build
 
 # Stage 2: the Python environment, built where uv lives so the runtime stage needs no uv.
-FROM python:3.13-slim@sha256:09a17cad02668ae61ece136b4fd36ac3849e14f670ebedb637ea3e15580525bc AS builder
+FROM python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a AS builder
 
 COPY --from=uv /uv /bin/uv
 
@@ -30,7 +30,7 @@ COPY --from=frontend /build/tools/console/console/static console/static
 RUN uv sync --frozen --no-dev
 
 # Stage 3: console runtime, the app directory and its venv from the builder (same base image and path).
-FROM python:3.13-slim@sha256:09a17cad02668ae61ece136b4fd36ac3849e14f670ebedb637ea3e15580525bc
+FROM python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a
 
 WORKDIR /app
 

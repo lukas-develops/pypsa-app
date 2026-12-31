@@ -6493,10 +6493,6 @@ export interface components {
             project_id: string | null;
             /** Project Name */
             project_name: string | null;
-            /** Runs */
-            runs: number;
-            /** Sessions */
-            sessions: number;
         };
         /**
          * QuestionAnswer

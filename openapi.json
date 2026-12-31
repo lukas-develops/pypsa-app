@@ -10458,22 +10458,12 @@
        }
       ],
       "title": "Project Name"
-     },
-     "runs": {
-      "title": "Runs",
-      "type": "integer"
-     },
-     "sessions": {
-      "title": "Sessions",
-      "type": "integer"
      }
     },
     "required": [
      "project_id",
      "project_name",
-     "amount",
-     "runs",
-     "sessions"
+     "amount"
     ],
     "title": "ProjectUsage",
     "type": "object"
@@ -17186,7 +17176,7 @@
       "schema": {
        "anyOf": [
         {
-         "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+         "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$",
          "type": "string"
         },
         {
@@ -19023,7 +19013,7 @@
       "schema": {
        "anyOf": [
         {
-         "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+         "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$",
          "type": "string"
         },
         {
